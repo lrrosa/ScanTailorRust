@@ -1,0 +1,34 @@
+[package]
+name = "scantailor-gui"
+description = "Desktop GUI of the ScanTailor Universal Rust port"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# eframe 0.38 needs a newer compiler than the rest of the workspace.
+rust-version = "1.95"
+
+[[bin]]
+name = "scantailor-gui"
+path = "src/main.rs"
+
+[dependencies]
+scantailor-core.workspace = true
+anyhow.workspace = true
+env_logger.workspace = true
+image.workspace = true
+log.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The glow (OpenGL) renderer: egui's wgpu renderer is on wgpu 30, and the compute shaders of
+# scantailor-gpu on wgpu 31; two copies of wgpu would double the build time and binary size.
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "persistence",
+    "wayland",
+    "x11",
+] }
+rfd = "0.18"

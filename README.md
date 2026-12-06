@@ -2,15 +2,17 @@
 
 A Rust port of [ScanTailor Universal](https://github.com/trufanov-nok/scantailor-universal), the
 post-processing tool for scanned book pages: it splits two-page spreads, deskews, finds the
-content, adds margins and writes clean black-and-white or color pages. This port adds:
+content, adds margins and writes clean black-and-white or color pages. This port has:
 
+- **`scantailor-gui`**, the desktop application, with the six stages of ScanTailor, editing in
+  the page view and the analysis running in the background;
 - **`scantailor-cli`**, a batch processor with the upstream command-line options;
 - **`scantailor-mcp`**, an [MCP](https://modelcontextprotocol.io) server, so that AI agents
   can run, inspect (with image previews) and correct the processing;
 - **GPU acceleration** with [wgpu](https://wgpu.rs) compute shaders (Vulkan, DirectX 12,
   Metal), with a CPU fallback for every operation.
 
-Status: first milestone, the processing core, the CLI and the MCP server. There is no GUI yet.
+Status: the processing core, the CLI and the MCP server work; the GUI is a first version.
 
 ## Crates
 
@@ -19,6 +21,7 @@ Status: first milestone, the processing core, the CLI and the MCP server. There 
 | `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the nine threshold methods, despeckle, skew finder, polynomial background surfaces |
 | `crates/gpu` | wgpu compute shaders: affine warps (gray and RGB), illumination normalization, local thresholds (Sauvola, Wolf, Bradley) |
 | `crates/core` | The pipeline stages, the project model (JSON), image I/O with resolution, the CPU/GPU dispatcher, previews |
+| `crates/gui` | The `scantailor-gui` binary ([egui](https://github.com/emilk/egui)) |
 | `crates/cli` | The `scantailor-cli` binary |
 | `crates/mcp` | The `scantailor-mcp` binary |
 
@@ -40,14 +43,16 @@ The stages are the ones of ScanTailor:
 
 ## Building
 
-Requires Rust 1.88 or newer.
+Requires Rust 1.95 or newer for the GUI; the rest builds with 1.88 (`cargo build --release -p
+scantailor-cli -p scantailor-mcp`).
 
 ```sh
 cargo build --release
 cargo test --workspace
 ```
 
-The binaries are `target/release/scantailor-cli` and `target/release/scantailor-mcp`.
+The binaries are `target/release/scantailor-gui`, `target/release/scantailor-cli` and
+`target/release/scantailor-mcp`.
 
 On Windows this was developed with the GNU toolchain (`stable-x86_64-pc-windows-gnu`). rustc
 needs a `dlltool` with its assembler for the `windows-*` crates; the one shipped with rustup
@@ -59,8 +64,51 @@ BrechtSanders.WinLibs.POSIX.MSVCRT`) and point rustc to it in `~/.cargo/config.t
 rustflags = ["-C", "dlltool=C:/path/to/winlibs/mingw64/bin/dlltool.exe"]
 ```
 
-The MSVC toolchain, Linux and macOS should work as well (there is no platform-specific code)
-but have not been tested yet.
+The MSVC toolchain, Linux and macOS should work as well (there is almost no platform-specific
+code) but have not been tested yet. On Linux the GUI needs the usual X11 or Wayland development
+packages of [eframe](https://github.com/emilk/egui/tree/main/crates/eframe).
+
+## Desktop application
+
+```sh
+scantailor-gui                       # start empty: File > New Project, or drop images on the window
+scantailor-gui book.json             # open a project
+scantailor-gui scans/                # a new project from images and folders, written to scans/out
+```
+
+The window has the stages on the left, each with the options of the current page and of all
+pages; the page in the middle; the pages (or, in the first two stages, the images) on the right;
+the progress and the GPU in use at the bottom.
+
+- **Editing in the view.** Split Pages: drag a cutter line or one of its ends. Deskew: turn the
+  page with the round handles, against a grid. Select Content: drag the edges, the corners or
+  the inside of the box. Margins: the page with its margins (green) around the content (red).
+  Output: the page as it will be written, rendered at the resolution of the screen. The mouse
+  wheel zooms, dragging the background pans, a double click fits the page.
+- **Background analysis.** The analysis (orientation, split, deskew, content) runs on worker
+  threads: the current page first, then the pages in the list on screen, then all the others
+  (View > Analyze All Images in the Background). A change shows at once and the pages it affects
+  are analyzed again; a manual content box needs no new analysis.
+- **Many pages at once.** Ctrl+click and Shift+click select pages in the list; the panels then
+  offer to apply a setting to the selected pages, besides the current one or all. The list can
+  be sorted by deskew angle, skew confidence, or content width or height, to find the pages that
+  need a look.
+- **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
+  pages (stage 6), in the background, with progress and a Cancel button.
+- **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
+  prepared by an agent and checked in the GUI, or the other way round.
+
+Keys: Page Up / Page Down (previous / next page), Home / End, Ctrl+N, Ctrl+O, Ctrl+S,
+Ctrl+Shift+S, Ctrl+Q.
+
+Options: `--accel auto|cpu|gpu`, `--jobs <n>`, `--output <dir>` (of a new project), `--stage
+<1-6 or name>` and `--page <id>` (what to show first), `--size <WxH>`, and `--screenshot
+<file.png>`, which saves a picture of the window once the page is ready, then quits (for tests
+and documentation).
+
+The window is drawn with OpenGL (eframe's glow renderer); the image processing still uses wgpu.
+In Windows release builds the application has no console: `--help` and errors are shown in a
+dialog.
 
 ## Command line
 
@@ -203,7 +251,8 @@ make the GPU pay off more.
 
 Not ported yet:
 
-- the GUI;
+- in the GUI: undo, adding images to an open project, and the per-stage options that the core
+  lacks too (below);
 - the detection of the folding line (`VertLineFinder`) in the split stage, so a spread is split
   at the whitespace;
 - part of the content detection (`MaxWhitespaceFinder`-based trimming);

@@ -173,6 +173,18 @@ fn color_output_and_overrides() {
     let out = load_image(&report.outputs[0].output).unwrap();
     assert!(out.color.is_some(), "color page expected");
 
+    // A new manual content box alone needs no new analysis: it is clipped to the page and
+    // applied in place.
+    let mut po = project.page_overrides(right);
+    po.content_box = Some([5.0, 5.0, 100.0, 1e6]);
+    project.set_page_overrides(right, po).unwrap();
+    let p = project.page_analysis(right).expect("still analyzed");
+    assert_eq!(
+        p.content_box.map(|r| (r.x, r.y, r.w, r.h)),
+        Some((5.0, 5.0, 100.0, p.page_size[1] - 5.0))
+    );
+    assert!(!p.content_detected);
+
     // The project survives a save/load round trip.
     let file = tmp.0.join("project.json");
     project.save(&file).unwrap();

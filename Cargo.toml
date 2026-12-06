@@ -6,8 +6,9 @@ members = [
     "crates/core",
     "crates/cli",
     "crates/mcp",
+    "crates/gui",
 ]
-default-members = ["crates/cli", "crates/mcp"]
+default-members = ["crates/cli", "crates/mcp", "crates/gui"]
 
 [workspace.package]
 version = "0.1.0"

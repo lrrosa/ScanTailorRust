@@ -1,0 +1,708 @@
+//! The main view: the current image or page of a stage, zoom and pan, and the handles that
+//! edit it (split lines, deskew rotation, content box).
+
+use eframe::egui::{
+    self, Align2, Color32, CursorIcon, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
+use scantailor_core::imageproc::{PointF, RectF};
+use scantailor_core::{CutLine, PageId, SplitLayout};
+
+use crate::doc::Doc;
+use crate::scene::{self, CONTENT, SPLIT, Scene};
+use crate::stage::Stage;
+use crate::view::Xf;
+use crate::worker::Workers;
+
+/// Shows the main view of `stage` for the current page.
+pub fn main_view(ui: &mut Ui, doc: &mut Doc, stage: Stage, workers: &Workers) {
+    let rect = ui.available_rect_before_wrap();
+    let bg = ui.allocate_rect(rect, Sense::click_and_drag());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, Color32::from_gray(38));
+
+    let entry = doc.current;
+    let idx = entry.image;
+    let Some(scene) = scene::scene_for(doc, entry, stage) else {
+        let st = &doc.images[idx];
+        let text = match &st.error {
+            Some(e) => format!("Cannot process this image:\n{e}"),
+            None if doc.is_busy(idx) => "Loading…".to_string(),
+            None => "Waiting…".to_string(),
+        };
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            FontId::proportional(15.0),
+            Color32::from_gray(200),
+        );
+        return;
+    };
+    let key = if stage.per_image() {
+        format!("{stage:?} {idx}")
+    } else {
+        format!("{stage:?} {entry}")
+    };
+    doc.view.show(key);
+    let xf = doc.view.update(ui, &bg, rect, &scene.rect);
+
+    if stage == Stage::Output {
+        output_view(ui, doc, &scene, &xf, rect, workers);
+        return;
+    }
+    let st = &doc.images[idx];
+    let tex = st.view.as_ref().or(st.thumb.as_ref());
+    scene::paint_scene(&painter, &scene, tex, &xf);
+
+    match stage {
+        Stage::Split => split_handles(ui, doc, idx, &scene, &xf),
+        Stage::Deskew => deskew_view(ui, doc, entry, &scene, &xf, rect),
+        Stage::Content => content_handles(ui, doc, entry, &scene, &xf),
+        _ => scene::paint_overlays(&painter, doc, stage, entry, &scene, &xf, false),
+    }
+    if !stage.per_image() && doc.display_page(entry).is_some() && !doc.is_analyzed(idx) {
+        badge(&painter, rect, "Updating…");
+    }
+}
+
+fn badge(painter: &egui::Painter, rect: Rect, text: &str) {
+    let pos = rect.left_top() + vec2(10.0, 10.0);
+    let galley = painter.layout_no_wrap(text.into(), FontId::proportional(13.0), Color32::WHITE);
+    let r = Rect::from_min_size(pos, galley.size()).expand(5.0);
+    painter.rect_filled(r, 4.0, Color32::from_black_alpha(170));
+    painter.galley(pos, galley, Color32::WHITE);
+}
+
+// ---- stage 2 ---------------------------------------------------------------------------------
+
+fn split_handles(ui: &Ui, doc: &mut Doc, idx: usize, scene: &Scene, xf: &Xf) {
+    let painter = ui.painter_at(ui.clip_rect());
+    let entry = doc.current;
+    scene::paint_overlays(&painter, doc, Stage::Split, entry, scene, xf, false);
+    let Some(layout) = doc.split_of(idx) else {
+        return;
+    };
+    if layout == SplitLayout::SinglePageUncut {
+        return;
+    }
+    let (w, h) = (scene.rect.w, scene.rect.h);
+    let mut lines = cut_lines(&layout);
+    let base = cut_lines(&doc.live.split_base.unwrap_or(layout));
+    let press = ui.input(|i| i.pointer.press_origin());
+    let frac = |x: f32| (xf.point(pos2(x, 0.0)).x / w).clamp(0.0, 1.0);
+    let (mut changed, mut stopped) = (false, false);
+    for (k, line) in lines.iter_mut().enumerate() {
+        let top = xf.pos(PointF::new(line.top * w, 0.0));
+        let bottom = xf.pos(PointF::new(line.bottom * w, h));
+        let id = Id::unique(("split handle", k));
+        let body = ui
+            .interact(
+                Rect::from_two_pos(top, bottom).expand2(vec2(7.0, 0.0)),
+                id.with("body"),
+                Sense::drag(),
+            )
+            .on_hover_cursor(CursorIcon::ResizeHorizontal);
+        let ends: Vec<egui::Response> = [top, bottom]
+            .iter()
+            .enumerate()
+            .map(|(e, &p)| {
+                ui.interact(
+                    Rect::from_center_size(p, vec2(20.0, 20.0)),
+                    id.with(("end", e)),
+                    Sense::drag(),
+                )
+                .on_hover_cursor(CursorIcon::ResizeHorizontal)
+            })
+            .collect();
+        if ends[0].dragged()
+            && let Some(p) = ends[0].interact_pointer_pos()
+        {
+            line.top = frac(p.x);
+            changed = true;
+        } else if ends[1].dragged()
+            && let Some(p) = ends[1].interact_pointer_pos()
+        {
+            line.bottom = frac(p.x);
+            changed = true;
+        } else if body.dragged()
+            && let (Some(p), Some(o)) = (body.interact_pointer_pos(), press)
+        {
+            doc.live.split_base.get_or_insert(layout);
+            let b = base[k];
+            let dx = (p.x - o.x) as f64 / xf.scale / w;
+            let dx = dx.clamp(-b.top.min(b.bottom), 1.0 - b.top.max(b.bottom));
+            line.top = b.top + dx;
+            line.bottom = b.bottom + dx;
+            changed = true;
+        }
+        stopped |= body.drag_stopped() || ends.iter().any(|r| r.drag_stopped());
+        let hot =
+            body.hovered() || body.dragged() || ends.iter().any(|r| r.hovered() || r.dragged());
+        for p in [top, bottom] {
+            painter.circle_filled(p, if hot { 8.0 } else { 6.0 }, SPLIT);
+            painter.circle_stroke(
+                p,
+                if hot { 8.0 } else { 6.0 },
+                Stroke::new(1.5, Color32::WHITE),
+            );
+        }
+    }
+    if changed {
+        let new = match layout {
+            SplitLayout::SinglePageCut { .. } => {
+                let (mut l, r) = (lines[0], lines[1]);
+                l.top = l.top.min(r.top - 0.01);
+                l.bottom = l.bottom.min(r.bottom - 0.01);
+                SplitLayout::SinglePageCut { left: l, right: r }
+            }
+            _ => SplitLayout::TwoPages { split: lines[0] },
+        };
+        doc.live.split = Some((idx, new));
+    }
+    if stopped {
+        doc.live.split_base = None;
+        if let Some((i, s)) = doc.live.split.take() {
+            doc.update_image(i, |o| o.split = Some(s));
+        }
+    }
+}
+
+fn cut_lines(layout: &SplitLayout) -> Vec<CutLine> {
+    match *layout {
+        SplitLayout::SinglePageUncut => vec![],
+        SplitLayout::SinglePageCut { left, right } => vec![left, right],
+        SplitLayout::TwoPages { split } => vec![split],
+    }
+}
+
+// ---- stage 3 ---------------------------------------------------------------------------------
+
+fn deskew_view(ui: &Ui, doc: &mut Doc, id: PageId, scene: &Scene, xf: &Xf, viewport: Rect) {
+    let painter = ui.painter_at(viewport);
+    // A grid to judge straight lines against.
+    let grid = Stroke::new(1.0, Color32::from_rgba_unmultiplied(80, 140, 255, 70));
+    let step = 40.0;
+    let c = xf.pos(PointF::new(0.0, 0.0));
+    let mut x = c.x - ((c.x - viewport.left()) / step).floor() * step;
+    while x < viewport.right() {
+        painter.vline(x, viewport.y_range(), grid);
+        x += step;
+    }
+    let mut y = c.y - ((c.y - viewport.top()) / step).floor() * step;
+    while y < viewport.bottom() {
+        painter.hline(viewport.x_range(), y, grid);
+        y += step;
+    }
+
+    let committed = doc.committed_rotation(id).unwrap_or(0.0);
+    let live = doc.rotation_of(id).unwrap_or(committed);
+    let shown = xf.rect(&scene.rect);
+    let radius = (shown.width() * 0.5)
+        .min(viewport.width() * 0.5 - 30.0)
+        .max(60.0);
+    let turn = (live - committed).to_radians() as f32;
+    let mut stopped = false;
+    for (k, dir) in [(0, 1.0f32), (1, -1.0f32)] {
+        let pos = c + vec2(dir * radius * turn.cos(), dir * radius * turn.sin());
+        let r = ui
+            .interact(
+                Rect::from_center_size(pos, vec2(22.0, 22.0)),
+                Id::unique(("rotation handle", k)),
+                Sense::drag(),
+            )
+            .on_hover_cursor(CursorIcon::Grab);
+        if r.dragged()
+            && let Some(p) = r.interact_pointer_pos()
+        {
+            let angle_of = |q: egui::Pos2| {
+                let v = (q - c) * dir;
+                (v.y as f64).atan2(v.x as f64).to_degrees()
+            };
+            let phi = angle_of(p);
+            let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+            let (a0, phi0) = *doc
+                .live
+                .rotation_origin
+                .get_or_insert((live, angle_of(press)));
+            let angle = (a0 + phi - phi0).clamp(-45.0, 45.0);
+            doc.live.rotation = Some((id, angle));
+        }
+        stopped |= r.drag_stopped();
+        let hot = r.hovered() || r.dragged();
+        painter.line_segment([c, pos], Stroke::new(1.0, Color32::from_white_alpha(120)));
+        painter.circle_filled(pos, if hot { 10.0 } else { 8.0 }, SPLIT);
+        painter.circle_stroke(
+            pos,
+            if hot { 10.0 } else { 8.0 },
+            Stroke::new(1.5, Color32::WHITE),
+        );
+    }
+    if stopped {
+        doc.live.rotation_origin = None;
+        if let Some((p, a)) = doc.live.rotation.take()
+            && p == id
+        {
+            let a = (a * 100.0).round() / 100.0;
+            doc.update_page(id, |o| o.rotation = Some(a));
+        }
+    }
+    let galley = painter.layout_no_wrap(
+        format!("{live:+.2}°"),
+        FontId::proportional(14.0),
+        Color32::WHITE,
+    );
+    let handle = c + vec2(radius * turn.cos(), radius * turn.sin());
+    let r = Rect::from_center_size(handle + vec2(0.0, -26.0), galley.size()).expand(4.0);
+    painter.rect_filled(r, 4.0, Color32::from_black_alpha(170));
+    painter.galley(r.min + vec2(4.0, 4.0), galley, Color32::WHITE);
+}
+
+// ---- stage 4 ---------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Zone {
+    Move,
+    Left,
+    Right,
+    Top,
+    Bottom,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Zone {
+    fn cursor(self) -> CursorIcon {
+        match self {
+            Zone::Move => CursorIcon::Move,
+            Zone::Left | Zone::Right => CursorIcon::ResizeHorizontal,
+            Zone::Top | Zone::Bottom => CursorIcon::ResizeVertical,
+            Zone::TopLeft | Zone::BottomRight => CursorIcon::ResizeNwSe,
+            Zone::TopRight | Zone::BottomLeft => CursorIcon::ResizeNeSw,
+        }
+    }
+
+    /// Moves the edges this zone stands for by `(dx, dy)`.
+    fn apply(self, r: RectF, dx: f64, dy: f64, page: &RectF) -> RectF {
+        let (mut l, mut t, mut rr, mut b) = (r.x, r.y, r.right(), r.bottom());
+        let left = matches!(self, Zone::Left | Zone::TopLeft | Zone::BottomLeft);
+        let right = matches!(self, Zone::Right | Zone::TopRight | Zone::BottomRight);
+        let top = matches!(self, Zone::Top | Zone::TopLeft | Zone::TopRight);
+        let bottom = matches!(self, Zone::Bottom | Zone::BottomLeft | Zone::BottomRight);
+        const MIN: f64 = 8.0;
+        if self == Zone::Move {
+            let dx = dx.clamp(page.x - l, page.right() - rr);
+            let dy = dy.clamp(page.y - t, page.bottom() - b);
+            return RectF::new(l + dx, t + dy, r.w, r.h);
+        }
+        if left {
+            l = (l + dx).clamp(page.x, rr - MIN);
+        }
+        if right {
+            rr = (rr + dx).clamp(l + MIN, page.right());
+        }
+        if top {
+            t = (t + dy).clamp(page.y, b - MIN);
+        }
+        if bottom {
+            b = (b + dy).clamp(t + MIN, page.bottom());
+        }
+        RectF::from_ltrb(l, t, rr, b)
+    }
+}
+
+fn content_handles(ui: &Ui, doc: &mut Doc, id: PageId, scene: &Scene, xf: &Xf) {
+    let painter = ui.painter_at(ui.clip_rect());
+    let Some(r) = scene::content_box_of(doc, id) else {
+        painter.text(
+            xf.rect(&scene.rect).center(),
+            Align2::CENTER_CENTER,
+            "No content (blank page)",
+            FontId::proportional(15.0),
+            Color32::from_gray(80),
+        );
+        return;
+    };
+    let sr = xf.rect(&r);
+    // Dim what is outside the content.
+    let outside = Color32::from_black_alpha(60);
+    let full = xf.rect(&scene.rect);
+    for band in [
+        Rect::from_min_max(full.min, pos2(full.max.x, sr.min.y)),
+        Rect::from_min_max(pos2(full.min.x, sr.max.y), full.max),
+        Rect::from_min_max(pos2(full.min.x, sr.min.y), pos2(sr.min.x, sr.max.y)),
+        Rect::from_min_max(pos2(sr.max.x, sr.min.y), pos2(full.max.x, sr.max.y)),
+    ] {
+        if band.is_positive() {
+            painter.rect_filled(band, 0.0, outside);
+        }
+    }
+    const H: f32 = 7.0;
+    let zones = [
+        (Zone::Move, sr.shrink(H)),
+        (
+            Zone::Left,
+            Rect::from_min_max(
+                pos2(sr.left() - H, sr.top() + H),
+                pos2(sr.left() + H, sr.bottom() - H),
+            ),
+        ),
+        (
+            Zone::Right,
+            Rect::from_min_max(
+                pos2(sr.right() - H, sr.top() + H),
+                pos2(sr.right() + H, sr.bottom() - H),
+            ),
+        ),
+        (
+            Zone::Top,
+            Rect::from_min_max(
+                pos2(sr.left() + H, sr.top() - H),
+                pos2(sr.right() - H, sr.top() + H),
+            ),
+        ),
+        (
+            Zone::Bottom,
+            Rect::from_min_max(
+                pos2(sr.left() + H, sr.bottom() - H),
+                pos2(sr.right() - H, sr.bottom() + H),
+            ),
+        ),
+        (
+            Zone::TopLeft,
+            Rect::from_center_size(sr.left_top(), vec2(2.0 * H, 2.0 * H)),
+        ),
+        (
+            Zone::TopRight,
+            Rect::from_center_size(sr.right_top(), vec2(2.0 * H, 2.0 * H)),
+        ),
+        (
+            Zone::BottomLeft,
+            Rect::from_center_size(sr.left_bottom(), vec2(2.0 * H, 2.0 * H)),
+        ),
+        (
+            Zone::BottomRight,
+            Rect::from_center_size(sr.right_bottom(), vec2(2.0 * H, 2.0 * H)),
+        ),
+    ];
+    let page = scene.rect;
+    let press = ui.input(|i| i.pointer.press_origin());
+    let mut new = None;
+    let mut stopped = false;
+    let mut hot = false;
+    for (zone, zr) in zones {
+        let resp = ui
+            .interact(zr, Id::unique(("content handle", zone)), Sense::drag())
+            .on_hover_cursor(zone.cursor());
+        if resp.dragged()
+            && let (Some(p), Some(o)) = (resp.interact_pointer_pos(), press)
+        {
+            let base = *doc.live.content_base.get_or_insert(r);
+            let d = p - o;
+            new = Some(zone.apply(base, d.x as f64 / xf.scale, d.y as f64 / xf.scale, &page));
+        }
+        stopped |= resp.drag_stopped();
+        hot |= resp.hovered() || resp.dragged();
+    }
+    if let Some(n) = new {
+        doc.live.content = Some((id, n));
+    }
+    let shown = xf.rect(&scene::content_box_of(doc, id).unwrap_or(r));
+    painter.rect_stroke(
+        shown,
+        0.0,
+        Stroke::new(if hot { 2.5 } else { 2.0 }, CONTENT),
+        StrokeKind::Middle,
+    );
+    for c in [
+        shown.left_top(),
+        shown.right_top(),
+        shown.left_bottom(),
+        shown.right_bottom(),
+    ] {
+        painter.rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0)), 1.0, CONTENT);
+    }
+    if stopped {
+        doc.live.content_base = None;
+        if let Some((p, b)) = doc.live.content.take()
+            && p == id
+        {
+            doc.update_page(id, |o| o.content_box = Some([b.x, b.y, b.w, b.h]));
+        }
+    }
+}
+
+// ---- stage 6 ---------------------------------------------------------------------------------
+
+fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, workers: &Workers) {
+    let painter = ui.painter_at(viewport);
+    let id = doc.current;
+    // The resolution at which a preview pixel is about a screen pixel, but at least 300 DPI
+    // (or the output resolution): binarization at a low resolution would look different.
+    let out = doc.project.options.output.dpi.max();
+    let work_dpi = doc
+        .images
+        .get(id.image)
+        .and_then(|s| s.display.as_ref())
+        .map_or(out, |a| a.work_dpi) as f64;
+    let ppp = ui.ctx().pixels_per_point() as f64;
+    let wanted = (xf.scale * ppp * work_dpi).ceil() as u32;
+    let wanted = wanted.div_ceil(50) * 50;
+    doc.schedule_preview(workers, wanted.max(out.min(300)));
+
+    let page = xf.rect(&scene.rect);
+    let ready = doc.preview.as_ref().filter(|p| p.id == id);
+    match ready.and_then(|p| p.tex.as_ref()) {
+        Some(tex) => {
+            painter.rect_filled(page, 0.0, Color32::WHITE);
+            painter.image(
+                tex.id(),
+                page,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        None => {
+            let st = &doc.images[id.image];
+            scene::paint_scene(&painter, scene, st.view.as_ref().or(st.thumb.as_ref()), xf);
+            painter.rect_filled(page, 0.0, Color32::from_white_alpha(140));
+        }
+    }
+    painter.rect_stroke(
+        page,
+        0.0,
+        Stroke::new(1.0, Color32::from_gray(120)),
+        StrokeKind::Outside,
+    );
+    if let Some(e) = ready.and_then(|p| p.error.as_ref()) {
+        badge(&painter, viewport, &format!("Cannot render: {e}"));
+    } else if ready.is_none_or(|p| p.tex.is_none() || p.is_pending()) {
+        badge(&painter, viewport, "Rendering…");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput};
+    use scantailor_core::io::{OutputImage, TiffCompression, save_image};
+    use scantailor_core::{Accelerator, Dpi, OutputFormat, ProcessingOptions, Project, sample};
+
+    use super::*;
+    use crate::view::FIT_MARGIN;
+
+    /// A project with one analyzed spread, shown in a headless egui context.
+    struct Fixture {
+        ctx: Context,
+        doc: Doc,
+        workers: Workers,
+        /// Where the last frame put the main view.
+        view: Rect,
+        dir: PathBuf,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn fixture(name: &str) -> Fixture {
+        let dir = std::env::temp_dir().join(format!("st-gui-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("spread.png");
+        let img = OutputImage::Gray(sample::spread(150, 1.5, false).to_gray());
+        save_image(
+            &img,
+            &path,
+            OutputFormat::Png,
+            Dpi::square(150),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        let accel = Arc::new(Accelerator::cpu());
+        let mut project = Project::new(&[path], &dir.join("out"), ProcessingOptions::default());
+        assert!(project.analyze(&accel, None, false, 1).is_empty());
+        let ctx = Context::default();
+        let workers = Workers::new(ctx.clone(), accel, 1);
+        Fixture {
+            doc: Doc::new(project, None, 1),
+            ctx,
+            workers,
+            view: Rect::NOTHING,
+            dir,
+        }
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    impl Fixture {
+        fn frame(&mut self, stage: Stage, events: Vec<Event>) {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0))),
+                events,
+                ..Default::default()
+            };
+            let (doc, workers, view) = (&mut self.doc, &self.workers, &mut self.view);
+            let out = self.ctx.run_ui(input, |ui| {
+                *view = ui.available_rect_before_wrap();
+                main_view(ui, doc, stage, workers);
+            });
+            out.drop_without_applying_deltas();
+        }
+
+        /// Presses the primary button at `from`, moves to `to` in a few steps, releases it.
+        fn drag(&mut self, stage: Stage, from: Pos2, to: Pos2) {
+            self.frame(stage, vec![Event::PointerMoved(from)]);
+            self.frame(stage, vec![button(from, true)]);
+            for k in 1..=4 {
+                let p = from + (to - from) * (k as f32 / 4.0);
+                self.frame(stage, vec![Event::PointerMoved(p)]);
+            }
+            self.frame(stage, vec![button(to, false)]);
+            self.frame(stage, vec![]);
+        }
+
+        /// The scene of the current page and where the view shows it (fitted, as nothing
+        /// zoomed).
+        fn shown(&mut self, stage: Stage) -> (Scene, Xf) {
+            self.frame(stage, vec![]);
+            let id = self.doc.current;
+            let scene = scene::scene_for(&mut self.doc, id, stage).expect("a scene");
+            let xf = Xf::fit(&scene.rect, self.view, FIT_MARGIN);
+            (scene, xf)
+        }
+    }
+
+    /// Runs the batch of `f.doc` to its end, as the window would.
+    fn finish_batch(f: &mut Fixture) -> (scantailor_core::BatchReport, bool) {
+        let started = std::time::Instant::now();
+        while f.doc.batch.is_some() {
+            assert!(started.elapsed().as_secs() < 120, "the batch does not end");
+            for r in f.workers.poll() {
+                if let Some(e) = f.doc.on_reply(r) {
+                    panic!("{e}");
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let (report, cancelled, _) = f.doc.last_report.take().expect("a report");
+        (report, cancelled)
+    }
+
+    #[test]
+    fn writing_all_pages_in_the_background() {
+        let mut f = fixture("batch");
+        f.doc.start_batch(&f.workers, None, 2);
+        assert!(f.doc.batch.is_some());
+        let (report, cancelled) = finish_batch(&mut f);
+        assert!(
+            !cancelled && report.errors.is_empty(),
+            "{:?}",
+            report.errors
+        );
+        assert_eq!(report.outputs.len(), 2);
+        assert!(report.outputs.iter().all(|o| o.output.is_file()));
+        assert_eq!(f.doc.written.len(), 2);
+
+        // A cancelled batch ends too, and says so.
+        f.doc.start_batch(&f.workers, None, 1);
+        f.doc.cancel_batch();
+        assert_eq!(f.doc.batch.as_ref().map(|b| b.phase), Some("Cancelling"));
+        let (_, cancelled) = finish_batch(&mut f);
+        assert!(cancelled);
+    }
+
+    #[test]
+    fn dragging_a_split_line_moves_it_with_the_pointer() {
+        let mut f = fixture("split");
+        let (scene, xf) = f.shown(Stage::Split);
+        let idx = f.doc.current.image;
+        let Some(SplitLayout::TwoPages { split }) = f.doc.split_of(idx) else {
+            panic!("expected two pages: {:?}", f.doc.split_of(idx));
+        };
+        let (w, h) = (scene.rect.w, scene.rect.h);
+        let mid = xf.pos(PointF::new((split.top + split.bottom) / 2.0 * w, h / 2.0));
+        f.drag(Stage::Split, mid, mid + vec2(40.0, 0.0));
+        let Some(SplitLayout::TwoPages { split: moved }) =
+            f.doc.project.images[idx].overrides.split
+        else {
+            panic!("the split was not set");
+        };
+        let dx = 40.0 / xf.scale / w;
+        assert!(
+            (moved.top - split.top - dx).abs() < 1e-4
+                && (moved.bottom - split.bottom - dx).abs() < 1e-4,
+            "{split:?} -> {moved:?}, expected +{dx}"
+        );
+        assert!(f.doc.live.split.is_none() && f.doc.live.split_base.is_none());
+    }
+
+    #[test]
+    fn dragging_a_rotation_handle_turns_the_page() {
+        let mut f = fixture("deskew");
+        let (scene, xf) = f.shown(Stage::Deskew);
+        let id = f.doc.current;
+        let before = f.doc.committed_rotation(id).expect("a rotation");
+        let c = xf.pos(PointF::new(0.0, 0.0));
+        let radius = (xf.rect(&scene.rect).width() * 0.5)
+            .min(f.view.width() * 0.5 - 30.0)
+            .max(60.0);
+        let a = 5f32.to_radians();
+        f.drag(
+            Stage::Deskew,
+            c + vec2(radius, 0.0),
+            c + vec2(radius * a.cos(), radius * a.sin()),
+        );
+        let after = f
+            .doc
+            .project
+            .page_overrides(id)
+            .rotation
+            .expect("rotation set");
+        assert!((after - before - 5.0).abs() < 0.02, "{before} -> {after}");
+        // The page is analyzed again with the new rotation; until then the old analysis shows.
+        assert!(f.doc.display_page(id).is_some());
+    }
+
+    #[test]
+    fn dragging_an_edge_of_the_content_box_resizes_it() {
+        let mut f = fixture("content");
+        let (_, xf) = f.shown(Stage::Content);
+        let id = f.doc.current;
+        let r = f
+            .doc
+            .display_page(id)
+            .and_then(|p| p.content_box)
+            .expect("content");
+        let sr = xf.rect(&r);
+        let from = pos2(sr.right(), sr.center().y);
+        f.drag(Stage::Content, from, from + vec2(-30.0, 0.0));
+        let b = f
+            .doc
+            .project
+            .page_overrides(id)
+            .content_box
+            .expect("box set");
+        let w = r.w - 30.0 / xf.scale;
+        assert!(
+            (b[0] - r.x).abs() < 1e-6 && (b[1] - r.y).abs() < 1e-6 && (b[2] - w).abs() < 1e-3,
+            "{r:?} -> {b:?}, expected width {w}"
+        );
+        // Applied at once, without a new analysis.
+        let shown = f.doc.display_page(id).and_then(|p| p.content_box).unwrap();
+        assert!((shown.w - w).abs() < 1e-3, "{shown:?}");
+        assert!(f.doc.is_analyzed(id.image));
+    }
+}

@@ -1,0 +1,882 @@
+//! An open project and what the GUI keeps about it: textures, the analyses being computed,
+//! the page list, the selection, the output preview and the batch in progress.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use scantailor_core::project::DpiSource;
+use scantailor_core::{
+    BatchReport, Dpi, ImageAnalysis, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan,
+    ProcessingOptions, Project, SplitLayout, SubPage,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::stage::Stage;
+use crate::view::ViewState;
+use crate::worker::{
+    self, BatchEvent, Generations, ImageInfo, ImageRequest, Needs, PreviewRequest, Reply, Tex,
+    Workers,
+};
+
+/// View textures kept at the same time.
+const MAX_VIEWS: usize = 4;
+
+#[derive(Default)]
+pub struct ImageState {
+    pub info: Option<ImageInfo>,
+    pub thumb: Option<Tex>,
+    pub view: Option<Tex>,
+    view_used: u64,
+    /// The last analysis of the image. It stays while a new one is computed after a change of
+    /// settings, so that the views do not flicker.
+    pub display: Option<ImageAnalysis>,
+    pending: Needs,
+    pending_gen: Option<u64>,
+    pub error: Option<String>,
+    /// The generation that failed; it is not retried until the settings change.
+    failed_gen: Option<u64>,
+}
+
+/// Order of the page list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Order {
+    #[default]
+    File,
+    /// Largest deskew angle first.
+    Skew,
+    /// Least reliable skew detection first.
+    Confidence,
+    /// Widest content first.
+    ContentWidth,
+    /// Tallest content first.
+    ContentHeight,
+}
+
+impl Order {
+    pub const ALL: [Order; 5] = [
+        Order::File,
+        Order::Skew,
+        Order::Confidence,
+        Order::ContentWidth,
+        Order::ContentHeight,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Order::File => "File order",
+            Order::Skew => "Deskew angle",
+            Order::Confidence => "Skew confidence",
+            Order::ContentWidth => "Content width",
+            Order::ContentHeight => "Content height",
+        }
+    }
+}
+
+pub struct Preview {
+    pub id: PageId,
+    /// Key of the shown texture (render job and source).
+    key: u64,
+    pub tex: Option<Tex>,
+    /// Resolution of the shown texture.
+    pub dpi: u32,
+    /// Highest resolution asked for this page so far; zooming out does not lower it.
+    dpi_floor: u32,
+    pending: Option<u64>,
+    pub error: Option<String>,
+}
+
+impl Preview {
+    pub fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
+pub struct Batch {
+    pub cancel: Arc<AtomicBool>,
+    pub done: usize,
+    pub total: usize,
+    pub phase: &'static str,
+    pub started: Instant,
+}
+
+/// Values being dragged in the main view, not committed yet.
+#[derive(Default)]
+pub struct Live {
+    pub split: Option<(usize, SplitLayout)>,
+    /// The split when the drag of one of its lines started.
+    pub split_base: Option<SplitLayout>,
+    pub rotation: Option<(PageId, f64)>,
+    /// Angle of the page and of the pointer when the rotation drag started.
+    pub rotation_origin: Option<(f64, f64)>,
+    pub content: Option<(PageId, scantailor_core::imageproc::RectF)>,
+    /// The content box when its drag started.
+    pub content_base: Option<scantailor_core::imageproc::RectF>,
+}
+
+pub struct Doc {
+    pub epoch: u64,
+    pub project: Project,
+    /// The project file, once saved or opened.
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+    pub images: Vec<ImageState>,
+    gens: Generations,
+    /// The pages, in file order, from the latest analyses (one entry per image not analyzed).
+    pub entries: Vec<PageId>,
+    pub current: PageId,
+    /// Selected pages (in page stages) or images (in image stages, by their first page).
+    pub selection: BTreeSet<PageId>,
+    pub order: Order,
+    /// Bumped by every change of the project.
+    changes: u64,
+    /// Bumped by changes of the settings (not by new analyses).
+    settings_changes: u64,
+    snapshot: Option<(u64, Arc<Project>)>,
+    plans: Option<(u64, HashMap<PageId, PagePlan>)>,
+    pub preview: Option<Preview>,
+    pub batch: Option<Batch>,
+    pub live: Live,
+    pub view: ViewState,
+    /// Pages written in this session.
+    pub written: HashSet<PageId>,
+    /// Rows of the page list on screen.
+    pub visible: std::ops::Range<usize>,
+    pub scroll_to_current: bool,
+    /// Analyze every image, even with background analysis turned off.
+    pub analyze_all: bool,
+    pub last_report: Option<(BatchReport, bool, Duration)>,
+    frame: u64,
+}
+
+pub fn hash_of(v: &impl Hash) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish()
+}
+
+impl Doc {
+    pub fn new(project: Project, path: Option<PathBuf>, epoch: u64) -> Self {
+        let images = project
+            .images
+            .iter()
+            .map(|img| ImageState {
+                info: img.analysis.as_ref().map(|a| ImageInfo {
+                    size: (a.width, a.height),
+                    dpi_from_file: (a.dpi_source == DpiSource::File).then_some(a.dpi),
+                }),
+                display: img.analysis.clone(),
+                ..Default::default()
+            })
+            .collect();
+        let gens = Arc::new(
+            (0..project.images.len())
+                .map(|_| AtomicU64::new(0))
+                .collect(),
+        );
+        let mut doc = Self {
+            epoch,
+            project,
+            path,
+            dirty: false,
+            images,
+            gens,
+            entries: Vec::new(),
+            current: PageId {
+                image: 0,
+                sub: SubPage::Single,
+            },
+            selection: BTreeSet::new(),
+            order: Order::File,
+            changes: 0,
+            settings_changes: 0,
+            snapshot: None,
+            plans: None,
+            preview: None,
+            batch: None,
+            live: Live::default(),
+            view: ViewState::default(),
+            written: HashSet::new(),
+            visible: 0..0,
+            scroll_to_current: true,
+            analyze_all: false,
+            last_report: None,
+            frame: 0,
+        };
+        doc.rebuild_entries();
+        doc
+    }
+
+    pub fn name(&self) -> String {
+        match &self.path {
+            Some(p) => p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.display().to_string()),
+            None => "Untitled".into(),
+        }
+    }
+
+    pub fn save(&mut self, path: &Path) -> anyhow::Result<()> {
+        self.project.save(path)?;
+        self.path = Some(path.to_path_buf());
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn generation(&self, idx: usize) -> u64 {
+        self.gens[idx].load(Ordering::SeqCst)
+    }
+
+    /// The analysis of image `idx` will be different: drop the one being computed.
+    fn bump(&mut self, idx: usize) {
+        self.gens[idx].fetch_add(1, Ordering::SeqCst);
+        let st = &mut self.images[idx];
+        st.failed_gen = None;
+        st.error = None;
+    }
+
+    fn changed(&mut self) {
+        self.changes += 1;
+        self.settings_changes += 1;
+        self.dirty = true;
+    }
+
+    // ---- edits ------------------------------------------------------------------------------
+
+    pub fn set_options(&mut self, f: impl FnOnce(&mut ProcessingOptions)) {
+        let mut o = self.project.options.clone();
+        f(&mut o);
+        if o == self.project.options {
+            return;
+        }
+        let analysis = self.project.options.analysis_differs(&o);
+        self.project.set_options(o);
+        if analysis {
+            for i in 0..self.images.len() {
+                self.bump(i);
+            }
+        }
+        self.changed();
+    }
+
+    pub fn update_image(&mut self, idx: usize, f: impl FnOnce(&mut ImageOverrides)) {
+        let Some(img) = self.project.images.get(idx) else {
+            return;
+        };
+        let mut o = img.overrides.clone();
+        f(&mut o);
+        if o == img.overrides {
+            return;
+        }
+        let _ = self.project.set_image_overrides(idx, o);
+        self.bump(idx);
+        self.changed();
+    }
+
+    pub fn update_page(&mut self, id: PageId, f: impl FnOnce(&mut PageOverrides)) {
+        if id.image >= self.images.len() {
+            return;
+        }
+        let old = self.project.page_overrides(id);
+        let mut o = old.clone();
+        f(&mut o);
+        if o == old {
+            return;
+        }
+        let _ = self.project.set_page_overrides(id, o.clone());
+        if old.rotation != o.rotation || old.content_box != o.content_box {
+            self.bump(id.image);
+            // A manual content box is applied in place: show it at once.
+            if let Some(a) = &self.project.images[id.image].analysis {
+                self.images[id.image].display = Some(a.clone());
+            }
+        }
+        self.changed();
+    }
+
+    // ---- what to show -------------------------------------------------------------------------
+
+    pub fn rebuild_entries(&mut self) {
+        let mut entries = Vec::new();
+        for (i, st) in self.images.iter().enumerate() {
+            match &st.display {
+                Some(a) if !a.pages.is_empty() => entries.extend(a.pages.iter().map(|p| PageId {
+                    image: i,
+                    sub: p.sub,
+                })),
+                _ => entries.push(PageId {
+                    image: i,
+                    sub: SubPage::Single,
+                }),
+            }
+        }
+        self.entries = entries;
+        if !self.entries.contains(&self.current) {
+            let image = self.current.image;
+            self.current = self
+                .entries
+                .iter()
+                .copied()
+                .find(|e| e.image == image)
+                .or_else(|| self.entries.first().copied())
+                .unwrap_or(PageId {
+                    image: 0,
+                    sub: SubPage::Single,
+                });
+        }
+        let entries = &self.entries;
+        self.selection.retain(|p| entries.contains(p));
+    }
+
+    /// The list shown for `stage`: images or pages, in the chosen order.
+    pub fn list(&self, stage: Stage) -> Vec<PageId> {
+        if stage.per_image() {
+            let mut seen = HashSet::new();
+            return self
+                .entries
+                .iter()
+                .copied()
+                .filter(|e| seen.insert(e.image))
+                .collect();
+        }
+        let mut v = self.entries.clone();
+        let page = |id: &PageId| self.display_page(*id);
+        let key = |id: &PageId| -> f64 {
+            let Some(p) = page(id) else {
+                return f64::NEG_INFINITY;
+            };
+            match self.order {
+                Order::File => 0.0,
+                Order::Skew => p.rotation.abs(),
+                Order::Confidence => -p.skew.map_or(f64::INFINITY, |s| s.confidence),
+                Order::ContentWidth => p.content_box.map_or(0.0, |r| r.w),
+                Order::ContentHeight => p.content_box.map_or(0.0, |r| r.h),
+            }
+        };
+        if self.order != Order::File {
+            v.sort_by(|a, b| key(b).total_cmp(&key(a)));
+        }
+        v
+    }
+
+    /// The entry of `list` that stands for the current page.
+    pub fn current_in(&self, list: &[PageId], stage: Stage) -> Option<usize> {
+        if stage.per_image() {
+            list.iter().position(|e| e.image == self.current.image)
+        } else {
+            list.iter().position(|e| *e == self.current)
+        }
+    }
+
+    /// Makes `entry` (of the list of `stage`) the current page.
+    pub fn select(&mut self, entry: PageId, stage: Stage) {
+        let target = if stage.per_image() && entry.image == self.current.image {
+            self.current
+        } else {
+            entry
+        };
+        if target != self.current {
+            self.current = target;
+            self.live = Live::default();
+        }
+        self.scroll_to_current = true;
+    }
+
+    /// Moves `delta` entries in the list of `stage`.
+    pub fn step(&mut self, delta: isize, stage: Stage) {
+        let list = self.list(stage);
+        if list.is_empty() {
+            return;
+        }
+        let i = self.current_in(&list, stage).unwrap_or(0) as isize;
+        let j = (i + delta).clamp(0, list.len() as isize - 1) as usize;
+        self.select(list[j], stage);
+        self.selection.clear();
+    }
+
+    pub fn display_page(&self, id: PageId) -> Option<&PageAnalysis> {
+        self.images.get(id.image)?.display.as_ref()?.page(id.sub)
+    }
+
+    /// The rotation of a page as shown: being dragged, set by hand, or from the analysis.
+    pub fn rotation_of(&self, id: PageId) -> Option<f64> {
+        if let Some((p, a)) = self.live.rotation
+            && p == id
+        {
+            return Some(a);
+        }
+        self.committed_rotation(id)
+    }
+
+    pub fn committed_rotation(&self, id: PageId) -> Option<f64> {
+        self.project
+            .page_overrides(id)
+            .rotation
+            .or_else(|| self.display_page(id).map(|p| p.rotation))
+    }
+
+    pub fn split_of(&self, idx: usize) -> Option<SplitLayout> {
+        if let Some((i, s)) = self.live.split
+            && i == idx
+        {
+            return Some(s);
+        }
+        let img = self.project.images.get(idx)?;
+        if let Some(s) = img.overrides.split {
+            return Some(s);
+        }
+        let a = self.images[idx].display.as_ref()?;
+        // After a change of orientation the old split means nothing.
+        let orientation = img
+            .overrides
+            .orientation
+            .unwrap_or(self.project.options.orientation);
+        (a.orientation == orientation).then_some(a.split)
+    }
+
+    pub fn is_analyzed(&self, idx: usize) -> bool {
+        self.project
+            .images
+            .get(idx)
+            .is_some_and(|i| i.analysis.is_some())
+    }
+
+    pub fn analyzed_count(&self) -> usize {
+        self.project
+            .images
+            .iter()
+            .filter(|i| i.analysis.is_some())
+            .count()
+    }
+
+    /// Whether image `idx` waits for something from the workers.
+    pub fn is_busy(&self, idx: usize) -> bool {
+        self.images.get(idx).is_some_and(|s| !s.pending.is_empty())
+    }
+
+    pub fn plans(&mut self) -> &HashMap<PageId, PagePlan> {
+        if self.plans.as_ref().is_none_or(|(c, _)| *c != self.changes) {
+            let plans = self.project.plan().into_iter().map(|p| (p.id, p)).collect();
+            self.plans = Some((self.changes, plans));
+        }
+        &self.plans.as_ref().unwrap().1
+    }
+
+    pub fn plan(&mut self, id: PageId) -> Option<PagePlan> {
+        self.plans().get(&id).cloned()
+    }
+
+    // ---- background work -------------------------------------------------------------------
+
+    fn snapshot(&mut self) -> Arc<Project> {
+        match &self.snapshot {
+            Some((c, p)) if *c == self.settings_changes => p.clone(),
+            _ => {
+                let p = Arc::new(self.project.clone());
+                self.snapshot = Some((self.settings_changes, p.clone()));
+                p
+            }
+        }
+    }
+
+    /// Asks the workers for what image `idx` lacks of `wanted`. Returns whether it asked.
+    fn want(
+        &mut self,
+        workers: &Workers,
+        idx: usize,
+        wanted: Needs,
+        prio: u8,
+        view_size: u32,
+    ) -> bool {
+        if idx >= self.images.len() {
+            return false;
+        }
+        let generation = self.generation(idx);
+        let analyzed = self.is_analyzed(idx);
+        let st = &self.images[idx];
+        if st.failed_gen == Some(generation) {
+            return false;
+        }
+        let w = Needs {
+            view: wanted.view && st.view.is_none(),
+            thumb: wanted.thumb && st.thumb.is_none(),
+            analysis: wanted.analysis && !analyzed,
+        };
+        let mut missing = w.minus(st.pending);
+        if w.analysis && st.pending.analysis && st.pending_gen != Some(generation) {
+            missing.analysis = true;
+        }
+        if missing.is_empty() {
+            return false;
+        }
+        let analysis = missing.analysis.then(|| (self.snapshot(), generation));
+        workers.submit_image(
+            ImageRequest {
+                epoch: self.epoch,
+                idx,
+                path: self.project.images[idx].path.clone(),
+                needs: missing,
+                view_size,
+                analysis,
+                gens: self.gens.clone(),
+            },
+            prio,
+        );
+        let st = &mut self.images[idx];
+        st.pending = st.pending.union(missing);
+        if missing.analysis {
+            st.pending_gen = Some(generation);
+        }
+        true
+    }
+
+    /// Asks for the textures and analyses needed now: the current image first, then the
+    /// images in the visible part of the page list, then (with `background`) all the others.
+    pub fn schedule(&mut self, workers: &Workers, stage: Stage, background: bool, view_size: u32) {
+        self.frame += 1;
+        let analysis = !stage.per_image() || stage == Stage::Split;
+        let cur = self.current.image;
+        if let Some(st) = self.images.get_mut(cur) {
+            st.view_used = self.frame;
+        }
+        self.want(
+            workers,
+            cur,
+            Needs {
+                view: true,
+                thumb: true,
+                analysis,
+            },
+            0,
+            view_size,
+        );
+        let list = self.list(stage);
+        let visible: Vec<usize> = list
+            .get(self.visible.start.min(list.len())..self.visible.end.min(list.len()))
+            .unwrap_or(&[])
+            .iter()
+            .map(|e| e.image)
+            .collect();
+        for idx in visible {
+            self.want(
+                workers,
+                idx,
+                Needs {
+                    view: false,
+                    thumb: true,
+                    analysis,
+                },
+                1,
+                view_size,
+            );
+        }
+        if background || self.analyze_all {
+            let budget = workers.count() * 2;
+            for idx in 0..self.images.len() {
+                if workers.backlog() >= budget {
+                    break;
+                }
+                self.want(
+                    workers,
+                    idx,
+                    Needs {
+                        view: false,
+                        thumb: true,
+                        analysis: true,
+                    },
+                    2,
+                    view_size,
+                );
+            }
+        }
+        if self.analyze_all && self.analyzed_count() == self.images.len() {
+            self.analyze_all = false;
+        }
+    }
+
+    /// Whether the current page and the visible part of the list have everything they need.
+    pub fn settled(&self, stage: Stage) -> bool {
+        let cur = self.current.image;
+        let list = self.list(stage);
+        let visible = list
+            .get(self.visible.start.min(list.len())..self.visible.end.min(list.len()))
+            .unwrap_or(&[]);
+        let ok = |idx: usize| {
+            self.images.get(idx).is_none_or(|s| {
+                s.pending.is_empty()
+                    && (s.failed_gen.is_some()
+                        || (s.thumb.is_some()
+                            && (stage == Stage::Orientation || self.is_analyzed(idx))))
+            })
+        };
+        ok(cur)
+            && self
+                .images
+                .get(cur)
+                .is_none_or(|s| s.view.is_some() || s.failed_gen.is_some())
+            && visible.iter().all(|e| ok(e.image))
+            && (stage != Stage::Output
+                || self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| p.pending.is_none() && (p.tex.is_some() || p.error.is_some())))
+    }
+
+    /// Asks for an output preview of the current page at `dpi` or more.
+    pub fn schedule_preview(&mut self, workers: &Workers, dpi: u32) {
+        let id = self.current;
+        let Some(plan) = self.plan(id) else {
+            return;
+        };
+        if self.preview.as_ref().is_none_or(|p| p.id != id) {
+            self.preview = Some(Preview {
+                id,
+                key: 0,
+                tex: None,
+                dpi: 0,
+                dpi_floor: 0,
+                pending: None,
+                error: None,
+            });
+        }
+        let out = self.project.options.output.dpi;
+        let p = self.preview.as_mut().unwrap();
+        p.dpi_floor = p.dpi_floor.max(dpi).min(out.max());
+        let f = p.dpi_floor as f64 / out.max() as f64;
+        let dpi = Dpi::new(
+            ((out.x as f64 * f).round() as u32).max(10),
+            ((out.y as f64 * f).round() as u32).max(10),
+        );
+        let Ok(job) = self.project.render_job(&plan, Some(dpi)) else {
+            return;
+        };
+        let path = self.project.images[id.image].path.clone();
+        let key = hash_of(&format!("{path:?}{job:?}"));
+        let p = self.preview.as_mut().unwrap();
+        if p.key == key || p.pending.is_some() {
+            return;
+        }
+        p.pending = Some(key);
+        workers.submit_preview(PreviewRequest {
+            epoch: self.epoch,
+            id,
+            path,
+            job,
+            key,
+        });
+    }
+
+    fn evict_views(&mut self) {
+        let cur = self.current.image;
+        loop {
+            let with_view: Vec<usize> = (0..self.images.len())
+                .filter(|&i| self.images[i].view.is_some())
+                .collect();
+            if with_view.len() <= MAX_VIEWS {
+                break;
+            }
+            let Some(&oldest) = with_view
+                .iter()
+                .filter(|&&i| i != cur)
+                .min_by_key(|&&i| self.images[i].view_used)
+            else {
+                break;
+            };
+            self.images[oldest].view = None;
+        }
+    }
+
+    fn accept_analysis(
+        &mut self,
+        idx: usize,
+        generation: u64,
+        result: Result<ImageAnalysis, String>,
+    ) -> Option<String> {
+        if idx >= self.images.len() || generation != self.generation(idx) || self.is_analyzed(idx) {
+            return None;
+        }
+        match result {
+            Ok(a) => {
+                self.project.images[idx].analysis = Some(a.clone());
+                let st = &mut self.images[idx];
+                if st.info.is_none() {
+                    st.info = Some(ImageInfo {
+                        size: (a.width, a.height),
+                        dpi_from_file: (a.dpi_source == DpiSource::File).then_some(a.dpi),
+                    });
+                }
+                st.display = Some(a);
+                st.error = None;
+                self.changes += 1;
+                self.rebuild_entries();
+                None
+            }
+            Err(e) => {
+                let st = &mut self.images[idx];
+                st.error = Some(e.clone());
+                st.failed_gen = Some(generation);
+                Some(format!("{}: {e}", self.project.images[idx].path.display()))
+            }
+        }
+    }
+
+    /// Takes a reply of the workers; returns an error message for the log, if any.
+    pub fn on_reply(&mut self, reply: Reply) -> Option<String> {
+        match reply {
+            Reply::Image {
+                epoch,
+                idx,
+                needs,
+                info,
+                view,
+                thumb,
+                analysis,
+                error,
+            } => {
+                if epoch != self.epoch || idx >= self.images.len() {
+                    return None;
+                }
+                let generation = self.generation(idx);
+                let st = &mut self.images[idx];
+                st.pending = st.pending.minus(needs);
+                if needs.analysis {
+                    st.pending_gen = None;
+                }
+                if info.is_some() {
+                    st.info = info;
+                }
+                if thumb.is_some() {
+                    st.thumb = thumb;
+                }
+                if view.is_some() {
+                    st.view = view;
+                    st.view_used = self.frame;
+                    self.evict_views();
+                }
+                if let Some(e) = error {
+                    let st = &mut self.images[idx];
+                    st.error = Some(e.clone());
+                    st.failed_gen = Some(generation);
+                    return Some(e);
+                }
+                let (generation, result) = analysis?;
+                self.accept_analysis(idx, generation, result)
+            }
+            Reply::Preview {
+                epoch,
+                id,
+                key,
+                result,
+            } => {
+                if epoch != self.epoch {
+                    return None;
+                }
+                let p = self.preview.as_mut()?;
+                if p.pending == Some(key) {
+                    p.pending = None;
+                }
+                if p.id != id {
+                    return None;
+                }
+                match result {
+                    Ok((tex, _)) => {
+                        p.key = key;
+                        p.dpi = p.dpi_floor;
+                        p.tex = Some(tex);
+                        p.error = None;
+                        None
+                    }
+                    Err(e) => {
+                        p.key = key;
+                        p.error = Some(e.clone());
+                        Some(e)
+                    }
+                }
+            }
+            Reply::Batch { epoch, event } => {
+                if epoch != self.epoch {
+                    return None;
+                }
+                match event {
+                    BatchEvent::Analyzed {
+                        idx,
+                        generation,
+                        result,
+                    } => self.accept_analysis(idx, generation, result),
+                    BatchEvent::Progress { done, total, phase } => {
+                        if let Some(b) = &mut self.batch {
+                            b.done = done;
+                            b.total = total;
+                            if !b.cancel.load(Ordering::SeqCst) {
+                                b.phase = phase;
+                            }
+                        }
+                        None
+                    }
+                    BatchEvent::Finished {
+                        report,
+                        cancelled,
+                        elapsed,
+                    } => {
+                        self.batch = None;
+                        self.written.extend(report.outputs.iter().map(|o| o.page));
+                        let msg = (!report.errors.is_empty())
+                            .then(|| format!("{} page(s) or image(s) failed", report.errors.len()));
+                        self.last_report = Some((report, cancelled, elapsed));
+                        msg
+                    }
+                }
+            }
+        }
+    }
+
+    /// The workers were replaced: what was asked of the old ones will not come.
+    pub fn reset_pending(&mut self) {
+        for st in &mut self.images {
+            st.pending = Needs::default();
+            st.pending_gen = None;
+        }
+        if let Some(p) = &mut self.preview {
+            p.pending = None;
+            p.key = 0;
+        }
+    }
+
+    /// Writes the output of `pages` (all when `None`) in the background.
+    pub fn start_batch(&mut self, workers: &Workers, pages: Option<Vec<PageId>>, jobs: usize) {
+        if self.batch.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let gens = self.gens.iter().map(|g| g.load(Ordering::SeqCst)).collect();
+        worker::spawn_batch(
+            self.epoch,
+            self.project.clone(),
+            gens,
+            pages,
+            workers.accel().clone(),
+            jobs,
+            workers.sender(),
+            workers.ctx().clone(),
+            cancel.clone(),
+        );
+        self.batch = Some(Batch {
+            cancel,
+            done: 0,
+            total: 0,
+            phase: "Starting",
+            started: Instant::now(),
+        });
+    }
+
+    pub fn cancel_batch(&mut self) {
+        if let Some(b) = &mut self.batch {
+            b.cancel.store(true, Ordering::SeqCst);
+            b.phase = "Cancelling";
+        }
+    }
+}

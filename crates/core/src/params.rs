@@ -354,4 +354,16 @@ impl ProcessingOptions {
             .or(from_file)
             .unwrap_or(self.default_input_dpi)
     }
+
+    /// Whether the analysis stages (orientation, split, deskew, content) can give different
+    /// results with `other`.
+    pub fn analysis_differs(&self, other: &ProcessingOptions) -> bool {
+        self.default_input_dpi != other.default_input_dpi
+            || self.force_input_dpi != other.force_input_dpi
+            || self.orientation != other.orientation
+            || self.layout != other.layout
+            || self.layout_direction != other.layout_direction
+            || self.deskew != other.deskew
+            || self.content != other.content
+    }
 }

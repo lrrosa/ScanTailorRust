@@ -106,11 +106,11 @@ pub struct PageOverrides {
     pub threshold_adjustment: Option<i32>,
 }
 
-impl PageOverrides {
-    /// Whether the analysis stages depend on these settings.
-    fn affects_analysis(&self, other: &PageOverrides) -> bool {
-        self.rotation != other.rotation || self.content_box != other.content_box
-    }
+/// A manual content box `[x, y, w, h]` clipped to a page of `page_size`; `None` if nothing is
+/// left.
+fn manual_content_box(b: [f64; 4], page_size: [f64; 2]) -> Option<RectF> {
+    let page = RectF::new(0.0, 0.0, page_size[0], page_size[1]);
+    Some(RectF::new(b[0], b[1], b[2], b[3]).intersect(&page)).filter(|r| !r.is_empty())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -262,17 +262,6 @@ fn absolute(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// The parts of the options the analysis stages depend on.
-fn analysis_options_differ(a: &ProcessingOptions, b: &ProcessingOptions) -> bool {
-    a.default_input_dpi != b.default_input_dpi
-        || a.force_input_dpi != b.force_input_dpi
-        || a.orientation != b.orientation
-        || a.layout != b.layout
-        || a.layout_direction != b.layout_direction
-        || a.deskew != b.deskew
-        || a.content != b.content
-}
-
 impl Project {
     pub fn new(inputs: &[PathBuf], output_dir: &Path, options: ProcessingOptions) -> Self {
         Self {
@@ -369,7 +358,7 @@ impl Project {
 
     /// Replaces the options, dropping the analysis results if they depend on what changed.
     pub fn set_options(&mut self, options: ProcessingOptions) {
-        if analysis_options_differ(&self.options, &options) {
+        if self.options.analysis_differs(&options) {
             for img in &mut self.images {
                 img.analysis = None;
             }
@@ -395,12 +384,26 @@ impl Project {
             .unwrap_or_default()
     }
 
+    /// Replaces the overrides of a page. A new rotation drops the analysis of the image; a new
+    /// manual content box is applied to it in place, as it needs no detection.
     pub fn set_page_overrides(&mut self, id: PageId, overrides: PageOverrides) -> Result<()> {
         self.image(id.image)?;
         let img = &mut self.images[id.image];
         let old = img.pages.get(&id.sub).cloned().unwrap_or_default();
-        if old.affects_analysis(&overrides) {
+        if old.rotation != overrides.rotation {
             img.analysis = None;
+        } else if old.content_box != overrides.content_box {
+            let page = img
+                .analysis
+                .as_mut()
+                .and_then(|a| a.pages.iter_mut().find(|p| p.sub == id.sub));
+            match (overrides.content_box, page) {
+                (Some(b), Some(p)) => {
+                    p.content_box = manual_content_box(b, p.page_size);
+                    p.content_detected = false;
+                }
+                _ => img.analysis = None,
+            }
         }
         if overrides == PageOverrides::default() {
             img.pages.remove(&id.sub);
@@ -408,6 +411,28 @@ impl Project {
             img.pages.insert(id.sub, overrides);
         }
         Ok(())
+    }
+
+    /// Geometry of image `idx` with the current resolution and orientation settings, given its
+    /// size and the resolution recorded in its file. Available before the analysis.
+    pub fn image_geometry(
+        &self,
+        idx: usize,
+        size: (u32, u32),
+        dpi_from_file: Option<Dpi>,
+    ) -> Result<ImageGeometry> {
+        let img = self.image(idx)?;
+        let (dpi, _) = self.effective_dpi(img, dpi_from_file);
+        Ok(ImageGeometry {
+            orig_width: size.0,
+            orig_height: size.1,
+            dpi,
+            quarter_turns: img
+                .overrides
+                .orientation
+                .unwrap_or(self.options.orientation)
+                .quarter_turns(),
+        })
     }
 
     fn effective_dpi(&self, img: &ProjectImage, from_file: Option<Dpi>) -> (Dpi, DpiSource) {
@@ -549,11 +574,7 @@ impl Project {
 
             let (content_box, content_detected) =
                 if let Some(b) = po.content_box.or(opts.content.manual_box) {
-                    (
-                        Some(RectF::new(b[0], b[1], b[2], b[3]).intersect(&whole_page))
-                            .filter(|r| !r.is_empty()),
-                        false,
-                    )
+                    (manual_content_box(b, [pw, ph]), false)
                 } else if !opts.content.enabled {
                     (Some(whole_page), false)
                 } else {

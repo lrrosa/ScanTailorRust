@@ -204,8 +204,10 @@ static TOOLS: &[Tool] = &[
         title: "Set page settings",
         description: "Overrides settings of one page. null removes an override (back to the \
             project option or the automatic result); reset=true removes all of them first. \
-            rotation and content_box replace the automatic deskew and content detection; the \
-            image is then analyzed again at once. Returns the page like get_page.",
+            rotation and content_box replace the automatic deskew and content detection. A new \
+            rotation, or removing a content box, analyzes the image again at once; a new \
+            content box is applied as is (reanalyzed in the result tells). Returns the page \
+            like get_page.",
         read_only: false,
         destructive: false,
         schema: || {
