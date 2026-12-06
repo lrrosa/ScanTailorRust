@@ -1,0 +1,29 @@
+//! Image processing primitives of the ScanTailor Universal Rust port.
+//!
+//! Every module names the C++ file(s) of `src/imageproc` (or `src/core`) it was ported from.
+//! Pure CPU code, parallelized with rayon; `scantailor-gpu` offers accelerated versions of the
+//! per-pixel heavy operations with the same semantics.
+
+pub mod background;
+pub mod binarize;
+pub mod binary;
+pub mod conncomp;
+pub mod despeckle;
+pub mod geom;
+pub mod gray;
+pub mod morphology;
+pub mod polynomial;
+pub mod rasterize;
+pub mod reduce;
+pub mod scale;
+pub mod seedfill;
+pub mod skew;
+pub mod span;
+pub mod transform;
+
+pub use binarize::{BinarizeParams, ThresholdMethod};
+pub use binary::{BWColor, BinaryImage, Connectivity};
+pub use despeckle::DespeckleLevel;
+pub use geom::{Affine2, LineF, PointF, Rect, RectF};
+pub use gray::{GrayImage, RgbImage};
+pub use polynomial::PolynomialSurface;

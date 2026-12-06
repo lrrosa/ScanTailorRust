@@ -1,0 +1,16 @@
+[package]
+name = "scantailor-gpu"
+description = "wgpu compute backend for the ScanTailor Universal Rust port"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+scantailor-imageproc.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true
+log.workspace = true
+thiserror.workspace = true
+serde.workspace = true

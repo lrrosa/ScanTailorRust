@@ -1,0 +1,510 @@
+//! Tool definitions: names, descriptions, input schemas and annotations (`tools/list`).
+
+use serde_json::{Value, json};
+
+pub struct Tool {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    /// Does not change files (it may still analyze images and keep the results in memory).
+    pub read_only: bool,
+    /// May overwrite files.
+    pub destructive: bool,
+    schema: fn() -> Value,
+}
+
+impl Tool {
+    pub fn schema(&self) -> Value {
+        let mut s = (self.schema)();
+        s["additionalProperties"] = json!(false);
+        s
+    }
+
+    /// Names of the arguments the tool accepts.
+    pub fn arguments(&self) -> Vec<String> {
+        self.schema()["properties"]
+            .as_object()
+            .map(|p| p.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+pub fn find(name: &str) -> Option<&'static Tool> {
+    TOOLS.iter().find(|t| t.name == name)
+}
+
+pub fn list() -> Vec<Value> {
+    TOOLS
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "title": t.title,
+                "description": t.description,
+                "inputSchema": t.schema(),
+                "annotations": {
+                    "title": t.title,
+                    "readOnlyHint": t.read_only,
+                    "destructiveHint": t.destructive,
+                    "idempotentHint": true,
+                    "openWorldHint": false,
+                },
+            })
+        })
+        .collect()
+}
+
+pub const INSTRUCTIONS: &str = "\
+Cleans up scanned book pages with the ScanTailor Universal pipeline (Rust port): fix the \
+orientation, split two-page spreads, deskew, find the content, add margins, then write \
+black-and-white or color TIFF/PNG files.
+Typical session: new_project (or open_project) -> analyze -> list_pages, preview_analysis and \
+preview_page to check the results -> correct them with set_page, set_image or set_options -> \
+process -> save_project to keep the settings.
+Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
+Rotations are degrees clockwise, margins millimeters, content boxes [x, y, width, height] in \
+pixels of the deskewed page at the image's work_dpi.";
+
+static TOOLS: &[Tool] = &[
+    Tool {
+        name: "server_info",
+        title: "Server information",
+        description: "Version, the accelerator (the GPU used for image processing, or why none \
+            is used), operation counters and the state of the open project.",
+        read_only: true,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {}}),
+    },
+    Tool {
+        name: "new_project",
+        title: "New project",
+        description: "Starts a project (replacing the open one) from image files and \
+            directories; directories are scanned for images, non-recursively, in natural order. \
+            Nothing is processed yet. The output files will go to output_dir.",
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "inputs": {
+                        "type": "array", "items": {"type": "string"}, "minItems": 1,
+                        "description": "Image files (TIFF, PNG, JPEG, BMP, ...) and directories."
+                    },
+                    "output_dir": {"type": "string", "description": "Directory of the output files."},
+                    "options": {
+                        "type": "object",
+                        "description": "Initial options: any subset of the options of set_options (default: all defaults)."
+                    },
+                },
+                "required": ["inputs", "output_dir"]
+            })
+        },
+    },
+    Tool {
+        name: "open_project",
+        title: "Open project",
+        description: "Opens a project file written by save_project or by `scantailor-cli \
+            --output-project` (relative paths in it are relative to its directory).",
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Project file (JSON)."}},
+                "required": ["path"]
+            })
+        },
+    },
+    Tool {
+        name: "save_project",
+        title: "Save project",
+        description: "Saves the open project (options, image and page settings, analysis \
+            results) as JSON. Without a path, saves to the file it was opened from or last saved \
+            to.",
+        read_only: false,
+        destructive: true,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Project file to write."}}
+            })
+        },
+    },
+    Tool {
+        name: "get_project",
+        title: "Show project",
+        description: "Options, output directory and images of the open project, with the pages \
+            and settings of each image.",
+        read_only: true,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": paging_properties("images")}),
+    },
+    Tool {
+        name: "set_options",
+        title: "Set project options",
+        description: "Changes the options of the whole project with a partial object: omitted \
+            fields keep their value, null resets a field to its default. Changing the \
+            resolution, orientation, layout, deskew or content options discards the analysis \
+            (analyze or process redo it). Can also change the output directory.",
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "options": options_schema(),
+                    "output_dir": {"type": "string", "description": "New output directory."}
+                }
+            })
+        },
+    },
+    Tool {
+        name: "analyze",
+        title: "Analyze images",
+        description: "Runs the analysis stages (orientation, split, deskew, content detection) \
+            on the images that need it, or on the given images. Returns the rotation, skew \
+            confidence and content box of each page. Reports progress.",
+        read_only: true,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "images": {
+                        "type": "array", "items": {"type": "integer", "minimum": 0},
+                        "description": "0-based image indices (default: all)."
+                    },
+                    "force": {"type": "boolean", "description": "Analyze again images already analyzed."}
+                }
+            })
+        },
+    },
+    Tool {
+        name: "list_pages",
+        title: "List pages",
+        description: "Pages of the analyzed images: rotation, content box, blank flag, output \
+            size (pixels and millimeters), output file and settings of each.",
+        read_only: true,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": paging_properties("pages")}),
+    },
+    Tool {
+        name: "get_page",
+        title: "Show page",
+        description: "Everything about one page: its image (resolution, orientation, split), \
+            the analysis (outline, skew, content box), the layout (page rectangle with margins, \
+            output size), its settings and output file. Analyzes the image if needed.",
+        read_only: true,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"page": page_schema()}, "required": ["page"]}),
+    },
+    Tool {
+        name: "set_page",
+        title: "Set page settings",
+        description: "Overrides settings of one page. null removes an override (back to the \
+            project option or the automatic result); reset=true removes all of them first. \
+            rotation and content_box replace the automatic deskew and content detection; the \
+            image is then analyzed again at once. Returns the page like get_page.",
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "page": page_schema(),
+                    "rotation": {
+                        "type": ["number", "null"], "minimum": -45, "maximum": 45,
+                        "description": "Deskew rotation, degrees clockwise."
+                    },
+                    "content_box": {
+                        "type": ["array", "null"], "items": {"type": "number"},
+                        "minItems": 4, "maxItems": 4,
+                        "description": "[x, y, width, height] in pixels of the deskewed page \
+                            (at the image's work_dpi; see get_page for the page size)."
+                    },
+                    "margins": nullable(margins_schema("Margins around the content, millimeters.")),
+                    "color_mode": {
+                        "enum": ["black_and_white", "color_grayscale", "mixed", null],
+                        "description": "Output mode of this page."
+                    },
+                    "threshold_adjustment": {
+                        "type": ["integer", "null"],
+                        "description": "Black-and-white threshold of this page: negative = \
+                            thinner strokes, positive = thicker."
+                    },
+                    "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
+                },
+                "required": ["page"]
+            })
+        },
+    },
+    Tool {
+        name: "set_image",
+        title: "Set image settings",
+        description: "Overrides settings of one image: its resolution (when the file has none \
+            or a wrong one), orientation, page layout or a manual split. null removes an \
+            override; reset=true removes all of them first. The image is analyzed again at \
+            once.",
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "image": {"type": "integer", "minimum": 0, "description": "0-based image index."},
+                    "dpi": nullable(dpi_schema("Resolution of the scan.")),
+                    "orientation": {
+                        "enum": ["none", "right", "upside_down", "left", null],
+                        "description": "Rotation by quarter turns (right = 90 degrees clockwise)."
+                    },
+                    "layout": {
+                        "enum": ["auto", "single_page_uncut", "page_plus_offcut", "two_pages", null],
+                        "description": "Page layout to detect."
+                    },
+                    "split": {
+                        "type": ["object", "null"],
+                        "description": "Manual split instead of the detection: \
+                            {\"type\": \"two_pages\", \"split\": line}, \
+                            {\"type\": \"single_page_cut\", \"left\": line, \"right\": line} or \
+                            {\"type\": \"single_page_uncut\"}. A line is an x position as a \
+                            fraction of the oriented image's width (0..1), or {\"top\": x1, \
+                            \"bottom\": x2} for a slanted one.",
+                        "properties": {
+                            "type": {"enum": ["single_page_uncut", "single_page_cut", "two_pages"]},
+                            "split": cut_line_schema(),
+                            "left": cut_line_schema(),
+                            "right": cut_line_schema()
+                        },
+                        "required": ["type"]
+                    },
+                    "reset": {"type": "boolean", "description": "Remove all overrides of the image first."}
+                },
+                "required": ["image"]
+            })
+        },
+    },
+    Tool {
+        name: "preview_page",
+        title: "Preview page",
+        description: "Renders a page as it will be written, at a reduced resolution (it fits \
+            max_size pixels and max_dpi), and returns the image. region zooms into a part of \
+            the page, e.g. with max_dpi 600 to check the binarization at full resolution.",
+        read_only: true,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "page": page_schema(),
+                    "max_size": {
+                        "type": "integer", "minimum": 64, "maximum": 4096,
+                        "description": "Longest side of the returned image, pixels (default 1000)."
+                    },
+                    "max_dpi": {
+                        "type": "integer", "minimum": 10, "maximum": 1200,
+                        "description": "Highest rendering resolution (default 300; never above the output resolution)."
+                    },
+                    "region": {
+                        "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
+                        "minItems": 4, "maxItems": 4,
+                        "description": "Part of the page to show: [x, y, width, height] as \
+                            fractions of the page size, e.g. [0, 0, 0.5, 0.5] for the top-left quarter."
+                    },
+                    "format": {
+                        "enum": ["auto", "png", "jpeg"],
+                        "description": "auto: PNG for black-and-white pages, JPEG otherwise."
+                    }
+                },
+                "required": ["page"]
+            })
+        },
+    },
+    Tool {
+        name: "preview_analysis",
+        title: "Preview analysis",
+        description: "Returns the oriented input image with the analysis drawn over it: the \
+            page outlines from the split (blue), the content boxes (red) and the page \
+            rectangles with margins (green). Analyzes the image if needed.",
+        read_only: true,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "image": {"type": "integer", "minimum": 0, "description": "0-based image index."},
+                    "max_size": {
+                        "type": "integer", "minimum": 64, "maximum": 4096,
+                        "description": "Longest side of the returned image, pixels (default 1000)."
+                    }
+                },
+                "required": ["image"]
+            })
+        },
+    },
+    Tool {
+        name: "process",
+        title: "Process pages",
+        description: "Renders and writes the output files of all pages, or of the given pages \
+            or images, analyzing images where needed (all of them: with match_layout the page \
+            sizes depend on every page). Existing output files are overwritten. Reports \
+            progress.",
+        read_only: false,
+        destructive: true,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "pages": {"type": "array", "items": page_schema(), "description": "Pages to write (default: all)."},
+                    "images": {
+                        "type": "array", "items": {"type": "integer", "minimum": 0},
+                        "description": "Images whose pages to write (default: all)."
+                    }
+                }
+            })
+        },
+    },
+];
+
+fn page_schema() -> Value {
+    json!({
+        "type": "string",
+        "pattern": "^[0-9]+[LRlr]?$",
+        "description": "Page: 0-based image index plus L or R for a split spread, e.g. \"0\", \"3L\", \"3R\"."
+    })
+}
+
+fn paging_properties(what: &str) -> Value {
+    json!({
+        "offset": {"type": "integer", "minimum": 0, "description": format!("First of the {what} to list (default 0).")},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": format!("How many {what} to list (default 200).")}
+    })
+}
+
+fn nullable(mut schema: Value) -> Value {
+    if let Some(any) = schema.get_mut("anyOf").and_then(Value::as_array_mut) {
+        any.push(json!({"type": "null"}));
+    }
+    schema
+}
+
+fn dpi_schema(description: &str) -> Value {
+    json!({
+        "description": description,
+        "anyOf": [
+            {"type": "integer", "minimum": 20, "maximum": 10000},
+            {
+                "type": "object",
+                "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+                "required": ["x", "y"]
+            }
+        ]
+    })
+}
+
+fn margins_schema(description: &str) -> Value {
+    json!({
+        "description": format!("{description} One number for all sides, or per side."),
+        "anyOf": [
+            {"type": "number", "minimum": 0},
+            {
+                "type": "object",
+                "properties": {
+                    "left": {"type": "number"}, "top": {"type": "number"},
+                    "right": {"type": "number"}, "bottom": {"type": "number"}
+                },
+                "additionalProperties": false
+            }
+        ]
+    })
+}
+
+fn cut_line_schema() -> Value {
+    json!({
+        "anyOf": [
+            {"type": "number", "minimum": 0, "maximum": 1},
+            {
+                "type": "object",
+                "properties": {"top": {"type": "number"}, "bottom": {"type": "number"}},
+                "required": ["top", "bottom"]
+            }
+        ]
+    })
+}
+
+fn options_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Processing options, any subset of them (omitted fields keep their value, null resets one to its default).",
+        "properties": {
+            "default_input_dpi": dpi_schema("Resolution assumed for images whose files have none (default 600)."),
+            "force_input_dpi": nullable(dpi_schema("Resolution that replaces the one of every input file (default null).")),
+            "orientation": {
+                "enum": ["none", "right", "upside_down", "left"],
+                "description": "Stage 1: rotation of every image by quarter turns (right = 90 degrees clockwise)."
+            },
+            "layout": {
+                "enum": ["auto", "single_page_uncut", "page_plus_offcut", "two_pages"],
+                "description": "Stage 2: page layout of the scans (auto detects one or two pages)."
+            },
+            "layout_direction": {"enum": ["lr", "rl"], "description": "Page order of spreads (rl for right-to-left books)."},
+            "deskew": {
+                "type": "object",
+                "description": "Stage 3.",
+                "properties": {
+                    "mode": {"enum": ["auto", "manual"]},
+                    "angle": {"type": "number", "description": "Rotation in manual mode, degrees clockwise."},
+                    "max_angle": {"type": "number", "description": "Largest skew searched in auto mode, degrees (default 7)."}
+                }
+            },
+            "content": {
+                "type": "object",
+                "description": "Stage 4, content selection.",
+                "properties": {
+                    "enabled": {"type": "boolean", "description": "false: the whole page is the content."},
+                    "detection": {"enum": ["cautious", "normal", "aggressive"]},
+                    "manual_box": {
+                        "type": ["array", "null"], "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                        "description": "[x, y, width, height] used for every page, pixels of the deskewed page."
+                    }
+                }
+            },
+            "page_layout": {
+                "type": "object",
+                "description": "Stage 5, margins.",
+                "properties": {
+                    "margins": margins_schema("Margins added around the content, millimeters (default 0)."),
+                    "vertical": {"enum": ["top", "center", "bottom"], "description": "Content position when a page is taller than its content needs (default top)."},
+                    "horizontal": {"enum": ["left", "center", "right"], "description": "Content position when a page is wider than its content needs (default center)."},
+                    "match_layout": {"type": "boolean", "description": "Give every page the size of the largest one (default true)."}
+                }
+            },
+            "output": {
+                "type": "object",
+                "description": "Stage 6.",
+                "properties": {
+                    "color_mode": {
+                        "enum": ["black_and_white", "color_grayscale", "mixed"],
+                        "description": "mixed is rendered like color_grayscale for now."
+                    },
+                    "dpi": dpi_schema("Output resolution (default 600)."),
+                    "threshold": {
+                        "type": "object",
+                        "description": "Binarization of black-and-white pages.",
+                        "properties": {
+                            "method": {"enum": ["otsu", "sauvola", "wolf", "window", "bradley", "grad", "edgeplus", "blurdiv", "edgediv"]},
+                            "adjustment": {"type": "integer", "description": "Negative = thinner strokes, positive = thicker (default 0)."},
+                            "window_size": {"type": "integer", "description": "Window of the local methods, pixels (default 200)."},
+                            "coef": {"type": "number", "description": "Coefficient of the local methods (default 0.3)."}
+                        }
+                    },
+                    "despeckle": {"enum": ["cautious", "normal", "aggressive", null], "description": "Speck removal of black-and-white pages; null = off."},
+                    "white_margins": {"type": "boolean", "description": "Color/grayscale pages: paint everything outside the content white."},
+                    "normalize_illumination": {"type": "boolean", "description": "Color/grayscale pages: even out the lighting (needs white_margins)."},
+                    "format": {"enum": ["tiff", "png"]},
+                    "tiff_compression": {"enum": ["lzw", "deflate", "packbits", "none"]}
+                }
+            }
+        }
+    })
+}

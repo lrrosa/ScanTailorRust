@@ -1,0 +1,11 @@
+[package]
+name = "scantailor-imageproc"
+description = "Image processing primitives ported from ScanTailor Universal's imageproc module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rayon.workspace = true
+serde.workspace = true

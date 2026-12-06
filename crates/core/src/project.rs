@@ -1,0 +1,965 @@
+//! A batch: input images, global options, per-image and per-page overrides, and the cached
+//! results of the analysis stages (orientation, split, deskew, content). Serializable as JSON:
+//! it is the project file of the CLI and the state of the MCP server.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::time::Instant;
+
+use anyhow::{Context, Result, anyhow, bail};
+use rayon::prelude::*;
+use scantailor_imageproc::binarize::otsu_threshold_of;
+use scantailor_imageproc::scale::scale_to_gray;
+use scantailor_imageproc::skew::Skew;
+use scantailor_imageproc::transform::rotate_orthogonal_gray;
+use scantailor_imageproc::{Affine2, GrayImage, PointF, RectF};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::accel::Accelerator;
+use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
+use crate::io::{self, Dpi, OutputImage, SourceImage};
+use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
+use crate::stages::output::RenderJob;
+use crate::stages::split::{SplitLayout, SubPage};
+use crate::stages::{content, deskew, layout, output, split};
+
+pub const PROJECT_VERSION: u32 = 1;
+
+/// Resolution of the image the split and deskew stages analyze (`to300DpiBinary`).
+pub const ANALYSIS_DPI: u32 = 300;
+
+/// A logical page: an image and a side. Written `3` (single page), `3L` or `3R`, with 0-based
+/// image indices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PageId {
+    pub image: usize,
+    pub sub: SubPage,
+}
+
+impl fmt::Display for PageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.image, self.sub.letter())
+    }
+}
+
+impl FromStr for PageId {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        let s = s.trim();
+        let digits = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+        let image = s[..digits]
+            .parse()
+            .map_err(|_| anyhow!("invalid page id {s:?} (expected e.g. 3, 3L or 3R)"))?;
+        let sub = SubPage::parse(&s[digits..])
+            .ok_or_else(|| anyhow!("invalid page id {s:?} (expected e.g. 3, 3L or 3R)"))?;
+        Ok(PageId { image, sub })
+    }
+}
+
+impl Serialize for PageId {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for PageId {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        String::deserialize(d)?
+            .parse()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// Settings of one image that replace the global ones.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dpi: Option<Dpi>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<Orientation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutType>,
+    /// Manual page split; replaces the detection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<SplitLayout>,
+}
+
+/// Settings of one page that replace the global ones.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageOverrides {
+    /// Deskew rotation, degrees clockwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
+    /// Content box `[x, y, width, height]` in deskewed page pixels at the work resolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_box: Option<[f64; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margins: Option<Margins>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_mode: Option<ColorMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub threshold_adjustment: Option<i32>,
+}
+
+impl PageOverrides {
+    /// Whether the analysis stages depend on these settings.
+    fn affects_analysis(&self, other: &PageOverrides) -> bool {
+        self.rotation != other.rotation || self.content_box != other.content_box
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkewInfo {
+    /// Degrees; positive = the content is rotated clockwise.
+    pub angle: f64,
+    pub confidence: f64,
+    pub reliable: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DpiSource {
+    File,
+    Default,
+    Forced,
+    Override,
+}
+
+/// Results of the analysis stages for one page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PageAnalysis {
+    pub sub: SubPage,
+    /// Page outline in pixels of the oriented image at the work resolution.
+    pub outline: Vec<PointF>,
+    /// Detected skew; `None` when the rotation is manual.
+    pub skew: Option<SkewInfo>,
+    /// Deskew rotation applied, degrees clockwise.
+    pub rotation: f64,
+    /// Size of the deskewed page, pixels at the work resolution.
+    pub page_size: [f64; 2],
+    /// Content box in deskewed page pixels; `None` = blank page.
+    pub content_box: Option<RectF>,
+    /// Whether the content box was detected (rather than set manually or disabled).
+    pub content_detected: bool,
+}
+
+/// Results of the analysis stages for one image.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageAnalysis {
+    pub width: u32,
+    pub height: u32,
+    pub dpi: Dpi,
+    pub dpi_source: DpiSource,
+    pub color: bool,
+    pub orientation: Orientation,
+    /// Resolution of the work space (`min(dpi.x, dpi.y)`).
+    pub work_dpi: u32,
+    /// Size of the oriented image at the work resolution.
+    pub work_size: [u32; 2],
+    pub split: SplitLayout,
+    pub split_detected: bool,
+    pub pages: Vec<PageAnalysis>,
+}
+
+impl ImageAnalysis {
+    pub fn geometry(&self) -> ImageGeometry {
+        ImageGeometry {
+            orig_width: self.width,
+            orig_height: self.height,
+            dpi: self.dpi,
+            quarter_turns: self.orientation.quarter_turns(),
+        }
+    }
+
+    pub fn page(&self, sub: SubPage) -> Option<&PageAnalysis> {
+        self.pages.iter().find(|p| p.sub == sub)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectImage {
+    pub path: PathBuf,
+    #[serde(skip_serializing_if = "is_default")]
+    pub overrides: ImageOverrides,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pages: BTreeMap<SubPage, PageOverrides>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<ImageAnalysis>,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+/// Result of the margins stage for one page.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PagePlan {
+    pub id: PageId,
+    /// Content box (deskewed page pixels at the work resolution); a tiny box at the page center
+    /// for blank pages.
+    pub content: RectF,
+    pub has_content: bool,
+    /// Page rect = content + hard and soft margins, same space.
+    pub page_rect: RectF,
+    pub work_dpi: u32,
+    /// Output size at the output resolution, pixels.
+    pub output_size: [u32; 2],
+    pub size_mm: [f64; 2],
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct OutputRecord {
+    pub page: PageId,
+    pub input: PathBuf,
+    pub output: PathBuf,
+    pub kind: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub millis: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BatchError {
+    pub image: usize,
+    pub path: PathBuf,
+    pub stage: &'static str,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct BatchReport {
+    pub outputs: Vec<OutputRecord>,
+    pub errors: Vec<BatchError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    pub version: u32,
+    pub output_dir: PathBuf,
+    pub options: ProcessingOptions,
+    pub images: Vec<ProjectImage>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            version: PROJECT_VERSION,
+            output_dir: PathBuf::from("out"),
+            options: ProcessingOptions::default(),
+            images: Vec::new(),
+        }
+    }
+}
+
+fn absolute(p: &Path) -> PathBuf {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The parts of the options the analysis stages depend on.
+fn analysis_options_differ(a: &ProcessingOptions, b: &ProcessingOptions) -> bool {
+    a.default_input_dpi != b.default_input_dpi
+        || a.force_input_dpi != b.force_input_dpi
+        || a.orientation != b.orientation
+        || a.layout != b.layout
+        || a.layout_direction != b.layout_direction
+        || a.deskew != b.deskew
+        || a.content != b.content
+}
+
+impl Project {
+    pub fn new(inputs: &[PathBuf], output_dir: &Path, options: ProcessingOptions) -> Self {
+        Self {
+            version: PROJECT_VERSION,
+            output_dir: absolute(output_dir),
+            options,
+            images: inputs
+                .iter()
+                .map(|p| ProjectImage {
+                    path: absolute(p),
+                    ..Default::default()
+                })
+                .collect(),
+        }
+    }
+
+    /// Loads a project file; relative paths are relative to its directory.
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let mut p: Project = serde_json::from_str(&text)
+            .with_context(|| format!("invalid project file {}", path.display()))?;
+        if p.version > PROJECT_VERSION {
+            bail!(
+                "project version {} is newer than supported ({PROJECT_VERSION})",
+                p.version
+            );
+        }
+        let base = absolute(path.parent().unwrap_or(Path::new(".")));
+        for img in &mut p.images {
+            if img.path.is_relative() {
+                img.path = base.join(&img.path);
+            }
+        }
+        if p.output_dir.is_relative() {
+            p.output_dir = base.join(&p.output_dir);
+        }
+        Ok(p)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let text = serde_json::to_string_pretty(self)?;
+        let tmp = path.with_extension("tmp~");
+        std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
+        std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))?;
+        Ok(())
+    }
+
+    pub fn image(&self, idx: usize) -> Result<&ProjectImage> {
+        self.images
+            .get(idx)
+            .ok_or_else(|| anyhow!("no image {idx} (the project has {})", self.images.len()))
+    }
+
+    pub fn analysis(&self, idx: usize) -> Result<&ImageAnalysis> {
+        let img = self.image(idx)?;
+        img.analysis
+            .as_ref()
+            .ok_or_else(|| anyhow!("image {idx} ({}) is not analyzed yet", img.path.display()))
+    }
+
+    pub fn page_analysis(&self, id: PageId) -> Result<&PageAnalysis> {
+        self.analysis(id.image)?
+            .page(id.sub)
+            .ok_or_else(|| anyhow!("image {} has no page {id}", id.image))
+    }
+
+    /// Pages of the analyzed images, in order.
+    pub fn page_ids(&self) -> Vec<PageId> {
+        self.images
+            .iter()
+            .enumerate()
+            .filter_map(|(i, img)| img.analysis.as_ref().map(|a| (i, a)))
+            .flat_map(|(i, a)| {
+                a.pages.iter().map(move |p| PageId {
+                    image: i,
+                    sub: p.sub,
+                })
+            })
+            .collect()
+    }
+
+    pub fn unanalyzed(&self) -> Vec<usize> {
+        (0..self.images.len())
+            .filter(|&i| self.images[i].analysis.is_none())
+            .collect()
+    }
+
+    pub fn invalidate(&mut self, idx: usize) {
+        if let Some(img) = self.images.get_mut(idx) {
+            img.analysis = None;
+        }
+    }
+
+    /// Replaces the options, dropping the analysis results if they depend on what changed.
+    pub fn set_options(&mut self, options: ProcessingOptions) {
+        if analysis_options_differ(&self.options, &options) {
+            for img in &mut self.images {
+                img.analysis = None;
+            }
+        }
+        self.options = options;
+    }
+
+    pub fn set_image_overrides(&mut self, idx: usize, overrides: ImageOverrides) -> Result<()> {
+        self.image(idx)?;
+        let img = &mut self.images[idx];
+        if img.overrides != overrides {
+            img.overrides = overrides;
+            img.analysis = None;
+        }
+        Ok(())
+    }
+
+    pub fn page_overrides(&self, id: PageId) -> PageOverrides {
+        self.images
+            .get(id.image)
+            .and_then(|img| img.pages.get(&id.sub))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn set_page_overrides(&mut self, id: PageId, overrides: PageOverrides) -> Result<()> {
+        self.image(id.image)?;
+        let img = &mut self.images[id.image];
+        let old = img.pages.get(&id.sub).cloned().unwrap_or_default();
+        if old.affects_analysis(&overrides) {
+            img.analysis = None;
+        }
+        if overrides == PageOverrides::default() {
+            img.pages.remove(&id.sub);
+        } else {
+            img.pages.insert(id.sub, overrides);
+        }
+        Ok(())
+    }
+
+    fn effective_dpi(&self, img: &ProjectImage, from_file: Option<Dpi>) -> (Dpi, DpiSource) {
+        if let Some(d) = img.overrides.dpi {
+            (d, DpiSource::Override)
+        } else if let Some(d) = self.options.force_input_dpi {
+            (d, DpiSource::Forced)
+        } else if let Some(d) = from_file {
+            (d, DpiSource::File)
+        } else {
+            (self.options.default_input_dpi, DpiSource::Default)
+        }
+    }
+
+    // ---- stages 1-4 ---------------------------------------------------------------------
+
+    /// Runs the analysis stages on the images that need it (all of `which` when `force`),
+    /// `jobs` images at a time. Returns the failures.
+    pub fn analyze(
+        &mut self,
+        accel: &Accelerator,
+        which: Option<&[usize]>,
+        force: bool,
+        jobs: usize,
+    ) -> Vec<BatchError> {
+        let targets: Vec<usize> = match which {
+            Some(w) => w.to_vec(),
+            None => (0..self.images.len()).collect(),
+        }
+        .into_iter()
+        .filter(|&i| i < self.images.len() && (force || self.images[i].analysis.is_none()))
+        .collect();
+        let mut errors = Vec::new();
+        for chunk in targets.chunks(jobs.max(1)) {
+            let results: Vec<(usize, Result<ImageAnalysis>)> = chunk
+                .par_iter()
+                .map(|&i| {
+                    let r = io::load_image(&self.images[i].path)
+                        .and_then(|src| self.analyze_source(i, &src, accel));
+                    (i, r)
+                })
+                .collect();
+            for (i, r) in results {
+                match r {
+                    Ok(a) => {
+                        log::info!(
+                            "analyzed {} ({} page(s))",
+                            self.images[i].path.display(),
+                            a.pages.len()
+                        );
+                        self.images[i].analysis = Some(a);
+                    }
+                    Err(e) => {
+                        log::error!("{}: {e:#}", self.images[i].path.display());
+                        errors.push(BatchError {
+                            image: i,
+                            path: self.images[i].path.clone(),
+                            stage: "analyze",
+                            error: format!("{e:#}"),
+                        });
+                    }
+                }
+            }
+        }
+        errors
+    }
+
+    /// Orientation, split, deskew and content detection of image `idx`, already loaded.
+    pub fn analyze_source(
+        &self,
+        idx: usize,
+        src: &SourceImage,
+        accel: &Accelerator,
+    ) -> Result<ImageAnalysis> {
+        let pimg = self.image(idx)?;
+        let opts = &self.options;
+        let (dpi, dpi_source) = self.effective_dpi(pimg, src.dpi_from_file);
+        let orientation = pimg.overrides.orientation.unwrap_or(opts.orientation);
+        let geom = ImageGeometry {
+            orig_width: src.width(),
+            orig_height: src.height(),
+            dpi,
+            quarter_turns: orientation.quarter_turns(),
+        };
+        if src.width() == 0 || src.height() == 0 {
+            bail!("empty image");
+        }
+        let work_dpi = geom.work_dpi();
+        let work = geom.work();
+        let (ww, wh) = (work.size.0 as f64, work.size.1 as f64);
+
+        // ScanTailor skips the scaling to 300 DPI when the resolution is within 10% of it.
+        let analysis_dpi = if (ANALYSIS_DPI as f64 / work_dpi as f64 - 1.0).abs() < 0.1 {
+            work_dpi
+        } else {
+            ANALYSIS_DPI
+        };
+        let gray = oriented_gray(src, &geom, analysis_dpi as f64);
+        let (aw, ah) = (gray.width() as f64, gray.height() as f64);
+        let w_to_a = Affine2::scale(aw / ww, ah / wh);
+        let a_to_w = Affine2::scale(ww / aw, wh / ah);
+        let threshold = otsu_threshold_of(&gray);
+
+        let layout_type = pimg.overrides.layout.unwrap_or(opts.layout);
+        let (split, split_detected) = match pimg.overrides.split {
+            Some(s) => (s, false),
+            None => (
+                split::detect_split(&gray, threshold, layout_type),
+                layout_type != LayoutType::SinglePageUncut,
+            ),
+        };
+
+        let darkest = gray.darkest();
+        let mut pages = Vec::new();
+        for (sub, outline) in split.pages(ww, wh, opts.layout_direction) {
+            let po = pimg.pages.get(&sub).cloned().unwrap_or_default();
+            let (skew, rotation) = if let Some(r) = po.rotation {
+                (None, r)
+            } else if opts.deskew.mode == Mode::Manual {
+                (None, opts.deskew.angle)
+            } else {
+                let s = deskew::find_page_skew(
+                    &gray,
+                    analysis_dpi,
+                    &map_points(&w_to_a, &outline),
+                    threshold,
+                    opts.deskew.max_angle,
+                );
+                let info = SkewInfo {
+                    angle: s.angle,
+                    confidence: s.confidence,
+                    reliable: s.confidence >= Skew::GOOD_CONFIDENCE,
+                };
+                (Some(info), deskew::rotation_for(&s))
+            };
+            let frame = PageFrame { outline, rotation };
+            let (pw, ph) = frame.page_size();
+            let whole_page = RectF::new(0.0, 0.0, pw, ph);
+
+            let (content_box, content_detected) =
+                if let Some(b) = po.content_box.or(opts.content.manual_box) {
+                    (
+                        Some(RectF::new(b[0], b[1], b[2], b[3]).intersect(&whole_page))
+                            .filter(|r| !r.is_empty()),
+                        false,
+                    )
+                } else if !opts.content.enabled {
+                    (Some(whole_page), false)
+                } else {
+                    let c = content::CONTENT_DPI as f64 / work_dpi as f64;
+                    let to150 = a_to_w
+                        .then(&frame.work_to_page())
+                        .then(&Affine2::scale(c, c));
+                    let inv = to150.inverse().context("degenerate page transform")?;
+                    let (w150, h150) = (
+                        (pw * c).ceil().max(1.0) as u32,
+                        (ph * c).ceil().max(1.0) as u32,
+                    );
+                    let gray150 = accel.warp_gray(&gray, &inv, w150, h150, darkest);
+                    let outline150 = map_points(&Affine2::scale(c, c), &frame.outline_in_page());
+                    let found =
+                        content::find_content_box(&gray150, &outline150, opts.content.detection);
+                    let found = found.map(|r| {
+                        let r = r.to_f();
+                        RectF::new(r.x / c, r.y / c, r.w / c, r.h / c).intersect(&whole_page)
+                    });
+                    (found, true)
+                };
+            pages.push(PageAnalysis {
+                sub,
+                outline: frame.outline,
+                skew,
+                rotation,
+                page_size: [pw, ph],
+                content_box,
+                content_detected,
+            });
+        }
+
+        Ok(ImageAnalysis {
+            width: src.width(),
+            height: src.height(),
+            dpi,
+            dpi_source,
+            color: src.color.is_some(),
+            orientation,
+            work_dpi,
+            work_size: [work.size.0, work.size.1],
+            split,
+            split_detected,
+            pages,
+        })
+    }
+
+    // ---- stage 5 ------------------------------------------------------------------------
+
+    /// Page rects of all analyzed pages (with matched sizes, the largest page among them
+    /// determines the size of all).
+    pub fn plan(&self) -> Vec<PagePlan> {
+        struct Item {
+            id: PageId,
+            content: RectF,
+            has_content: bool,
+            margins: Margins,
+            dpi: f64,
+            hard: (f64, f64),
+        }
+        let lo = &self.options.page_layout;
+        let mut items = Vec::new();
+        for (i, img) in self.images.iter().enumerate() {
+            let Some(a) = &img.analysis else { continue };
+            for p in &a.pages {
+                let margins = img
+                    .pages
+                    .get(&p.sub)
+                    .and_then(|o| o.margins)
+                    .unwrap_or(lo.margins);
+                let content =
+                    layout::adapt_content_rect(p.content_box, (p.page_size[0], p.page_size[1]));
+                let dpi = a.work_dpi as f64;
+                items.push(Item {
+                    id: PageId {
+                        image: i,
+                        sub: p.sub,
+                    },
+                    content,
+                    has_content: p.content_box.is_some_and(|r| !r.is_empty()),
+                    margins,
+                    dpi,
+                    hard: layout::hard_size_mm(&content, &margins, dpi),
+                });
+            }
+        }
+        let aggregate = items.iter().fold((0.0f64, 0.0f64), |acc, it| {
+            (acc.0.max(it.hard.0), acc.1.max(it.hard.1))
+        });
+        let out = self.options.output.dpi;
+        items
+            .into_iter()
+            .map(|it| {
+                let soft = if lo.match_layout {
+                    layout::soft_margins_mm(it.hard, aggregate, lo.horizontal, lo.vertical)
+                } else {
+                    Margins::default()
+                };
+                let page_rect = layout::page_rect(&it.content, &it.margins, &soft, it.dpi);
+                PagePlan {
+                    id: it.id,
+                    content: it.content,
+                    has_content: it.has_content,
+                    page_rect,
+                    work_dpi: it.dpi as u32,
+                    output_size: [
+                        (page_rect.w * out.x as f64 / it.dpi).round().max(1.0) as u32,
+                        (page_rect.h * out.y as f64 / it.dpi).round().max(1.0) as u32,
+                    ],
+                    size_mm: [px_to_mm(page_rect.w, it.dpi), px_to_mm(page_rect.h, it.dpi)],
+                }
+            })
+            .collect()
+    }
+
+    pub fn plan_for(&self, id: PageId) -> Result<PagePlan> {
+        self.page_analysis(id)?;
+        self.plan()
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| anyhow!("no plan for page {id}"))
+    }
+
+    // ---- stage 6 ------------------------------------------------------------------------
+
+    /// Everything needed to render `plan`, at the output resolution or at `dpi`.
+    pub fn render_job(&self, plan: &PagePlan, dpi: Option<Dpi>) -> Result<RenderJob> {
+        let a = self.analysis(plan.id.image)?;
+        let p = self.page_analysis(plan.id)?;
+        let po = self.page_overrides(plan.id);
+        let oo = &self.options.output;
+        let out = dpi.unwrap_or(oo.dpi);
+
+        let frame = PageFrame {
+            outline: p.outline.clone(),
+            rotation: p.rotation,
+        };
+        let (sx, sy) = (
+            out.x as f64 / a.work_dpi as f64,
+            out.y as f64 / a.work_dpi as f64,
+        );
+        let page_to_out =
+            Affine2::translate(-plan.page_rect.x, -plan.page_rect.y).then(&Affine2::scale(sx, sy));
+        let orig_to_out = a
+            .geometry()
+            .work()
+            .xform
+            .then(&frame.work_to_page())
+            .then(&page_to_out);
+        let size = (
+            (plan.page_rect.w * sx).round().max(1.0) as u32,
+            (plan.page_rect.h * sy).round().max(1.0) as u32,
+        );
+        let content = plan
+            .has_content
+            .then(|| page_to_out.map_rect_bounds(&plan.content).to_rect_outer());
+
+        let mut threshold = oo.threshold;
+        if let Some(adj) = po.threshold_adjustment {
+            threshold.adjustment = adj;
+        }
+        Ok(RenderJob {
+            orig_to_out,
+            size,
+            content,
+            outline: map_points(&page_to_out, &frame.outline_in_page()),
+            dpi: (out.x, out.y),
+            color_mode: po.color_mode.unwrap_or(oo.color_mode),
+            binarize: threshold.to_params(),
+            despeckle: oo.despeckle,
+            white_margins: oo.white_margins,
+            normalize_illumination: oo.normalize_illumination,
+        })
+    }
+
+    pub fn render_page(
+        &self,
+        accel: &Accelerator,
+        src: &SourceImage,
+        plan: &PagePlan,
+        dpi: Option<Dpi>,
+    ) -> Result<OutputImage> {
+        let job = self.render_job(plan, dpi)?;
+        Ok(output::render(accel, src, &job))
+    }
+
+    /// `<output_dir>/<input stem><_1L|_2R>.<ext>`; the image index is appended to the stem when
+    /// two inputs share it.
+    pub fn output_path(&self, id: PageId) -> PathBuf {
+        let stem_of = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+        let img = &self.images[id.image];
+        let mut stem = img
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("page{}", id.image));
+        let own = stem_of(&img.path);
+        if self
+            .images
+            .iter()
+            .enumerate()
+            .any(|(j, o)| j != id.image && stem_of(&o.path) == own)
+        {
+            stem = format!("{stem}_{}", id.image);
+        }
+        self.output_dir.join(format!(
+            "{stem}{}.{}",
+            id.sub.file_suffix(),
+            self.options.output.format.extension()
+        ))
+    }
+
+    /// The whole batch: analysis where missing, layout, then rendering and saving of `pages`
+    /// (all when `None`), `jobs` images at a time.
+    pub fn process(
+        &mut self,
+        accel: &Accelerator,
+        pages: Option<&[PageId]>,
+        jobs: usize,
+    ) -> BatchReport {
+        let errors = self.analyze(accel, None, false, jobs);
+        let plans: Vec<PagePlan> = self
+            .plan()
+            .into_iter()
+            .filter(|plan| pages.is_none_or(|ps| ps.contains(&plan.id)))
+            .collect();
+        let mut report = self.render_pages(accel, &plans, jobs);
+        report.errors = errors.into_iter().chain(report.errors).collect();
+        report
+    }
+
+    /// Renders and saves the pages of `plans` (from [`Project::plan`]), `jobs` images at a
+    /// time. The images must be analyzed.
+    pub fn render_pages(
+        &self,
+        accel: &Accelerator,
+        plans: &[PagePlan],
+        jobs: usize,
+    ) -> BatchReport {
+        let mut report = BatchReport::default();
+        if plans.is_empty() {
+            return report;
+        }
+        if let Err(e) = std::fs::create_dir_all(&self.output_dir) {
+            log::error!(
+                "cannot create the output directory {}: {e}",
+                self.output_dir.display()
+            );
+            report.errors.push(BatchError {
+                image: usize::MAX,
+                path: self.output_dir.clone(),
+                stage: "output",
+                error: format!("cannot create the output directory: {e}"),
+            });
+            return report;
+        }
+        let mut by_image: BTreeMap<usize, Vec<PagePlan>> = BTreeMap::new();
+        for plan in plans {
+            by_image
+                .entry(plan.id.image)
+                .or_default()
+                .push(plan.clone());
+        }
+        let groups: Vec<(usize, Vec<PagePlan>)> = by_image.into_iter().collect();
+        for chunk in groups.chunks(jobs.max(1)) {
+            let results: Vec<(usize, Result<Vec<OutputRecord>>)> = chunk
+                .par_iter()
+                .map(|(i, plans)| (*i, self.render_and_save(accel, *i, plans)))
+                .collect();
+            for (i, r) in results {
+                match r {
+                    Ok(records) => report.outputs.extend(records),
+                    Err(e) => {
+                        log::error!("{}: {e:#}", self.images[i].path.display());
+                        report.errors.push(BatchError {
+                            image: i,
+                            path: self.images[i].path.clone(),
+                            stage: "output",
+                            error: format!("{e:#}"),
+                        });
+                    }
+                }
+            }
+        }
+        report
+    }
+
+    fn render_and_save(
+        &self,
+        accel: &Accelerator,
+        idx: usize,
+        plans: &[PagePlan],
+    ) -> Result<Vec<OutputRecord>> {
+        let img = self.image(idx)?;
+        let src = io::load_image(&img.path)?;
+        let oo = &self.options.output;
+        let mut records = Vec::new();
+        for plan in plans {
+            let t = Instant::now();
+            let path = self.output_path(plan.id);
+            if same_file(&path, &img.path) {
+                bail!(
+                    "the output {} would overwrite the input; choose another output directory",
+                    path.display()
+                );
+            }
+            let job = self.render_job(plan, None)?;
+            let rendered = output::render(accel, &src, &job);
+            io::save_image(
+                &rendered,
+                &path,
+                oo.format,
+                Dpi::new(job.dpi.0, job.dpi.1),
+                oo.tiff_compression,
+            )?;
+            let (width, height) = rendered.size();
+            let millis = t.elapsed().as_millis() as u64;
+            log::info!(
+                "{} -> {} ({width}x{height}, {} ms)",
+                plan.id,
+                path.display(),
+                millis
+            );
+            records.push(OutputRecord {
+                page: plan.id,
+                input: img.path.clone(),
+                output: path,
+                kind: rendered.kind(),
+                width,
+                height,
+                millis,
+            });
+        }
+        Ok(records)
+    }
+}
+
+/// Whether two paths name the same file (lexically, ignoring case on Windows; or, when both
+/// exist, by their canonical paths).
+fn same_file(a: &Path, b: &Path) -> bool {
+    let key = |p: &Path| {
+        let s = absolute(p).to_string_lossy().into_owned();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    if key(a) == key(b) {
+        return true;
+    }
+    matches!(
+        (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+        (Ok(x), Ok(y)) if x == y
+    )
+}
+
+/// The oriented image (W space scaled to `dpi`), grayscale.
+pub fn oriented_gray(src: &SourceImage, geom: &ImageGeometry, dpi: f64) -> GrayImage {
+    let o = geom.oriented(dpi);
+    if o.scaled_size == src.gray.size() {
+        rotate_orthogonal_gray(&src.gray, geom.quarter_turns)
+    } else {
+        rotate_orthogonal_gray(
+            &scale_to_gray(&src.gray, o.scaled_size.0, o.scaled_size.1),
+            geom.quarter_turns,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_ids_round_trip() {
+        for s in ["0", "12L", "3R"] {
+            assert_eq!(s.parse::<PageId>().unwrap().to_string(), s);
+        }
+        assert_eq!(
+            "7l".parse::<PageId>().unwrap(),
+            PageId {
+                image: 7,
+                sub: SubPage::Left
+            }
+        );
+        assert!("L".parse::<PageId>().is_err() && "3X".parse::<PageId>().is_err());
+    }
+
+    #[test]
+    fn output_names() {
+        let p = Project::new(
+            &[
+                PathBuf::from("a/001.png"),
+                PathBuf::from("b/001.tif"),
+                PathBuf::from("c/002.jpg"),
+            ],
+            Path::new("out"),
+            ProcessingOptions::default(),
+        );
+        let name = |i, sub| {
+            p.output_path(PageId { image: i, sub })
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        assert_eq!(name(0, SubPage::Single), "001_0.tif");
+        assert_eq!(name(1, SubPage::Left), "001_1_1L.tif");
+        assert_eq!(name(2, SubPage::Right), "002_2R.tif");
+    }
+}

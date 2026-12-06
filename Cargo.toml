@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/imageproc",
+    "crates/gpu",
+    "crates/core",
+    "crates/cli",
+    "crates/mcp",
+]
+default-members = ["crates/cli", "crates/mcp"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.88"
+
+[workspace.dependencies]
+scantailor-imageproc = { path = "crates/imageproc" }
+scantailor-gpu = { path = "crates/gpu" }
+scantailor-core = { path = "crates/core" }
+
+anyhow = "1"
+base64 = "0.23"
+bytemuck = { version = "1", features = ["derive"] }
+clap = { version = "4.6", features = ["derive"] }
+env_logger = "0.11"
+image = "0.25"
+log = "0.4"
+png = "0.18"
+pollster = "1"
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tiff = "0.11"
+wgpu = "31"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+# Image processing is unbearably slow without optimizations, even in debug/test builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+
+[profile.test]
+opt-level = 2

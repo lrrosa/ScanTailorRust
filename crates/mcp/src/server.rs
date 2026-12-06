@@ -1,0 +1,996 @@
+//! The server state (open project, accelerator, last loaded source image) and the tools.
+
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use base64::Engine;
+use scantailor_core::imageproc::{Rect, RectF};
+use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
+use scantailor_core::{
+    Accelerator, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan, ProcessingOptions,
+    Project, SplitLayout, preview,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+
+use crate::Ctx;
+use crate::tools::{self, Tool};
+
+const NO_PROJECT: &str = "no project is open: call new_project or open_project first";
+
+pub struct Server {
+    accel: Accelerator,
+    jobs: usize,
+    /// Directories the server may read and write in; empty = anywhere.
+    allow: Vec<PathBuf>,
+    project: Option<Project>,
+    project_file: Option<PathBuf>,
+    /// The project changed since it was opened or saved.
+    dirty: bool,
+    cache: SourceCache,
+}
+
+fn project(p: &Option<Project>) -> Result<&Project> {
+    p.as_ref().context(NO_PROJECT)
+}
+
+fn project_mut(p: &mut Option<Project>) -> Result<&mut Project> {
+    p.as_mut().context(NO_PROJECT)
+}
+
+impl Server {
+    pub fn new(accel: Accelerator, jobs: usize, allow: &[PathBuf]) -> Self {
+        Self {
+            accel,
+            jobs: jobs.max(1),
+            allow: allow.iter().map(|p| normalize(p)).collect(),
+            project: None,
+            project_file: None,
+            dirty: false,
+            cache: SourceCache::default(),
+        }
+    }
+
+    pub fn call(&mut self, name: &str, args: &Value, ctx: &Ctx) -> Result<Vec<Value>> {
+        let tool = tools::find(name).with_context(|| format!("unknown tool {name:?}"))?;
+        let empty = json!({});
+        let a = Args::new(if args.is_null() { &empty } else { args }, tool)?;
+        match name {
+            "server_info" => Ok(text(self.server_info())),
+            "new_project" => self.new_project(&a).map(text),
+            "open_project" => {
+                let path: String = a.req("path")?;
+                self.open(Path::new(&path)).map(text)
+            }
+            "save_project" => self.save_project(&a).map(text),
+            "get_project" => {
+                let (offset, limit) = paging(&a)?;
+                self.project_summary(offset, limit).map(text)
+            }
+            "set_options" => self.set_options(&a).map(text),
+            "analyze" => self.analyze(&a, ctx).map(text),
+            "list_pages" => self.list_pages(&a).map(text),
+            "get_page" => {
+                let id = self.page_arg(&a)?;
+                self.ensure_analyzed(id.image)?;
+                self.page_details(id).map(text)
+            }
+            "set_page" => self.set_page(&a).map(text),
+            "set_image" => self.set_image(&a).map(text),
+            "preview_page" => self.preview_page(&a),
+            "preview_analysis" => self.preview_analysis(&a),
+            "process" => self.process(&a, ctx).map(text),
+            _ => bail!("tool {name} is not implemented"),
+        }
+    }
+
+    fn server_info(&self) -> Value {
+        json!({
+            "server": {"name": "scantailor-mcp", "version": env!("CARGO_PKG_VERSION")},
+            "accelerator": {
+                "mode": self.accel.mode(),
+                "gpu": self.accel.gpu_info(),
+                "gpu_unavailable_because": self.accel.init_error(),
+                "operations": self.accel.stats(),
+            },
+            "parallel_images": self.jobs,
+            "allowed_directories": if self.allow.is_empty() { json!("any") } else { json!(self.allow) },
+            "input_extensions": io::INPUT_EXTENSIONS,
+            "project": self.project.as_ref().map(|p| json!({
+                "file": self.project_file,
+                "images": p.images.len(),
+                "analyzed_images": p.images.len() - p.unanalyzed().len(),
+                "output_dir": p.output_dir,
+                "unsaved_changes": self.dirty,
+            })),
+        })
+    }
+
+    // ---- project ----------------------------------------------------------------------------
+
+    fn new_project(&mut self, a: &Args) -> Result<Value> {
+        let inputs: Vec<String> = a.req("inputs")?;
+        ensure!(!inputs.is_empty(), "inputs is empty");
+        let paths = inputs
+            .iter()
+            .map(|p| check_path(&self.allow, Path::new(p)))
+            .collect::<Result<Vec<_>>>()?;
+        let files = io::collect_inputs(&paths)?;
+        ensure!(
+            !files.is_empty(),
+            "no images in the inputs (extensions: {})",
+            io::INPUT_EXTENSIONS.join(", ")
+        );
+        for f in &files {
+            check_path(&self.allow, f)?;
+        }
+        let output_dir = check_path(&self.allow, Path::new(&a.req::<String>("output_dir")?))?;
+        let mut options = ProcessingOptions::default();
+        if let Some(patch) = a.raw("options") {
+            options = patch_options(&options, patch)?;
+        }
+        let replaced_unsaved = self.project.is_some() && self.dirty;
+        self.project = Some(Project::new(&files, &output_dir, options));
+        self.project_file = None;
+        self.dirty = true;
+        let mut v = self.project_summary(0, 200)?;
+        if replaced_unsaved {
+            v["note"] = json!("the previous project had unsaved changes");
+        }
+        Ok(v)
+    }
+
+    /// Opens a project file (the `open_project` tool and `--project`).
+    pub fn open(&mut self, path: &Path) -> Result<Value> {
+        let path = check_path(&self.allow, path)?;
+        let p = Project::load(&path)?;
+        for img in &p.images {
+            check_path(&self.allow, &img.path)?;
+        }
+        check_path(&self.allow, &p.output_dir)?;
+        self.project = Some(p);
+        self.project_file = Some(path);
+        self.dirty = false;
+        self.project_summary(0, 200)
+    }
+
+    fn save_project(&mut self, a: &Args) -> Result<Value> {
+        let path = match a.get::<String>("path")? {
+            Some(p) => check_path(&self.allow, Path::new(&p))?,
+            None => self
+                .project_file
+                .clone()
+                .context("the project has no file yet: give a path")?,
+        };
+        let p = project(&self.project)?;
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("cannot create {}", dir.display()))?;
+        }
+        p.save(&path)?;
+        let images = p.images.len();
+        self.project_file = Some(path.clone());
+        self.dirty = false;
+        Ok(json!({"saved": path, "images": images}))
+    }
+
+    fn project_summary(&self, offset: usize, limit: usize) -> Result<Value> {
+        let p = project(&self.project)?;
+        let images: Vec<Value> = (0..p.images.len())
+            .skip(offset)
+            .take(limit)
+            .map(|i| image_entry(p, i))
+            .collect();
+        Ok(json!({
+            "project_file": self.project_file,
+            "unsaved_changes": self.dirty,
+            "output_dir": p.output_dir,
+            "options": p.options,
+            "image_count": p.images.len(),
+            "analyzed_images": p.images.len() - p.unanalyzed().len(),
+            "offset": offset,
+            "images": images,
+        }))
+    }
+
+    fn set_options(&mut self, a: &Args) -> Result<Value> {
+        let output_dir = a
+            .get::<String>("output_dir")?
+            .map(|d| check_path(&self.allow, Path::new(&d)))
+            .transpose()?;
+        let p = project_mut(&mut self.project)?;
+        let analyzed = |p: &Project| p.images.len() - p.unanalyzed().len();
+        let before = analyzed(p);
+        if let Some(patch) = a.raw("options") {
+            let options = patch_options(&p.options, patch)?;
+            p.set_options(options);
+        }
+        if let Some(dir) = output_dir {
+            p.output_dir = dir;
+        }
+        let discarded = before - analyzed(p);
+        self.dirty = true;
+        let mut v = json!({"options": p.options, "output_dir": p.output_dir});
+        if discarded > 0 {
+            v["analysis_discarded"] = json!(discarded);
+            v["note"] = json!("the images will be analyzed again by analyze or process");
+        }
+        Ok(v)
+    }
+
+    // ---- analysis ---------------------------------------------------------------------------
+
+    /// Analyzes image `idx` if it is not; returns whether it did.
+    fn ensure_analyzed(&mut self, idx: usize) -> Result<bool> {
+        let p = project_mut(&mut self.project)?;
+        let img = p.image(idx)?;
+        if img.analysis.is_some() {
+            return Ok(false);
+        }
+        let path = img.path.clone();
+        let src = self.cache.get(&path)?;
+        let analysis = p
+            .analyze_source(idx, &src, &self.accel)
+            .with_context(|| format!("cannot analyze {}", path.display()))?;
+        p.images[idx].analysis = Some(analysis);
+        self.dirty = true;
+        Ok(true)
+    }
+
+    fn analyze(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
+        let force = a.get::<bool>("force")?.unwrap_or(false);
+        let images: Option<Vec<usize>> = a.get("images")?;
+        let jobs = self.jobs;
+        let p = project_mut(&mut self.project)?;
+        let targets: Vec<usize> = match images {
+            Some(list) => {
+                for &i in &list {
+                    p.image(i)?;
+                }
+                list
+            }
+            None => (0..p.images.len()).collect(),
+        };
+        let todo: Vec<usize> = targets
+            .iter()
+            .copied()
+            .filter(|&i| force || p.images[i].analysis.is_none())
+            .collect();
+        let started = Instant::now();
+        let mut errors = Vec::new();
+        let mut done = 0;
+        for chunk in todo.chunks(jobs) {
+            ctx.check()?;
+            errors.extend(p.analyze(&self.accel, Some(chunk), force, jobs));
+            done += chunk.len();
+            ctx.progress(
+                done,
+                todo.len(),
+                &format!("analyzed {done} of {} images", todo.len()),
+            );
+        }
+        if !todo.is_empty() {
+            self.dirty = true;
+        }
+        Ok(json!({
+            "analyzed": todo.len() - errors.len(),
+            "already_analyzed": targets.len() - todo.len(),
+            "seconds": started.elapsed().as_secs_f64(),
+            "errors": errors,
+            "images": targets.iter().map(|&i| image_brief(p, i)).collect::<Vec<_>>(),
+        }))
+    }
+
+    // ---- pages ------------------------------------------------------------------------------
+
+    fn page_arg(&self, a: &Args) -> Result<PageId> {
+        let id: PageId = a.req::<String>("page")?.parse()?;
+        project(&self.project)?.image(id.image)?;
+        Ok(id)
+    }
+
+    fn list_pages(&self, a: &Args) -> Result<Value> {
+        let (offset, limit) = paging(a)?;
+        let p = project(&self.project)?;
+        let plans = p.plan();
+        let pages: Vec<Value> = plans
+            .iter()
+            .skip(offset)
+            .take(limit)
+            .map(|plan| {
+                let pa = p.page_analysis(plan.id).ok();
+                let mut v = json!({
+                    "page": plan.id,
+                    "file": file_name(&p.images[plan.id.image].path),
+                    "rotation": pa.map(|x| x.rotation),
+                    "content_box": pa.and_then(|x| x.content_box).map(rect4),
+                    "blank": !plan.has_content,
+                    "size_mm": plan.size_mm,
+                    "output_size": plan.output_size,
+                    "output": file_name(&p.output_path(plan.id)),
+                });
+                let o = p.page_overrides(plan.id);
+                if o != PageOverrides::default() {
+                    v["overrides"] = json!(o);
+                }
+                v
+            })
+            .collect();
+        Ok(json!({
+            "output_dir": p.output_dir,
+            "output_dpi": dpi_value(p.options.output.dpi),
+            "total_pages": plans.len(),
+            "offset": offset,
+            "pages": pages,
+            "unanalyzed_images": p.unanalyzed(),
+        }))
+    }
+
+    fn page_details(&self, id: PageId) -> Result<Value> {
+        let p = project(&self.project)?;
+        let a = p.analysis(id.image)?;
+        let pa = p.page_analysis(id)?;
+        let plan = p.plan_for(id)?;
+        let o = p.page_overrides(id);
+        let img = &p.images[id.image];
+        let oo = &p.options.output;
+        let mut threshold = oo.threshold;
+        if let Some(adj) = o.threshold_adjustment {
+            threshold.adjustment = adj;
+        }
+        let output = p.output_path(id);
+        Ok(json!({
+            "page": id,
+            "input": img.path,
+            "image": {
+                "size": [a.width, a.height],
+                "dpi": dpi_value(a.dpi),
+                "dpi_source": a.dpi_source,
+                "color": a.color,
+                "orientation": a.orientation,
+                "work_dpi": a.work_dpi,
+                "work_size": a.work_size,
+                "split": a.split,
+                "split_detected": a.split_detected,
+                "overrides": img.overrides,
+            },
+            "analysis": pa,
+            "layout": plan,
+            "overrides": o,
+            "effective": {
+                "margins": o.margins.unwrap_or(p.options.page_layout.margins),
+                "color_mode": o.color_mode.unwrap_or(oo.color_mode),
+                "threshold": threshold,
+                "output_dpi": dpi_value(oo.dpi),
+            },
+            "output": output,
+            "output_exists": output.exists(),
+            "units": "image.work_size and analysis.outline: pixels of the oriented image at \
+                work_dpi; analysis.page_size, analysis.content_box, layout.content and \
+                layout.page_rect: pixels of the deskewed page at work_dpi; margins and size_mm: \
+                millimeters; rotation: degrees clockwise; layout.output_size: pixels at the \
+                output dpi.",
+        }))
+    }
+
+    fn set_page(&mut self, a: &Args) -> Result<Value> {
+        let id = self.page_arg(a)?;
+        self.ensure_analyzed(id.image)?;
+        let p = project_mut(&mut self.project)?;
+        p.page_analysis(id)?;
+        let mut o = if a.get::<bool>("reset")?.unwrap_or(false) {
+            PageOverrides::default()
+        } else {
+            p.page_overrides(id)
+        };
+        if a.has("rotation") {
+            o.rotation = a.get("rotation")?;
+            if let Some(r) = o.rotation {
+                ensure!(
+                    r.is_finite() && r.abs() <= 45.0,
+                    "rotation must be within -45..45 degrees"
+                );
+            }
+        }
+        if a.has("content_box") {
+            o.content_box = a.get("content_box")?;
+            if let Some(b) = o.content_box {
+                ensure!(
+                    b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
+                    "content_box is [x, y, width, height] with a positive width and height"
+                );
+            }
+        }
+        if a.has("margins") {
+            o.margins = a.get("margins")?;
+            if let Some(m) = o.margins {
+                ensure!(
+                    [m.left, m.top, m.right, m.bottom]
+                        .iter()
+                        .all(|v| v.is_finite() && *v >= 0.0),
+                    "margins cannot be negative"
+                );
+            }
+        }
+        if a.has("color_mode") {
+            o.color_mode = a.get("color_mode")?;
+        }
+        if a.has("threshold_adjustment") {
+            o.threshold_adjustment = a.get("threshold_adjustment")?;
+        }
+        p.set_page_overrides(id, o)?;
+        let reanalyzed = p.images[id.image].analysis.is_none();
+        self.dirty = true;
+        self.ensure_analyzed(id.image)?;
+        let mut v = self.page_details(id)?;
+        v["reanalyzed"] = json!(reanalyzed);
+        Ok(v)
+    }
+
+    fn set_image(&mut self, a: &Args) -> Result<Value> {
+        let idx: usize = a.req("image")?;
+        let p = project_mut(&mut self.project)?;
+        p.image(idx)?;
+        let mut o = if a.get::<bool>("reset")?.unwrap_or(false) {
+            ImageOverrides::default()
+        } else {
+            p.images[idx].overrides.clone()
+        };
+        if a.has("dpi") {
+            o.dpi = a.get("dpi")?;
+            if let Some(d) = o.dpi {
+                ensure!(d.is_plausible(), "dpi must be within 20..10000");
+            }
+        }
+        if a.has("orientation") {
+            o.orientation = a.get("orientation")?;
+        }
+        if a.has("layout") {
+            o.layout = a.get("layout")?;
+        }
+        if a.has("split") {
+            o.split = a.get("split")?;
+            if let Some(s) = &o.split {
+                check_split(s)?;
+            }
+        }
+        p.set_image_overrides(idx, o)?;
+        let reanalyzed = p.images[idx].analysis.is_none();
+        self.dirty = true;
+        self.ensure_analyzed(idx)?;
+        let p = project(&self.project)?;
+        let mut v = image_brief(p, idx);
+        v["overrides"] = json!(p.images[idx].overrides);
+        v["reanalyzed"] = json!(reanalyzed);
+        Ok(v)
+    }
+
+    // ---- previews ---------------------------------------------------------------------------
+
+    fn preview_page(&mut self, a: &Args) -> Result<Vec<Value>> {
+        let id = self.page_arg(a)?;
+        let max_size = a.get::<u32>("max_size")?.unwrap_or(1000).clamp(64, 4096);
+        let max_dpi = a.get::<u32>("max_dpi")?.unwrap_or(300).clamp(10, 1200);
+        let region = a.get::<[f64; 4]>("region")?;
+        let format = a.get::<String>("format")?;
+        let png = match format.as_deref() {
+            None | Some("auto") => None,
+            Some("png") => Some(true),
+            Some("jpeg" | "jpg") => Some(false),
+            Some(f) => bail!("format must be auto, png or jpeg, not {f:?}"),
+        };
+        // The part of the page to show, as fractions.
+        let (fx, fy, fw, fh) = match region {
+            None => (0.0, 0.0, 1.0, 1.0),
+            Some([x, y, w, h]) => {
+                ensure!(
+                    [x, y, w, h].iter().all(|v| (0.0..=1.0).contains(v)) && w > 0.0 && h > 0.0,
+                    "region is [x, y, width, height] as fractions of the page (0..1)"
+                );
+                (x, y, w.min(1.0 - x), h.min(1.0 - y))
+            }
+        };
+        ensure!(fw > 0.0 && fh > 0.0, "the region lies outside the page");
+        self.ensure_analyzed(id.image)?;
+
+        let p = project(&self.project)?;
+        let plan = p.plan_for(id)?;
+        let out = p.options.output.dpi;
+        let longest = (plan.output_size[0] as f64 * fw)
+            .max(plan.output_size[1] as f64 * fh)
+            .max(1.0);
+        let factor = (max_size as f64 / longest)
+            .min(max_dpi as f64 / out.max() as f64)
+            .min(1.0);
+        let dpi = Dpi::new(
+            ((out.x as f64 * factor).round() as u32).max(10),
+            ((out.y as f64 * factor).round() as u32).max(10),
+        );
+        let src = self.cache.get(&p.images[id.image].path)?;
+        let rendered = p.render_page(&self.accel, &src, &plan, Some(dpi))?;
+        let img = if region.is_some() {
+            let (w, h) = rendered.size();
+            let (w, h) = (w as f64, h as f64);
+            rendered.crop(Rect::new(
+                (fx * w).round() as i32,
+                (fy * h).round() as i32,
+                ((fw * w).round() as i32).max(1),
+                ((fh * h).round() as i32).max(1),
+            ))
+        } else {
+            rendered
+        };
+        let png = png.unwrap_or(matches!(img, OutputImage::Bilevel(_)));
+        let info = json!({
+            "page": id,
+            "preview_size": img.size(),
+            "preview_dpi": dpi_value(dpi),
+            "region": region,
+            "output_size": plan.output_size,
+            "output_dpi": dpi_value(out),
+            "kind": img.kind(),
+        });
+        Ok(vec![text_block(info), image_block(&img, dpi, png)?])
+    }
+
+    fn preview_analysis(&mut self, a: &Args) -> Result<Vec<Value>> {
+        let idx: usize = a.req("image")?;
+        let max_size = a.get::<u32>("max_size")?.unwrap_or(1000).clamp(64, 4096);
+        self.ensure_analyzed(idx)?;
+        let p = project(&self.project)?;
+        let src = self.cache.get(&p.images[idx].path)?;
+        let img = OutputImage::Rgb(preview::analysis_overlay(
+            p,
+            &self.accel,
+            idx,
+            &src,
+            max_size,
+        )?);
+        let mut info = image_brief(p, idx);
+        info["legend"] = json!(
+            "blue: page outlines from the split; red: content boxes; green: page rectangles with margins"
+        );
+        info["preview_size"] = json!(img.size());
+        Ok(vec![
+            text_block(info),
+            image_block(&img, Dpi::square(72), false)?,
+        ])
+    }
+
+    // ---- output -----------------------------------------------------------------------------
+
+    fn process(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
+        let pages: Option<Vec<PageId>> = a
+            .get::<Vec<String>>("pages")?
+            .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
+            .transpose()?;
+        let images: Option<Vec<usize>> = a.get("images")?;
+        let jobs = self.jobs;
+        let p = project_mut(&mut self.project)?;
+        for &i in images.iter().flatten() {
+            p.image(i)?;
+        }
+        for id in pages.iter().flatten() {
+            p.image(id.image)?;
+        }
+        let wanted = |id: PageId| {
+            pages.as_ref().is_none_or(|ps| ps.contains(&id))
+                && images.as_ref().is_none_or(|is| is.contains(&id.image))
+        };
+        let started = Instant::now();
+
+        // Every image is analyzed: with matched layouts the page sizes depend on all of them.
+        let todo = p.unanalyzed();
+        let to_render = (0..p.images.len())
+            .filter(|&i| {
+                images.as_ref().is_none_or(|is| is.contains(&i))
+                    && pages
+                        .as_ref()
+                        .is_none_or(|ps| ps.iter().any(|id| id.image == i))
+            })
+            .count();
+        let mut done = 0;
+        let mut errors = Vec::new();
+        for chunk in todo.chunks(jobs) {
+            ctx.check()?;
+            errors.extend(p.analyze(&self.accel, Some(chunk), false, jobs));
+            done += chunk.len();
+            ctx.progress(
+                done,
+                todo.len() + to_render,
+                &format!("analyzed {done} of {} images", todo.len()),
+            );
+        }
+        if !todo.is_empty() {
+            self.dirty = true;
+        }
+
+        let plans: Vec<PagePlan> = p.plan().into_iter().filter(|pl| wanted(pl.id)).collect();
+        if let Some(list) = &pages {
+            let missing: Vec<String> = list
+                .iter()
+                .filter(|id| !plans.iter().any(|pl| pl.id == **id))
+                .map(|id| id.to_string())
+                .collect();
+            if !missing.is_empty() && errors.is_empty() {
+                bail!("no such page(s): {} (see list_pages)", missing.join(", "));
+            }
+        }
+        let mut by_image: BTreeMap<usize, Vec<PagePlan>> = BTreeMap::new();
+        for plan in plans {
+            by_image.entry(plan.id.image).or_default().push(plan);
+        }
+        let groups: Vec<Vec<PagePlan>> = by_image.into_values().collect();
+        let total = done + groups.len();
+        let mut outputs = Vec::new();
+        for (n, chunk) in groups.chunks(jobs).enumerate() {
+            ctx.check()?;
+            let report = p.render_pages(&self.accel, &chunk.concat(), jobs);
+            outputs.extend(report.outputs);
+            errors.extend(report.errors);
+            done += chunk.len();
+            let written = (n * jobs + chunk.len()).min(groups.len());
+            ctx.progress(
+                done,
+                total,
+                &format!("wrote the pages of {written} of {} images", groups.len()),
+            );
+        }
+        let outputs: Vec<Value> = outputs
+            .iter()
+            .map(|o| {
+                json!({
+                    "page": o.page,
+                    "file": file_name(&o.output),
+                    "kind": o.kind,
+                    "size": [o.width, o.height],
+                    "millis": o.millis,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "written": outputs.len(),
+            "output_dir": p.output_dir,
+            "seconds": started.elapsed().as_secs_f64(),
+            "errors": errors,
+            "accel": self.accel.stats(),
+            "outputs": outputs,
+        }))
+    }
+}
+
+// ---- summaries ------------------------------------------------------------------------------
+
+/// An image in `get_project`.
+fn image_entry(p: &Project, i: usize) -> Value {
+    let img = &p.images[i];
+    let mut v = json!({"image": i, "path": img.path, "analyzed": img.analysis.is_some()});
+    if let Some(a) = &img.analysis {
+        v["split"] = json!(a.split)["type"].clone();
+        v["pages"] = json!(
+            a.pages
+                .iter()
+                .map(|pa| PageId {
+                    image: i,
+                    sub: pa.sub
+                }
+                .to_string())
+                .collect::<Vec<_>>()
+        );
+    }
+    if img.overrides != ImageOverrides::default() {
+        v["overrides"] = json!(img.overrides);
+    }
+    if !img.pages.is_empty() {
+        let pages: BTreeMap<String, &PageOverrides> = img
+            .pages
+            .iter()
+            .map(|(sub, o)| {
+                (
+                    PageId {
+                        image: i,
+                        sub: *sub,
+                    }
+                    .to_string(),
+                    o,
+                )
+            })
+            .collect();
+        v["page_overrides"] = json!(pages);
+    }
+    v
+}
+
+/// An image and the analysis of its pages.
+fn image_brief(p: &Project, i: usize) -> Value {
+    let img = &p.images[i];
+    let file = file_name(&img.path);
+    let Some(a) = &img.analysis else {
+        return json!({"image": i, "file": file, "analyzed": false});
+    };
+    json!({
+        "image": i,
+        "file": file,
+        "size": [a.width, a.height],
+        "dpi": dpi_value(a.dpi),
+        "dpi_source": a.dpi_source,
+        "color": a.color,
+        "orientation": a.orientation,
+        "split": a.split,
+        "split_detected": a.split_detected,
+        "pages": a.pages.iter().map(|pa| page_brief(i, pa)).collect::<Vec<_>>(),
+    })
+}
+
+fn page_brief(i: usize, pa: &PageAnalysis) -> Value {
+    json!({
+        "page": PageId { image: i, sub: pa.sub },
+        "rotation": pa.rotation,
+        "skew": pa.skew,
+        "content_box": pa.content_box.map(rect4),
+        "content_detected": pa.content_detected,
+    })
+}
+
+fn rect4(r: RectF) -> [f64; 4] {
+    [r.x, r.y, r.w, r.h]
+}
+
+fn dpi_value(d: Dpi) -> Value {
+    if d.x == d.y { json!(d.x) } else { json!(d) }
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.display().to_string())
+}
+
+fn check_split(s: &SplitLayout) -> Result<()> {
+    let lines = match s {
+        SplitLayout::SinglePageUncut => vec![],
+        SplitLayout::SinglePageCut { left, right } => vec![*left, *right],
+        SplitLayout::TwoPages { split } => vec![*split],
+    };
+    for l in lines {
+        ensure!(
+            (0.0..=1.0).contains(&l.top) && (0.0..=1.0).contains(&l.bottom),
+            "cutter lines are fractions of the image width, within 0..1"
+        );
+    }
+    Ok(())
+}
+
+// ---- results --------------------------------------------------------------------------------
+
+fn text(v: Value) -> Vec<Value> {
+    vec![text_block(v)]
+}
+
+/// A text content block with `v` as compact JSON, numbers rounded to 3 decimals.
+fn text_block(mut v: Value) -> Value {
+    round_floats(&mut v);
+    json!({"type": "text", "text": v.to_string()})
+}
+
+fn round_floats(v: &mut Value) {
+    match v {
+        Value::Number(n) if n.is_f64() => {
+            if let Some(r) = n
+                .as_f64()
+                .and_then(|f| serde_json::Number::from_f64((f * 1000.0).round() / 1000.0))
+            {
+                *n = r;
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(round_floats),
+        Value::Object(o) => o.values_mut().for_each(round_floats),
+        _ => {}
+    }
+}
+
+fn image_block(img: &OutputImage, dpi: Dpi, png: bool) -> Result<Value> {
+    let (bytes, mime) = if png {
+        (io::encode_png(img, dpi)?, "image/png")
+    } else {
+        (io::encode_jpeg(img, 88)?, "image/jpeg")
+    };
+    Ok(json!({
+        "type": "image",
+        "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+        "mimeType": mime,
+    }))
+}
+
+// ---- arguments ------------------------------------------------------------------------------
+
+/// The arguments of a tool call, checked against the tool's schema properties.
+struct Args<'a> {
+    map: &'a Map<String, Value>,
+}
+
+impl<'a> Args<'a> {
+    fn new(v: &'a Value, tool: &Tool) -> Result<Self> {
+        let map = v
+            .as_object()
+            .context("the arguments must be a JSON object")?;
+        let known = tool.arguments();
+        if let Some(k) = map.keys().find(|k| !known.contains(k)) {
+            bail!(
+                "unknown argument {k:?}; {} accepts {}",
+                tool.name,
+                if known.is_empty() {
+                    "none".to_string()
+                } else {
+                    known.join(", ")
+                }
+            );
+        }
+        Ok(Self { map })
+    }
+
+    /// Whether the argument is present, even as null.
+    fn has(&self, key: &str) -> bool {
+        self.map.contains_key(key)
+    }
+
+    /// The argument, unless absent or null.
+    fn raw(&self, key: &str) -> Option<&'a Value> {
+        self.map.get(key).filter(|v| !v.is_null())
+    }
+
+    fn get<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        self.raw(key)
+            .map(|v| serde_json::from_value(v.clone()).map_err(|e| anyhow!("invalid {key}: {e}")))
+            .transpose()
+    }
+
+    fn req<T: DeserializeOwned>(&self, key: &str) -> Result<T> {
+        self.get(key)?
+            .with_context(|| format!("missing argument {key}"))
+    }
+}
+
+fn paging(a: &Args) -> Result<(usize, usize)> {
+    Ok((
+        a.get::<usize>("offset")?.unwrap_or(0),
+        a.get::<usize>("limit")?.unwrap_or(200).clamp(1, 1000),
+    ))
+}
+
+/// Applies a partial options object to `current`: objects merge, other values replace, null
+/// resets a field to its default (JSON merge patch, RFC 7386). Unknown fields are errors.
+fn patch_options(current: &ProcessingOptions, patch: &Value) -> Result<ProcessingOptions> {
+    ensure!(patch.is_object(), "options must be an object");
+    let mut v = serde_json::to_value(current)?;
+    merge_patch(&mut v, patch, "")?;
+    serde_json::from_value(v).map_err(|e| anyhow!("invalid options: {e}"))
+}
+
+fn merge_patch(target: &mut Value, patch: &Value, path: &str) -> Result<()> {
+    let (Some(t), Some(p)) = (target.as_object_mut(), patch.as_object()) else {
+        *target = patch.clone();
+        return Ok(());
+    };
+    for (k, v) in p {
+        let key = if path.is_empty() {
+            k.clone()
+        } else {
+            format!("{path}.{k}")
+        };
+        let Some(old) = t.get_mut(k) else {
+            let known: Vec<&str> = t.keys().map(String::as_str).collect();
+            bail!("unknown option {key} (known here: {})", known.join(", "));
+        };
+        if v.is_null() {
+            t.remove(k);
+        } else if v.is_object() && old.is_object() {
+            merge_patch(old, v, &key)?;
+        } else {
+            *old = v.clone();
+        }
+    }
+    Ok(())
+}
+
+// ---- files ----------------------------------------------------------------------------------
+
+/// Absolute path with `.` and `..` resolved lexically.
+fn normalize(p: &Path) -> PathBuf {
+    let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut out = PathBuf::new();
+    for c in abs.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// `p`, normalized, if the server may use it.
+fn check_path(allow: &[PathBuf], p: &Path) -> Result<PathBuf> {
+    let n = normalize(p);
+    let within = |root: &PathBuf| {
+        if cfg!(windows) {
+            let lower = |x: &Path| PathBuf::from(x.to_string_lossy().to_lowercase());
+            lower(&n).starts_with(lower(root))
+        } else {
+            n.starts_with(root)
+        }
+    };
+    if allow.is_empty() || allow.iter().any(within) {
+        Ok(n)
+    } else {
+        bail!(
+            "{} is outside the directories this server may use ({})",
+            n.display(),
+            allow
+                .iter()
+                .map(|r| r.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}
+
+/// The last source image loaded, so that previews after a change do not load it again.
+#[derive(Default)]
+struct SourceCache {
+    entry: Option<(PathBuf, Option<SystemTime>, Arc<SourceImage>)>,
+}
+
+impl SourceCache {
+    fn get(&mut self, path: &Path) -> Result<Arc<SourceImage>> {
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if let Some((p, m, src)) = &self.entry
+            && p == path
+            && *m == modified
+        {
+            return Ok(src.clone());
+        }
+        self.entry = None;
+        let src = Arc::new(io::load_image(path)?);
+        self.entry = Some((path.to_path_buf(), modified, src.clone()));
+        Ok(src)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_patch() {
+        let o = ProcessingOptions::default();
+        let p = patch_options(
+            &o,
+            &json!({"output": {"dpi": 300, "color_mode": "color_grayscale"}, "page_layout": {"margins": 5}}),
+        )
+        .unwrap();
+        assert_eq!(p.output.dpi, Dpi::square(300));
+        assert_eq!(p.page_layout.margins.top, 5.0);
+        assert_eq!(p.output.format, o.output.format);
+        // null resets to the default.
+        let q = patch_options(&p, &json!({"output": {"dpi": null}})).unwrap();
+        assert_eq!(q.output.dpi, Dpi::square(600));
+        assert_eq!(q.output.color_mode, p.output.color_mode);
+        let e = patch_options(&o, &json!({"output": {"colour_mode": "color"}})).unwrap_err();
+        assert!(e.to_string().contains("output.colour_mode"), "{e}");
+        assert!(patch_options(&o, &json!({"output": {"color_mode": "rainbow"}})).is_err());
+    }
+
+    #[test]
+    fn paths() {
+        let root = normalize(Path::new("scans"));
+        assert!(check_path(std::slice::from_ref(&root), &root.join("a/../b.tif")).is_ok());
+        assert!(check_path(std::slice::from_ref(&root), &root.join("../other/b.tif")).is_err());
+        assert!(check_path(&[], Path::new("anything")).is_ok());
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "scantailor-cli"
+description = "Command line batch processor of the ScanTailor Universal Rust port"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "scantailor-cli"
+path = "src/main.rs"
+
+[dependencies]
+scantailor-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+env_logger.workspace = true
+log.workspace = true
+serde_json.workspace = true

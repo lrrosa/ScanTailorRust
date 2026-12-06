@@ -1,0 +1,357 @@
+//! Processing options. Names and defaults follow ScanTailor Universal's command line
+//! (`scantailor-cli --help`) and settings.
+
+use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};
+use serde::{Deserialize, Serialize};
+
+use crate::io::{Dpi, OutputFormat, TiffCompression};
+
+/// Stage 1, "Fix Orientation": rotation by a multiple of 90 degrees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    #[default]
+    None,
+    /// 90 degrees clockwise.
+    Right,
+    UpsideDown,
+    /// 90 degrees counter-clockwise.
+    Left,
+}
+
+impl Orientation {
+    /// Clockwise quarter turns.
+    pub fn quarter_turns(self) -> u32 {
+        match self {
+            Orientation::None => 0,
+            Orientation::Right => 1,
+            Orientation::UpsideDown => 2,
+            Orientation::Left => 3,
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "none" | "0" => Some(Self::None),
+            "right" | "90" => Some(Self::Right),
+            "upsidedown" | "upside_down" | "180" => Some(Self::UpsideDown),
+            "left" | "270" | "-90" => Some(Self::Left),
+            _ => None,
+        }
+    }
+}
+
+/// Stage 2, "Split Pages": `--layout=<0|1|1.5|2>`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutType {
+    #[default]
+    Auto,
+    SinglePageUncut,
+    PagePlusOffcut,
+    TwoPages,
+}
+
+impl LayoutType {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "0" | "auto" => Some(Self::Auto),
+            "1" | "single" | "single_page_uncut" => Some(Self::SinglePageUncut),
+            "1.5" | "offcut" | "page_plus_offcut" => Some(Self::PagePlusOffcut),
+            "2" | "two" | "two_pages" => Some(Self::TwoPages),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutDirection {
+    #[default]
+    Lr,
+    Rl,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Auto,
+    Manual,
+}
+
+/// Stage 3, "Deskew".
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeskewOptions {
+    pub mode: Mode,
+    /// Rotation to apply in manual mode, degrees, positive = clockwise (`--rotate`).
+    pub angle: f64,
+    /// Maximum skew searched for in auto mode, degrees.
+    pub max_angle: f64,
+}
+
+impl Default for DeskewOptions {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Auto,
+            angle: 0.0,
+            max_angle: 7.0,
+        }
+    }
+}
+
+/// Stage 4, "Select Content".
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContentOptions {
+    /// `--disable-content-detection` turns this off: the whole page becomes the content.
+    pub enabled: bool,
+    /// `--content-detection=<cautious|normal|aggressive>`.
+    pub detection: DespeckleLevel,
+    /// `--content-box=<x>x<y>:<w>x<h>`: manual content box in pixels of the deskewed page
+    /// (at the input resolution). Sets the stage to manual mode.
+    pub manual_box: Option<[f64; 4]>,
+}
+
+impl Default for ContentOptions {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            detection: DespeckleLevel::Normal,
+            manual_box: None,
+        }
+    }
+}
+
+/// Margins in millimeters. Deserializes from an object (missing sides are 0) or from a single
+/// number (the same margin on every side).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Margins {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl<'de> Deserialize<'de> for Margins {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Default, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        struct Sides {
+            left: f64,
+            top: f64,
+            right: f64,
+            bottom: f64,
+        }
+        #[derive(Deserialize)]
+        #[serde(
+            untagged,
+            expecting = "margins in millimeters: a number or {\"left\", \"top\", \"right\", \"bottom\"}"
+        )]
+        enum Repr {
+            Uniform(f64),
+            Sides(Sides),
+        }
+        Ok(match Repr::deserialize(d)? {
+            Repr::Uniform(v) => Margins::uniform(v),
+            Repr::Sides(s) => Margins {
+                left: s.left,
+                top: s.top,
+                right: s.right,
+                bottom: s.bottom,
+            },
+        })
+    }
+}
+
+impl Margins {
+    pub fn uniform(v: f64) -> Self {
+        Self {
+            left: v,
+            top: v,
+            right: v,
+            bottom: v,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// Stage 5, "Margins" (page layout).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutOptions {
+    pub margins: Margins,
+    pub vertical: VAlign,
+    pub horizontal: HAlign,
+    /// `--match-layout`: all pages get the size of the largest one.
+    pub match_layout: bool,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> Self {
+        Self {
+            margins: Margins::default(),
+            vertical: VAlign::Top,
+            horizontal: HAlign::Center,
+            match_layout: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorMode {
+    #[default]
+    BlackAndWhite,
+    ColorGrayscale,
+    /// Not implemented yet (needs picture zone detection); rendered as `ColorGrayscale`.
+    Mixed,
+}
+
+impl ColorMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "black_and_white" | "bw" | "bilevel" => Some(Self::BlackAndWhite),
+            "color_grayscale" | "color" | "grayscale" => Some(Self::ColorGrayscale),
+            "mixed" => Some(Self::Mixed),
+            _ => None,
+        }
+    }
+}
+
+/// Stage 6, "Output".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputOptions {
+    pub color_mode: ColorMode,
+    pub dpi: Dpi,
+    pub threshold: ThresholdSettings,
+    /// `None` = off.
+    pub despeckle: Option<DespeckleLevel>,
+    /// Color/grayscale mode: paint everything outside the content box white.
+    pub white_margins: bool,
+    /// Color/grayscale mode (requires white margins, like the original): flatten illumination.
+    pub normalize_illumination: bool,
+    pub format: OutputFormat,
+    pub tiff_compression: TiffCompression,
+}
+
+impl Default for OutputOptions {
+    fn default() -> Self {
+        Self {
+            color_mode: ColorMode::BlackAndWhite,
+            dpi: Dpi::square(600),
+            threshold: ThresholdSettings::default(),
+            despeckle: Some(DespeckleLevel::Normal),
+            white_margins: false,
+            normalize_illumination: false,
+            format: OutputFormat::Tiff,
+            tiff_compression: TiffCompression::Lzw,
+        }
+    }
+}
+
+/// Binarization settings (`BlackWhiteOptions`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThresholdSettings {
+    pub method: ThresholdMethod,
+    /// `--threshold`: negative = thinner, positive = thicker.
+    pub adjustment: i32,
+    pub window_size: u32,
+    pub coef: f64,
+}
+
+impl Default for ThresholdSettings {
+    fn default() -> Self {
+        Self {
+            method: ThresholdMethod::Otsu,
+            adjustment: 0,
+            window_size: 200,
+            coef: 0.3,
+        }
+    }
+}
+
+impl ThresholdSettings {
+    pub fn to_params(&self) -> BinarizeParams {
+        BinarizeParams {
+            method: self.method,
+            delta: self.adjustment,
+            window: self.window_size,
+            coef: self.coef,
+        }
+    }
+}
+
+/// Where per-pixel heavy work runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccelMode {
+    /// Use the GPU when available, fall back to the CPU per operation.
+    #[default]
+    Auto,
+    Cpu,
+    /// Fail if no GPU is available.
+    Gpu,
+}
+
+impl AccelMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "cpu" | "off" => Some(Self::Cpu),
+            "gpu" | "on" => Some(Self::Gpu),
+            _ => None,
+        }
+    }
+}
+
+/// Everything that controls processing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProcessingOptions {
+    /// Resolution to assume when a file has none (`--dpi`, default 600 like the original CLI).
+    pub default_input_dpi: Dpi,
+    /// Overrides the resolution of every input, even if the file has one.
+    pub force_input_dpi: Option<Dpi>,
+    pub orientation: Orientation,
+    pub layout: LayoutType,
+    pub layout_direction: LayoutDirection,
+    pub deskew: DeskewOptions,
+    pub content: ContentOptions,
+    pub page_layout: LayoutOptions,
+    pub output: OutputOptions,
+}
+
+impl Default for Dpi {
+    fn default() -> Self {
+        Dpi::square(600)
+    }
+}
+
+impl ProcessingOptions {
+    pub fn input_dpi(&self, from_file: Option<Dpi>) -> Dpi {
+        self.force_input_dpi
+            .or(from_file)
+            .unwrap_or(self.default_input_dpi)
+    }
+}

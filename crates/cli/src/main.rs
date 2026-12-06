@@ -1,0 +1,750 @@
+//! `scantailor-cli`: batch processing from the command line. Option names follow ScanTailor
+//! Universal's `scantailor-cli`; `--accel`, `--jobs`, `--threshold-method`, `--output-format`,
+//! `--project`, `--analyze-only`, `--gpu-info` and `--benchmark` are extensions of this port.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Instant;
+
+use anyhow::{Context, Result, bail};
+use clap::{ArgAction, Parser};
+use scantailor_core::imageproc::background::estimate_background;
+use scantailor_core::imageproc::{Affine2, GrayImage, PointF};
+use scantailor_core::io::collect_inputs;
+use scantailor_core::*;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "scantailor-cli",
+    version,
+    about = "ScanTailor Universal (Rust port): batch post-processing of scanned pages",
+    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
+)]
+struct Cli {
+    /// Input images or directories, then the output directory (unless --output-dir or
+    /// --project gives it).
+    paths: Vec<PathBuf>,
+
+    /// Output directory.
+    #[arg(short = 'o', long, value_name = "DIR")]
+    output_dir: Option<PathBuf>,
+
+    /// Load a project file (JSON) with images, options and per-page settings.
+    #[arg(long, value_name = "FILE")]
+    project: Option<PathBuf>,
+
+    /// Save the project (options, per-page settings, analysis results) to this file.
+    #[arg(long, alias = "save-project", value_name = "FILE")]
+    output_project: Option<PathBuf>,
+
+    // ---- Stage 1: fix orientation
+    /// left | right | upsidedown | none
+    #[arg(long, value_parser = parse_with(Orientation::parse))]
+    orientation: Option<Orientation>,
+
+    // ---- Stage 2: split pages
+    /// 0 (auto) | 1 (one page) | 1.5 (one page with offcut) | 2 (two pages)
+    #[arg(short = 'l', long, value_parser = parse_with(LayoutType::parse))]
+    layout: Option<LayoutType>,
+
+    /// lr | rl
+    #[arg(long, value_parser = parse_with(parse_direction))]
+    layout_direction: Option<LayoutDirection>,
+
+    // ---- Stage 3: deskew
+    /// auto | manual
+    #[arg(long, value_parser = parse_with(parse_mode))]
+    deskew: Option<Mode>,
+
+    /// Deskew rotation in degrees, clockwise; sets deskew to manual.
+    #[arg(long, allow_hyphen_values = true, value_name = "DEGREES")]
+    rotate: Option<f64>,
+
+    /// Largest skew searched for by automatic deskew, degrees (default 7).
+    #[arg(long, value_name = "DEGREES")]
+    max_skew_angle: Option<f64>,
+
+    // ---- Stage 4: select content
+    /// The whole page is the content.
+    #[arg(long)]
+    disable_content_detection: bool,
+
+    /// cautious | normal | aggressive
+    #[arg(long, value_parser = parse_with(DespeckleLevel::parse))]
+    content_detection: Option<DespeckleLevel>,
+
+    /// Manual content box <left>x<top>:<width>x<height>, pixels of the deskewed page.
+    #[arg(long, value_parser = parse_content_box, value_name = "BOX")]
+    content_box: Option<[f64; 4]>,
+
+    // ---- Stage 5: margins
+    /// All margins, millimeters.
+    #[arg(long, value_name = "MM")]
+    margins: Option<f64>,
+    #[arg(long, value_name = "MM")]
+    margins_left: Option<f64>,
+    #[arg(long, value_name = "MM")]
+    margins_top: Option<f64>,
+    #[arg(long, value_name = "MM")]
+    margins_right: Option<f64>,
+    #[arg(long, value_name = "MM")]
+    margins_bottom: Option<f64>,
+
+    /// top | center | bottom
+    #[arg(long, value_parser = parse_with(parse_valign))]
+    alignment_vertical: Option<VAlign>,
+
+    /// left | center | right
+    #[arg(long, value_parser = parse_with(parse_halign))]
+    alignment_horizontal: Option<HAlign>,
+
+    /// Give all pages the size of the largest one: true | false
+    #[arg(long, value_parser = parse_with(parse_bool))]
+    match_layout: Option<bool>,
+
+    // ---- Stage 6: output
+    /// Input resolution for files that don't store one (default 600).
+    #[arg(long)]
+    dpi: Option<u32>,
+    #[arg(long)]
+    dpi_x: Option<u32>,
+    #[arg(long)]
+    dpi_y: Option<u32>,
+
+    /// Input resolution for every file, even those that store one.
+    #[arg(long)]
+    force_dpi: Option<u32>,
+
+    /// Output resolution (default 600).
+    #[arg(long)]
+    output_dpi: Option<u32>,
+    #[arg(long)]
+    output_dpi_x: Option<u32>,
+    #[arg(long)]
+    output_dpi_y: Option<u32>,
+
+    /// black_and_white | color_grayscale | mixed
+    #[arg(long, value_parser = parse_with(ColorMode::parse))]
+    color_mode: Option<ColorMode>,
+
+    /// Color/grayscale: paint everything outside the content white.
+    #[arg(long)]
+    white_margins: bool,
+
+    /// Color/grayscale: flatten the illumination (implies --white-margins).
+    #[arg(long)]
+    normalize_illumination: bool,
+
+    /// Threshold adjustment: negative = thinner, positive = thicker.
+    #[arg(long, allow_hyphen_values = true)]
+    threshold: Option<i32>,
+
+    /// otsu | sauvola | wolf | window | bradley | grad | edgeplus | blurdiv | edgediv
+    #[arg(long, value_parser = parse_with(ThresholdMethod::parse))]
+    threshold_method: Option<ThresholdMethod>,
+
+    /// Window of the local threshold methods, pixels (default 200).
+    #[arg(long)]
+    threshold_window_size: Option<u32>,
+
+    /// Coefficient of the local threshold methods (default 0.3).
+    #[arg(long)]
+    threshold_coef: Option<f64>,
+
+    /// off | cautious | normal | aggressive
+    #[arg(long, value_parser = parse_with(parse_despeckle))]
+    despeckle: Option<DespeckleArg>,
+
+    /// lzw | deflate | packbits | none
+    #[arg(long, value_parser = parse_with(TiffCompression::parse))]
+    tiff_compression: Option<TiffCompression>,
+
+    /// tiff | png
+    #[arg(long, value_parser = parse_with(parse_format))]
+    output_format: Option<OutputFormat>,
+
+    // ---- Execution
+    /// auto | cpu | gpu
+    #[arg(long, value_parser = parse_with(AccelMode::parse), default_value = "auto")]
+    accel: AccelMode,
+
+    /// Images processed at the same time (each one is also processed in parallel).
+    #[arg(short = 'j', long)]
+    jobs: Option<usize>,
+
+    /// Run stages 1-5 only and print what was found.
+    #[arg(long)]
+    analyze_only: bool,
+
+    /// Write, for each input, a PNG of the oriented image with the detected page outlines
+    /// (blue), content boxes (red) and page rects with margins (green).
+    #[arg(long, value_name = "DIR")]
+    overlay_dir: Option<PathBuf>,
+
+    /// Print the GPU that would be used and exit.
+    #[arg(long)]
+    gpu_info: bool,
+
+    /// Time the accelerated operations on the GPU and on the CPU and exit.
+    #[arg(long)]
+    benchmark: bool,
+
+    /// Print the results as JSON.
+    #[arg(long)]
+    json: bool,
+
+    /// More output (-vv for debug output).
+    #[arg(short, long, action = ArgAction::Count)]
+    verbose: u8,
+
+    /// Only errors.
+    #[arg(short, long)]
+    quiet: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DespeckleArg(Option<DespeckleLevel>);
+
+fn parse_with<T: Clone + Send + Sync + 'static>(
+    f: impl Fn(&str) -> Option<T> + Clone + Send + Sync + 'static,
+) -> impl Fn(&str) -> Result<T, String> + Clone + Send + Sync + 'static {
+    move |s: &str| f(s).ok_or_else(|| format!("invalid value {s:?}"))
+}
+
+fn parse_direction(s: &str) -> Option<LayoutDirection> {
+    match s.to_ascii_lowercase().as_str() {
+        "lr" | "ltr" => Some(LayoutDirection::Lr),
+        "rl" | "rtl" => Some(LayoutDirection::Rl),
+        _ => None,
+    }
+}
+
+fn parse_mode(s: &str) -> Option<Mode> {
+    match s.to_ascii_lowercase().as_str() {
+        "auto" => Some(Mode::Auto),
+        "manual" => Some(Mode::Manual),
+        _ => None,
+    }
+}
+
+fn parse_valign(s: &str) -> Option<VAlign> {
+    match s.to_ascii_lowercase().as_str() {
+        "top" => Some(VAlign::Top),
+        "center" | "vcenter" => Some(VAlign::Center),
+        "bottom" => Some(VAlign::Bottom),
+        _ => None,
+    }
+}
+
+fn parse_halign(s: &str) -> Option<HAlign> {
+    match s.to_ascii_lowercase().as_str() {
+        "left" => Some(HAlign::Left),
+        "center" | "hcenter" => Some(HAlign::Center),
+        "right" => Some(HAlign::Right),
+        _ => None,
+    }
+}
+
+fn parse_bool(s: &str) -> Option<bool> {
+    match s.to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_despeckle(s: &str) -> Option<DespeckleArg> {
+    if s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("none") {
+        Some(DespeckleArg(None))
+    } else {
+        DespeckleLevel::parse(s).map(|l| DespeckleArg(Some(l)))
+    }
+}
+
+fn parse_format(s: &str) -> Option<OutputFormat> {
+    match s.to_ascii_lowercase().as_str() {
+        "tif" | "tiff" => Some(OutputFormat::Tiff),
+        "png" => Some(OutputFormat::Png),
+        _ => None,
+    }
+}
+
+/// `<left>x<top>:<width>x<height>`.
+fn parse_content_box(s: &str) -> Result<[f64; 4], String> {
+    let err = || format!("invalid content box {s:?}, expected e.g. 100x100:1500x2500");
+    let (pos, size) = s.split_once(':').ok_or_else(err)?;
+    let pair = |t: &str| -> Result<(f64, f64), String> {
+        let (a, b) = t.split_once(['x', 'X']).ok_or_else(err)?;
+        Ok((
+            a.trim().parse().map_err(|_| err())?,
+            b.trim().parse().map_err(|_| err())?,
+        ))
+    };
+    let ((x, y), (w, h)) = (pair(pos)?, pair(size)?);
+    if w <= 0.0 || h <= 0.0 {
+        return Err(err());
+    }
+    Ok([x, y, w, h])
+}
+
+impl Cli {
+    /// Applies the command line on top of `o`.
+    fn apply(&self, o: &mut ProcessingOptions) {
+        if let Some(v) = self.orientation {
+            o.orientation = v;
+        }
+        if let Some(v) = self.layout {
+            o.layout = v;
+        }
+        if let Some(v) = self.layout_direction {
+            o.layout_direction = v;
+        }
+        if let Some(v) = self.deskew {
+            o.deskew.mode = v;
+        }
+        if let Some(v) = self.rotate {
+            o.deskew.mode = Mode::Manual;
+            o.deskew.angle = v;
+        }
+        if let Some(v) = self.max_skew_angle {
+            o.deskew.max_angle = v.clamp(0.0, 45.0);
+        }
+        if self.disable_content_detection {
+            o.content.enabled = false;
+        }
+        if let Some(v) = self.content_detection {
+            o.content.detection = v;
+        }
+        if let Some(v) = self.content_box {
+            o.content.manual_box = Some(v);
+        }
+        if let Some(v) = self.margins {
+            o.page_layout.margins = Margins::uniform(v);
+        }
+        let m = &mut o.page_layout.margins;
+        for (src, dst) in [
+            (self.margins_left, &mut m.left),
+            (self.margins_top, &mut m.top),
+            (self.margins_right, &mut m.right),
+            (self.margins_bottom, &mut m.bottom),
+        ] {
+            if let Some(v) = src {
+                *dst = v;
+            }
+        }
+        if let Some(v) = self.alignment_vertical {
+            o.page_layout.vertical = v;
+        }
+        if let Some(v) = self.alignment_horizontal {
+            o.page_layout.horizontal = v;
+        }
+        if let Some(v) = self.match_layout {
+            o.page_layout.match_layout = v;
+        }
+        if let Some(v) = self.dpi {
+            o.default_input_dpi = Dpi::square(v);
+        }
+        if let Some(v) = self.dpi_x {
+            o.default_input_dpi.x = v;
+        }
+        if let Some(v) = self.dpi_y {
+            o.default_input_dpi.y = v;
+        }
+        if let Some(v) = self.force_dpi {
+            o.force_input_dpi = Some(Dpi::square(v));
+        }
+        let out = &mut o.output;
+        if let Some(v) = self.output_dpi {
+            out.dpi = Dpi::square(v);
+        }
+        if let Some(v) = self.output_dpi_x {
+            out.dpi.x = v;
+        }
+        if let Some(v) = self.output_dpi_y {
+            out.dpi.y = v;
+        }
+        if let Some(v) = self.color_mode {
+            out.color_mode = v;
+        }
+        if self.white_margins {
+            out.white_margins = true;
+        }
+        if self.normalize_illumination {
+            out.white_margins = true;
+            out.normalize_illumination = true;
+        }
+        if let Some(v) = self.threshold {
+            out.threshold.adjustment = v;
+        }
+        if let Some(v) = self.threshold_method {
+            out.threshold.method = v;
+        }
+        if let Some(v) = self.threshold_window_size {
+            out.threshold.window_size = v.max(3);
+        }
+        if let Some(v) = self.threshold_coef {
+            out.threshold.coef = v;
+        }
+        if let Some(v) = self.despeckle {
+            out.despeckle = v.0;
+        }
+        if let Some(v) = self.tiff_compression {
+            out.tiff_compression = v;
+        }
+        if let Some(v) = self.output_format {
+            out.format = v;
+        }
+    }
+}
+
+fn default_jobs() -> usize {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    (cores / 4).clamp(1, 4)
+}
+
+fn init_logging(cli: &Cli) {
+    let level = if cli.quiet {
+        log::LevelFilter::Error
+    } else {
+        match cli.verbose {
+            0 => log::LevelFilter::Info,
+            1 => log::LevelFilter::Debug,
+            _ => log::LevelFilter::Trace,
+        }
+    };
+    let mut b = env_logger::Builder::new();
+    b.filter_level(level)
+        .format_target(false)
+        .format_timestamp(None);
+    // The graphics stack is chatty (Vulkan loader messages etc.).
+    let noisy_level = match cli.verbose {
+        0 => log::LevelFilter::Error,
+        1 => log::LevelFilter::Warn,
+        _ => log::LevelFilter::Debug,
+    };
+    for noisy in ["wgpu", "wgpu_core", "wgpu_hal", "naga"] {
+        b.filter_module(noisy, noisy_level);
+    }
+    b.parse_default_env().init();
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    init_logging(&cli);
+    match run(&cli) {
+        Ok(code) => code,
+        Err(e) => {
+            log::error!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<ExitCode> {
+    if cli.gpu_info {
+        return gpu_info(cli);
+    }
+    if cli.benchmark {
+        return benchmark();
+    }
+
+    let mut paths = cli.paths.clone();
+    let mut project = if let Some(file) = &cli.project {
+        let mut p = Project::load(file)?;
+        if let Some(dir) = &cli.output_dir {
+            p.output_dir = std::path::absolute(dir).unwrap_or(dir.clone());
+        }
+        if !paths.is_empty() {
+            let extra = collect_inputs(&paths)?;
+            p.images.extend(extra.into_iter().map(|path| ProjectImage {
+                path,
+                ..Default::default()
+            }));
+        }
+        p
+    } else {
+        let output_dir = match &cli.output_dir {
+            Some(d) => d.clone(),
+            None if paths.len() >= 2 => paths.pop().unwrap(),
+            None => bail!(
+                "expected input images or directories followed by the output directory (see --help)"
+            ),
+        };
+        let inputs = collect_inputs(&paths)?;
+        if inputs.is_empty() {
+            bail!("no input images found");
+        }
+        Project::new(&inputs, &output_dir, ProcessingOptions::default())
+    };
+    let mut options = project.options.clone();
+    cli.apply(&mut options);
+    project.set_options(options);
+
+    let accel = Accelerator::new(cli.accel)?;
+    match accel.gpu_info() {
+        Some(g) => log::info!("GPU: {} ({})", g.name, g.backend),
+        None => log::info!(
+            "GPU: not used{}",
+            accel
+                .init_error()
+                .map(|e| format!(" ({e})"))
+                .unwrap_or_default()
+        ),
+    }
+    let jobs = cli.jobs.unwrap_or_else(default_jobs).max(1);
+    log::info!(
+        "{} image(s), output to {}",
+        project.images.len(),
+        project.output_dir.display()
+    );
+
+    let started = Instant::now();
+    let code = if cli.analyze_only {
+        let errors = project.analyze(&accel, None, false, jobs);
+        let plans = project.plan();
+        if cli.json {
+            let pages: Vec<serde_json::Value> = plans
+                .iter()
+                .map(|plan| {
+                    serde_json::json!({
+                        "page": plan.id,
+                        "input": project.images[plan.id.image].path,
+                        "analysis": project.page_analysis(plan.id).ok(),
+                        "plan": plan,
+                        "output": project.output_path(plan.id),
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &serde_json::json!({ "pages": pages, "errors": errors })
+                )?
+            );
+        } else {
+            print_analysis(&project, &plans);
+        }
+        if errors.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    } else {
+        let report = project.process(&accel, None, jobs);
+        let stats = accel.stats();
+        if cli.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "outputs": report.outputs,
+                    "errors": report.errors,
+                    "seconds": started.elapsed().as_secs_f64(),
+                    "accel": stats,
+                }))?
+            );
+        } else {
+            log::info!(
+                "{} page(s) written in {:.1} s; GPU operations: {}, CPU: {}, GPU fallbacks: {}",
+                report.outputs.len(),
+                started.elapsed().as_secs_f64(),
+                stats.gpu_ops,
+                stats.cpu_ops,
+                stats.gpu_fallbacks
+            );
+        }
+        if report.errors.is_empty() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    };
+
+    if let Some(dir) = &cli.overlay_dir {
+        write_overlays(&project, &accel, dir)?;
+    }
+
+    if let Some(file) = &cli.output_project {
+        project
+            .save(file)
+            .with_context(|| format!("cannot save the project to {}", file.display()))?;
+        log::info!("project saved to {}", file.display());
+    }
+    Ok(code)
+}
+
+fn print_analysis(project: &Project, plans: &[PagePlan]) {
+    println!(
+        "{:<6} {:<24} {:>9} {:>8} {:>6}  {:<26} {:>15}",
+        "page", "input", "rotation", "skew", "conf", "content (px)", "page (mm)"
+    );
+    for plan in plans {
+        let name = project.images[plan.id.image]
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let Ok(p) = project.page_analysis(plan.id) else {
+            continue;
+        };
+        let (skew, conf) = match &p.skew {
+            Some(s) => (format!("{:.2}", s.angle), format!("{:.1}", s.confidence)),
+            None => ("manual".into(), "-".into()),
+        };
+        let content = match &p.content_box {
+            Some(r) => format!("{:.0}x{:.0}:{:.0}x{:.0}", r.x, r.y, r.w, r.h),
+            None => "blank".into(),
+        };
+        println!(
+            "{:<6} {:<24} {:>9.2} {:>8} {:>6}  {:<26} {:>7.1}x{:<7.1}",
+            plan.id.to_string(),
+            name,
+            p.rotation,
+            skew,
+            conf,
+            content,
+            plan.size_mm[0],
+            plan.size_mm[1]
+        );
+    }
+}
+
+fn gpu_info(cli: &Cli) -> Result<ExitCode> {
+    let mode = if cli.accel == AccelMode::Cpu {
+        AccelMode::Auto
+    } else {
+        cli.accel
+    };
+    let accel = Accelerator::new(mode)?;
+    let info = serde_json::json!({
+        "gpu": accel.gpu_info(),
+        "error": accel.init_error(),
+    });
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&info)?);
+    } else {
+        match accel.gpu_info() {
+            Some(g) => {
+                println!("GPU:      {}", g.name);
+                println!("Backend:  {}", g.backend);
+                println!("Type:     {}", g.device_type);
+                println!("Driver:   {} {}", g.driver, g.driver_info);
+                println!(
+                    "Max storage buffer binding: {} MiB",
+                    g.max_buffer_binding / (1024 * 1024)
+                );
+            }
+            None => println!(
+                "No usable GPU: {}",
+                accel.init_error().unwrap_or("unknown reason")
+            ),
+        }
+    }
+    Ok(if accel.gpu_info().is_some() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// A synthetic A4 page at 600 DPI: text-like blocks under uneven illumination.
+fn synthetic_page() -> GrayImage {
+    let (w, h) = (4960u32, 7016u32);
+    let mut data = vec![0u8; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let light = 230.0 - 50.0 * (x as f64 / w as f64) - 30.0 * (y as f64 / h as f64);
+            let in_text = x > 500 && x < w - 500 && y > 600 && y < h - 600;
+            let glyph = in_text && (y % 100) < 45 && (x % 60) < 38 && ((x / 60 + y / 100) % 7 != 0);
+            data[(y * w + x) as usize] = if glyph { 35 } else { light as u8 };
+        }
+    }
+    GrayImage::from_raw(w, h, data)
+}
+
+fn benchmark() -> Result<ExitCode> {
+    let gpu = Accelerator::new(AccelMode::Gpu)?;
+    let cpu = Accelerator::cpu();
+    let info = gpu.gpu_info().expect("GPU accelerator without a GPU");
+    println!("GPU: {} ({})", info.name, info.backend);
+    let page = synthetic_page();
+    let (w, h) = page.size();
+    println!("Page: {w}x{h} (A4 at 600 DPI)\n");
+    let rot = Affine2::rotate_deg_around(1.3, PointF::new(w as f64 / 2.0, h as f64 / 2.0));
+    let surface = estimate_background(&page, None);
+    let methods = [
+        ThresholdMethod::Sauvola,
+        ThresholdMethod::Wolf,
+        ThresholdMethod::Bradley,
+    ];
+
+    let time = |f: &dyn Fn()| {
+        f(); // warm-up (shader compilation, allocations)
+        let t = Instant::now();
+        f();
+        t.elapsed().as_secs_f64() * 1000.0
+    };
+    println!(
+        "{:<28} {:>10} {:>10} {:>8}",
+        "operation", "CPU (ms)", "GPU (ms)", "speedup"
+    );
+    let row =
+        |name: &str, c: f64, g: f64| println!("{name:<28} {c:>10.1} {g:>10.1} {:>7.1}x", c / g);
+    row(
+        "deskew warp (gray)",
+        time(&|| drop(cpu.warp_gray(&page, &rot, w, h, 255))),
+        time(&|| drop(gpu.warp_gray(&page, &rot, w, h, 255))),
+    );
+    row(
+        "normalize illumination",
+        time(&|| drop(cpu.normalize_illumination(&page, &surface))),
+        time(&|| drop(gpu.normalize_illumination(&page, &surface))),
+    );
+    for m in methods {
+        let params = BinarizeParams {
+            method: m,
+            ..Default::default()
+        };
+        row(
+            &format!("binarize {}", m.name()),
+            time(&|| drop(cpu.binarize(&page, &params, None))),
+            time(&|| drop(gpu.binarize(&page, &params, None))),
+        );
+    }
+    println!(
+        "\nWith --accel auto, Sauvola and Bradley binarization run on the CPU: moving the image to \
+         the GPU\nand back costs about as much as their whole CPU pass. --accel gpu runs all of \
+         the above on the GPU."
+    );
+    let s = gpu.stats();
+    if s.gpu_fallbacks > 0 {
+        println!(
+            "\nwarning: {} GPU operation(s) fell back to the CPU",
+            s.gpu_fallbacks
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `--overlay-dir`: the analysis drawn over each input.
+fn write_overlays(project: &Project, accel: &Accelerator, dir: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    for (i, img) in project.images.iter().enumerate() {
+        if img.analysis.is_none() {
+            continue;
+        }
+        let src = scantailor_core::io::load_image(&img.path)?;
+        let rgb = scantailor_core::preview::analysis_overlay(project, accel, i, &src, 1600)?;
+        let stem = img
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| i.to_string());
+        let path = dir.join(format!("{stem}_analysis.png"));
+        let png = scantailor_core::io::encode_png(&OutputImage::Rgb(rgb), Dpi::square(72))?;
+        std::fs::write(&path, png).with_context(|| format!("cannot write {}", path.display()))?;
+        log::info!("analysis overlay: {}", path.display());
+    }
+    Ok(())
+}

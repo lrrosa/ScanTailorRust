@@ -1,0 +1,30 @@
+//! Processing pipeline of the ScanTailor Universal Rust port: the six stages of ScanTailor
+//! (fix orientation, split pages, deskew, select content, margins, output), a project model
+//! with per-image/per-page overrides, and GPU acceleration with a CPU fallback.
+
+pub mod accel;
+pub mod debug;
+pub mod geometry;
+pub mod io;
+pub mod params;
+pub mod preview;
+pub mod project;
+pub mod sample;
+pub mod stages;
+
+pub use accel::{AccelStats, Accelerator};
+pub use io::{Dpi, OutputFormat, OutputImage, SourceImage, TiffCompression};
+pub use params::{
+    AccelMode, ColorMode, ContentOptions, DeskewOptions, HAlign, LayoutDirection, LayoutOptions,
+    LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions, ThresholdSettings,
+    VAlign,
+};
+pub use project::{
+    BatchError, BatchReport, ImageAnalysis, ImageOverrides, OutputRecord, PageAnalysis, PageId,
+    PageOverrides, PagePlan, Project, ProjectImage, SkewInfo,
+};
+pub use stages::split::{CutLine, SplitLayout, SubPage};
+
+pub use scantailor_gpu as gpu;
+pub use scantailor_imageproc as imageproc;
+pub use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};

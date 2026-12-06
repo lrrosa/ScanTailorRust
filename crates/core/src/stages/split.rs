@@ -1,0 +1,502 @@
+//! Stage 2, "Split Pages". Port of the whitespace based detection of `PageLayoutEstimator`
+//! (`cutAtWhitespace`). The folding line detection (`VertLineFinder`) is not ported yet.
+
+use scantailor_imageproc::conncomp::find_components;
+use scantailor_imageproc::morphology::{dilate_brick, open_brick};
+use scantailor_imageproc::reduce::reduce_threshold;
+use scantailor_imageproc::seedfill::seed_fill;
+use scantailor_imageproc::skew::{Skew, SkewFinder};
+use scantailor_imageproc::span::{ContentSpanFinder, Span};
+use scantailor_imageproc::{BWColor, BinaryImage, Connectivity, GrayImage, PointF, Rect};
+use serde::{Deserialize, Serialize};
+
+use crate::params::{LayoutDirection, LayoutType};
+
+/// A cutter line, given by its x positions at the top and at the bottom of the oriented image,
+/// as fractions of the image width. Deserializes from `{"top": .., "bottom": ..}` or from one
+/// number (a vertical line).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct CutLine {
+    pub top: f64,
+    pub bottom: f64,
+}
+
+impl<'de> Deserialize<'de> for CutLine {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(
+            untagged,
+            expecting = "a cutter line: {\"top\": .., \"bottom\": ..} as fractions of the width, or one number"
+        )]
+        enum Repr {
+            Vertical(f64),
+            Line { top: f64, bottom: f64 },
+        }
+        Ok(match Repr::deserialize(d)? {
+            Repr::Vertical(x) => CutLine::vertical(x),
+            Repr::Line { top, bottom } => CutLine { top, bottom },
+        })
+    }
+}
+
+impl CutLine {
+    pub fn vertical(x: f64) -> Self {
+        Self { top: x, bottom: x }
+    }
+
+    fn clamped(self) -> Self {
+        Self {
+            top: self.top.clamp(0.0, 1.0),
+            bottom: self.bottom.clamp(0.0, 1.0),
+        }
+    }
+}
+
+/// Result of the split stage (`PageLayout`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SplitLayout {
+    /// The whole image is one page.
+    SinglePageUncut,
+    /// One page between two cutter lines; what lies outside them is an offcut.
+    SinglePageCut { left: CutLine, right: CutLine },
+    /// Two pages, on either side of the line.
+    TwoPages { split: CutLine },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubPage {
+    Single,
+    Left,
+    Right,
+}
+
+impl SubPage {
+    /// Suffix of output file names (`OutputFileNameGenerator`).
+    pub fn file_suffix(self) -> &'static str {
+        match self {
+            SubPage::Single => "",
+            SubPage::Left => "_1L",
+            SubPage::Right => "_2R",
+        }
+    }
+
+    pub fn letter(self) -> &'static str {
+        match self {
+            SubPage::Single => "",
+            SubPage::Left => "L",
+            SubPage::Right => "R",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "" | "single" | "s" => Some(Self::Single),
+            "left" | "l" => Some(Self::Left),
+            "right" | "r" => Some(Self::Right),
+            _ => None,
+        }
+    }
+}
+
+impl SplitLayout {
+    pub fn layout_type(&self) -> LayoutType {
+        match self {
+            SplitLayout::SinglePageUncut => LayoutType::SinglePageUncut,
+            SplitLayout::SinglePageCut { .. } => LayoutType::PagePlusOffcut,
+            SplitLayout::TwoPages { .. } => LayoutType::TwoPages,
+        }
+    }
+
+    /// Page outlines in pixels of an oriented image of `w x h`, in reading order.
+    pub fn pages(&self, w: f64, h: f64, direction: LayoutDirection) -> Vec<(SubPage, Vec<PointF>)> {
+        let at = |line: CutLine| {
+            let l = line.clamped();
+            (PointF::new(l.top * w, 0.0), PointF::new(l.bottom * w, h))
+        };
+        match *self {
+            SplitLayout::SinglePageUncut => vec![(
+                SubPage::Single,
+                vec![
+                    PointF::new(0.0, 0.0),
+                    PointF::new(w, 0.0),
+                    PointF::new(w, h),
+                    PointF::new(0.0, h),
+                ],
+            )],
+            SplitLayout::SinglePageCut { left, right } => {
+                let (lt, lb) = at(left);
+                let (rt, rb) = at(right);
+                vec![(SubPage::Single, vec![lt, rt, rb, lb])]
+            }
+            SplitLayout::TwoPages { split } => {
+                let (t, b) = at(split);
+                let left = vec![PointF::new(0.0, 0.0), t, b, PointF::new(0.0, h)];
+                let right = vec![t, PointF::new(w, 0.0), PointF::new(w, h), b];
+                match direction {
+                    LayoutDirection::Lr => vec![(SubPage::Left, left), (SubPage::Right, right)],
+                    LayoutDirection::Rl => vec![(SubPage::Right, right), (SubPage::Left, left)],
+                }
+            }
+        }
+    }
+}
+
+/// `ProjectPages::adviseNumberOfLogicalPages`: two pages when the oriented image is wider than
+/// tall (in physical units; W has a symmetric resolution).
+pub fn advise_num_pages(w: f64, h: f64) -> usize {
+    if w > h { 2 } else { 1 }
+}
+
+/// Detects the page layout of `gray300`, the oriented image at about 300 DPI
+/// (`PageLayoutEstimator::cutAtWhitespace`). `threshold` is the global binarization threshold.
+pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType) -> SplitLayout {
+    let (w, h) = gray300.size();
+    if layout_type == LayoutType::SinglePageUncut || w < 8 || h < 8 {
+        return SplitLayout::SinglePageUncut;
+    }
+    let num_pages = match layout_type {
+        LayoutType::Auto => advise_num_pages(w as f64, h as f64),
+        LayoutType::SinglePageUncut | LayoutType::PagePlusOffcut => 1,
+        LayoutType::TwoPages => 2,
+    };
+
+    let mut img = remove_garbage_and_2x_downscale(&BinaryImage::from_gray(gray300, threshold));
+    let (bw, bh) = img.size();
+    let left_offcut = check_for_offcut(&img, true);
+    let right_offcut = check_for_offcut(&img, false);
+
+    // Deskew with a horizontal shear, so that vertical whitespace becomes straight.
+    let finder = SkewFinder {
+        coarse_reduction: 0,
+        fine_reduction: 0,
+        accuracy: 0.5,
+        ..Default::default()
+    };
+    let skew = finder.find_skew(&img);
+    let (mut tg, mut margin) = (0.0, 0i64);
+    if skew.angle != 0.0 && skew.confidence >= Skew::GOOD_CONFIDENCE {
+        let t = skew.angle.to_radians().tan();
+        let m = (0.5 * bh as f64 * t).abs().ceil() as i64;
+        let new_w = bw as i64 - 2 * m;
+        if new_w > 0 {
+            img = hshear_cropped(&img, t, 0.5 * bh as f64, m, new_w as u32);
+            tg = t;
+            margin = m;
+        }
+    }
+
+    let sheared_w = img.width() as f64;
+    let to_line = |x: f64| -> CutLine {
+        if x <= 0.0 {
+            CutLine::vertical(0.0)
+        } else if x >= sheared_w {
+            CutLine::vertical(1.0)
+        } else {
+            let x0 = x + margin as f64;
+            let half = 0.5 * bh as f64 * tg;
+            CutLine {
+                top: (x0 + half) / bw as f64,
+                bottom: (x0 - half) / bw as f64,
+            }
+            .clamped()
+        }
+    };
+    match cut_at_whitespace_deskewed150(layout_type, num_pages, &img, left_offcut, right_offcut) {
+        Cut::Uncut => SplitLayout::SinglePageUncut,
+        Cut::Single(l, r) => SplitLayout::SinglePageCut {
+            left: to_line(l),
+            right: to_line(r),
+        },
+        Cut::Two(x) => SplitLayout::TwoPages { split: to_line(x) },
+    }
+}
+
+/// Cutter lines found in the deskewed 150 DPI image (x coordinates).
+#[derive(Debug, PartialEq)]
+enum Cut {
+    Uncut,
+    Single(f64, f64),
+    Two(f64),
+}
+
+fn cut_at_whitespace_deskewed150(
+    layout_type: LayoutType,
+    num_pages: usize,
+    input: &BinaryImage,
+    left_offcut: bool,
+    right_offcut: bool,
+) -> Cut {
+    let width = input.width() as i32;
+    let mut cc_img = BinaryImage::new(input.width(), input.height());
+    let (_, comps) = find_components(input, Connectivity::Conn8);
+    for cc in comps {
+        if cc.rect.w < 5 || cc.rect.h < 5 {
+            continue;
+        }
+        if cc.rect.h as f64 / cc.rect.w as f64 > 6.0 {
+            continue;
+        }
+        cc_img.fill_rect(cc.rect, BWColor::Black);
+    }
+    let finder = ContentSpanFinder {
+        min_content_width: 2,
+        min_whitespace_width: 8,
+    };
+    let spans = finder.find(&cc_img.column_counts());
+    if num_pages == 1 {
+        single_page(layout_type, &spans, width, left_offcut, right_offcut)
+    } else {
+        Cut::Two(two_pages(remove_insignificant_edge_spans(&spans), width))
+    }
+}
+
+/// `processContentSpansSinglePage`.
+fn single_page(
+    layout_type: LayoutType,
+    spans: &[Span],
+    width: i32,
+    left_offcut: bool,
+    right_offcut: bool,
+) -> Cut {
+    let w = width as f64;
+    if left_offcut && !right_offcut && layout_type == LayoutType::Auto {
+        let x = match spans {
+            [] => Some(0.0),
+            [first, ..] if first.begin > 0 => Some(0.5 * first.begin as f64),
+            // Probably the content span; maybe we should cut from the other side.
+            [first, ..] if first.width() > width / 2 => None,
+            [first, second, ..] => Some(Span::between(first, second).center()),
+            [first] => Some((first.end + 20).min(width) as f64),
+        };
+        if let Some(x) = x {
+            return Cut::Single(x, w);
+        }
+    }
+    if right_offcut && !left_offcut && layout_type == LayoutType::Auto {
+        let x = match spans {
+            [] => Some(w),
+            [.., last] if last.end < width => Some(Span::new(last.end, width).center()),
+            [.., last] if last.width() > width / 2 => None,
+            [.., prev, last] => Some(Span::between(prev, last).center()),
+            [last] => Some((last.begin - 20).max(0) as f64),
+        };
+        if let Some(x) = x {
+            return Cut::Single(0.0, x);
+        }
+    }
+    if layout_type == LayoutType::PagePlusOffcut {
+        Cut::Single(0.0, w)
+    } else {
+        Cut::Uncut
+    }
+}
+
+/// `removeInsignificantEdgeSpans`: drops thin content spans at the edges, up to 1/15 of all content.
+fn remove_insignificant_edge_spans(spans: &[Span]) -> &[Span] {
+    let total: i32 = spans.iter().map(Span::width).sum();
+    let mut may_be_removed = total / 15;
+    let (mut lo, mut hi) = (0usize, spans.len());
+    while hi - lo >= 2 {
+        let (first, last) = (spans[lo].width(), spans[hi - 1].width());
+        if first < last {
+            if first > may_be_removed {
+                break;
+            }
+            may_be_removed -= first;
+            lo += 1;
+        } else {
+            if last > may_be_removed {
+                break;
+            }
+            may_be_removed -= last;
+            hi -= 1;
+        }
+    }
+    &spans[lo..hi]
+}
+
+/// `processContentSpansTwoPages`: the x of the split line.
+fn two_pages(spans: &[Span], width: i32) -> f64 {
+    match spans {
+        [] => return 0.5 * width as f64,
+        [only] => return two_pages_with_single_span(*only, width),
+        _ => {}
+    }
+    let content_begin = spans[0].begin;
+    let content_end = spans[spans.len() - 1].end;
+    // Amount of content before and after each gap.
+    let gaps: Vec<(i32, i32)> = (0..spans.len() - 1)
+        .map(|i| {
+            (
+                spans[i].end - content_begin,
+                content_end - spans[i + 1].begin,
+            )
+        })
+        .collect();
+    let ratio = |g: (i32, i32)| {
+        let (lo, hi) = (g.0.min(g.1) as f64, g.0.max(g.1) as f64);
+        if hi > 0.0 { lo / hi } else { 0.0 }
+    };
+    let (mut best_gap, mut best_ratio) = (0usize, 0.0f64);
+    for (i, &g) in gaps.iter().enumerate() {
+        let r = ratio(g);
+        if r > best_ratio {
+            best_ratio = r;
+            best_gap = i;
+        }
+    }
+    if best_ratio < 0.25 {
+        // Probably one of the pages is just empty.
+        return two_pages_with_single_span(Span::new(content_begin, content_end), width);
+    }
+    let acceptable = best_ratio * 0.90;
+    let gap_width = |i: usize| Span::between(&spans[i], &spans[i + 1]).width();
+    let (mut widest, mut max_width) = (best_gap, gap_width(best_gap));
+    for i in (0..best_gap).rev() {
+        if ratio(gaps[i]) < acceptable {
+            break;
+        }
+        if gap_width(i) > max_width {
+            max_width = gap_width(i);
+            widest = i;
+        }
+    }
+    for (i, &g) in gaps.iter().enumerate().skip(best_gap + 1) {
+        if ratio(g) < acceptable {
+            break;
+        }
+        if gap_width(i) > max_width {
+            max_width = gap_width(i);
+            widest = i;
+        }
+    }
+    Span::between(&spans[widest], &spans[widest + 1]).center()
+}
+
+/// `processTwoPagesWithSingleSpan`.
+fn two_pages_with_single_span(span: Span, width: i32) -> f64 {
+    let page_center = 0.5 * width as f64;
+    let distance_to_page_center = (page_center - span.center()).abs() - 0.5 * span.width() as f64;
+    if distance_to_page_center > 15.0 {
+        page_center
+    } else if Span::new(0, span.begin).width() > Span::new(span.end, width).width() {
+        (span.begin - 15).max(0) as f64
+    } else {
+        (span.end + 15).min(width) as f64
+    }
+}
+
+/// `removeGarbageAnd2xDownscale`: 300 DPI -> 150 DPI, without specks and shadows.
+fn remove_garbage_and_2x_downscale(image: &BinaryImage) -> BinaryImage {
+    let reduced = reduce_threshold(image, 2);
+    if reduced.is_empty() {
+        return reduced;
+    }
+    let mut seed = open_brick(&reduced, (4, 1), BWColor::White);
+    seed.or_assign(&open_brick(&reduced, (1, 4), BWColor::White));
+    let reduced = seed_fill(&seed, &reduced, Connectivity::Conn8);
+
+    let mut shadow_seed = open_brick(&reduced, (200, 14), BWColor::Black);
+    shadow_seed.or_assign(&open_brick(&reduced, (14, 300), BWColor::Black));
+    let dilated = dilate_brick(&reduced, (3, 3), BWColor::White);
+    let shadows = seed_fill(&shadow_seed, &dilated, Connectivity::Conn8);
+    let mut out = reduced;
+    out.subtract_assign(&shadows);
+    out
+}
+
+/// `checkForLeftOffcut` / `checkForRightOffcut`: anything black in a thin strip near the edge.
+fn check_for_offcut(image: &BinaryImage, left: bool) -> bool {
+    const MARGIN: i32 = 2; // Some scanners leave garbage near page borders.
+    const WIDTH: i32 = 3;
+    let (w, h) = (image.width() as i32, image.height() as i32);
+    let x = if left { MARGIN } else { w - MARGIN - WIDTH };
+    let rect = Rect::new(x, MARGIN, WIDTH, h - 2 * MARGIN);
+    if rect.is_empty() || x < 0 {
+        return false;
+    }
+    image.count_black_in(rect) != 0
+}
+
+/// Horizontal shear (`hShearInPlace`): row `y` moves right by `(y + 0.5 - y_origin) * shear`,
+/// then `margin` columns are cut from the left and the result is `new_w` wide.
+fn hshear_cropped(
+    src: &BinaryImage,
+    shear: f64,
+    y_origin: f64,
+    margin: i64,
+    new_w: u32,
+) -> BinaryImage {
+    let (w, h) = src.size();
+    let mut dst = BinaryImage::new(new_w, h);
+    for y in 0..h {
+        let shift = ((y as f64 + 0.5 - y_origin) * shear).round() as i64 - margin;
+        for xd in 0..new_w {
+            let xs = xd as i64 - shift;
+            if xs >= 0 && xs < w as i64 && src.get(xs as u32, y) {
+                dst.set(xd, y, true);
+            }
+        }
+    }
+    dst
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A spread at 300 DPI: two text blocks with a white gutter at `gutter_x`.
+    fn spread(w: u32, h: u32, gutter_x: u32) -> GrayImage {
+        let mut g = GrayImage::filled(w, h, 235);
+        let mut put_text = |x0: u32, x1: u32| {
+            for line in 0..30 {
+                let y0 = 150 + line * 40;
+                for y in y0..y0 + 18 {
+                    let mut x = x0;
+                    while x + 14 < x1 {
+                        for xx in x..x + 14 {
+                            g.set(xx, y, 20);
+                        }
+                        x += 22;
+                    }
+                }
+            }
+        };
+        put_text(120, gutter_x - 100);
+        put_text(gutter_x + 100, w - 120);
+        g
+    }
+
+    #[test]
+    fn finds_the_gutter_of_a_spread() {
+        let g = spread(2400, 1500, 1300);
+        let layout = detect_split(&g, 128, LayoutType::Auto);
+        let SplitLayout::TwoPages { split } = layout else {
+            panic!("expected two pages, got {layout:?}")
+        };
+        let x = 0.5 * (split.top + split.bottom) * 2400.0;
+        assert!((x - 1300.0).abs() < 40.0, "split at {x}");
+    }
+
+    #[test]
+    fn portrait_page_stays_single() {
+        let g = spread(1400, 2000, 700);
+        assert_eq!(
+            detect_split(&g, 128, LayoutType::Auto),
+            SplitLayout::SinglePageUncut
+        );
+    }
+
+    #[test]
+    fn page_outlines() {
+        let l = SplitLayout::TwoPages {
+            split: CutLine::vertical(0.5),
+        };
+        let pages = l.pages(200.0, 100.0, LayoutDirection::Rl);
+        assert_eq!(pages[0].0, SubPage::Right);
+        assert_eq!(pages[0].1[0], PointF::new(100.0, 0.0));
+        assert_eq!(pages[1].1[2], PointF::new(100.0, 100.0));
+    }
+}
