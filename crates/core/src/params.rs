@@ -248,7 +248,8 @@ pub struct OutputOptions {
     pub despeckle: Option<DespeckleLevel>,
     /// Color/grayscale mode: paint everything outside the content box white.
     pub white_margins: bool,
-    /// Color/grayscale mode (requires white margins, like the original): flatten illumination.
+    /// Color/grayscale and mixed modes (requires white margins, like the original): flatten
+    /// illumination.
     pub normalize_illumination: bool,
     pub format: OutputFormat,
     pub tiff_compression: TiffCompression,

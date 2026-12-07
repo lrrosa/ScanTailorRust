@@ -131,7 +131,7 @@ struct Cli {
     #[arg(long)]
     white_margins: bool,
 
-    /// Color/grayscale: flatten the illumination (implies --white-margins).
+    /// Color/grayscale and mixed: flatten the illumination (implies --white-margins).
     #[arg(long)]
     normalize_illumination: bool,
 

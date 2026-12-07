@@ -42,7 +42,9 @@ fn render_flags(job: &RenderJob) -> (bool, bool, bool) {
             false,
         ),
         // Without picture zones a mixed page is rendered like a color one with white margins.
-        ColorMode::Mixed => (true, true, false),
+        // As in Universal (and the original's PR #151), its illumination is evened out only when
+        // the color options ask for it: the pictures would lose their tones otherwise.
+        ColorMode::Mixed => (true, job.white_margins && job.normalize_illumination, false),
     }
 }
 
@@ -143,4 +145,79 @@ fn whiten_outside_rgb(img: &mut RgbImage, content: Option<Rect>) {
             }
             _ => row.fill(0xff),
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gray page whose paper darkens from left to right, with a dark block in the middle.
+    fn uneven_page() -> SourceImage {
+        let (w, h) = (300u32, 200u32);
+        let mut data = Vec::with_capacity((w * h) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let ink = (120..180).contains(&x) && (80..120).contains(&y);
+                data.push(if ink { 30 } else { 240 - (x * 80 / w) as u8 });
+            }
+        }
+        SourceImage {
+            path: "uneven.png".into(),
+            gray: GrayImage::from_raw(w, h, data),
+            color: None,
+            dpi_from_file: None,
+            ignored_file_dpi: None,
+        }
+    }
+
+    fn job(src: &SourceImage, color_mode: ColorMode, normalize: bool) -> RenderJob {
+        let (w, h) = src.gray.size();
+        let (fw, fh) = (w as f64, h as f64);
+        RenderJob {
+            orig_to_out: Affine2::IDENTITY,
+            size: (w, h),
+            content: Some(Rect::of_size(w, h)),
+            outline: vec![
+                PointF::new(0.0, 0.0),
+                PointF::new(fw, 0.0),
+                PointF::new(fw, fh),
+                PointF::new(0.0, fh),
+            ],
+            dpi: (300, 300),
+            color_mode,
+            binarize: BinarizeParams::default(),
+            despeckle: None,
+            white_margins: true,
+            normalize_illumination: normalize,
+        }
+    }
+
+    /// The left-to-right difference of the paper, on a row without ink.
+    fn paper_slope(img: &GrayImage) -> i32 {
+        let row = img.row(10);
+        row[2] as i32 - row[row.len() - 3] as i32
+    }
+
+    #[test]
+    fn mixed_mode_evens_the_illumination_only_when_asked() {
+        let src = uneven_page();
+        let accel = Accelerator::cpu();
+        let render_gray = |mode, normalize| match render(&accel, &src, &job(&src, mode, normalize))
+        {
+            OutputImage::Gray(g) => g,
+            other => panic!("expected a gray image, got {}", other.kind()),
+        };
+        // Without the option, a mixed page keeps its illumination, like a color page.
+        let plain = render_gray(ColorMode::Mixed, false);
+        assert_eq!(plain, render_gray(ColorMode::ColorGrayscale, false));
+        assert!(paper_slope(&plain) > 60, "slope {}", paper_slope(&plain));
+        // With it, the paper is evened out.
+        let even = render_gray(ColorMode::Mixed, true);
+        assert_eq!(even, render_gray(ColorMode::ColorGrayscale, true));
+        assert!(
+            paper_slope(&even).abs() < 20,
+            "slope {}",
+            paper_slope(&even)
+        );
+    }
 }

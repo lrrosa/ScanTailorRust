@@ -525,7 +525,7 @@ fn options_schema() -> Value {
                     "threshold": threshold_schema(),
                     "despeckle": {"enum": ["cautious", "normal", "aggressive", null], "description": "Speck removal of black-and-white pages; null = off."},
                     "white_margins": {"type": "boolean", "description": "Color/grayscale pages: paint everything outside the content white."},
-                    "normalize_illumination": {"type": "boolean", "description": "Color/grayscale pages: even out the lighting (needs white_margins)."},
+                    "normalize_illumination": {"type": "boolean", "description": "Color/grayscale and mixed pages: even out the lighting (needs white_margins)."},
                     "format": {"enum": ["tiff", "png"]},
                     "tiff_compression": {"enum": ["lzw", "deflate", "packbits", "none"]}
                 }
