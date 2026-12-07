@@ -563,14 +563,30 @@ fn color_name(c: ColorMode) -> &'static str {
 fn method_name(m: ThresholdMethod) -> &'static str {
     match m {
         ThresholdMethod::Otsu => "Otsu (global)",
+        ThresholdMethod::Mean => "Mean (global)",
+        ThresholdMethod::BmTiled => "BmTiled",
+        ThresholdMethod::Niblack => "Niblack",
+        ThresholdMethod::Gatos => "Gatos",
         ThresholdMethod::Sauvola => "Sauvola",
         ThresholdMethod::Wolf => "Wolf",
         ThresholdMethod::Window => "Window",
         ThresholdMethod::Bradley => "Bradley",
+        ThresholdMethod::Nick => "NICK",
         ThresholdMethod::Grad => "Grad",
+        ThresholdMethod::Singh => "Singh",
+        ThresholdMethod::Fox => "Fox",
+        ThresholdMethod::Laab => "LAAB",
+        ThresholdMethod::Lcam => "LCAM",
+        ThresholdMethod::Wan => "WAN",
+        ThresholdMethod::Obbpm => "OBBPM",
         ThresholdMethod::EdgePlus => "EdgePlus",
         ThresholdMethod::BlurDiv => "BlurDiv",
         ThresholdMethod::EdgeDiv => "EdgeDiv",
+        ThresholdMethod::EdgeAdapt => "EdgeAdapt",
+        ThresholdMethod::Robust => "Robust",
+        ThresholdMethod::Grain => "Grain",
+        ThresholdMethod::GrainEm => "GrainEM",
+        ThresholdMethod::MultiScale => "MultiScale",
     }
 }
 
@@ -682,7 +698,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                 }
             });
         ui.end_row();
-        let local = o.threshold.method != ThresholdMethod::Otsu;
+        let local = o.threshold.method.uses_window();
         ui.label(tr!("Window:"));
         ui.add_enabled(
             local,
@@ -700,6 +716,24 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                 .fixed_decimals(2)
                 .custom_parser(i18n::parse_number),
         );
+        ui.end_row();
+        let (window, coef) = o.threshold.method.suggested_window_coef();
+        ui.label("");
+        if ui
+            .add_enabled(
+                local && (o.threshold.window_size, o.threshold.coef) != (window, coef),
+                egui::Button::new(tr!("Suggested values")),
+            )
+            .on_hover_text(tr!(
+                "Window {window} px, coefficient {coef}",
+                window = window,
+                coef = i18n::decimal(coef, 2)
+            ))
+            .clicked()
+        {
+            o.threshold.window_size = window;
+            o.threshold.coef = coef;
+        }
         ui.end_row();
         ui.label(tr!("Despeckle:"));
         ComboBox::from_id_salt("despeckle")

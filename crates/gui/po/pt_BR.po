@@ -673,6 +673,12 @@ msgstr "Janela:"
 msgid "Coefficient:"
 msgstr "Coeficiente:"
 
+msgid "Suggested values"
+msgstr "Valores sugeridos"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "Janela de {window} px, coeficiente {coef}"
+
 msgid "Despeckle:"
 msgstr "Limpeza de manchas:"
 

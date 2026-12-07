@@ -855,6 +855,14 @@ msgid "Coefficient:"
 msgstr ""
 
 #: panels.rs
+msgid "Suggested values"
+msgstr ""
+
+#: panels.rs
+msgid "Window {window} px, coefficient {coef}"
+msgstr ""
+
+#: panels.rs
 msgid "Despeckle:"
 msgstr ""
 
