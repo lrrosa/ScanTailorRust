@@ -139,15 +139,19 @@ struct Cli {
     #[arg(long, allow_hyphen_values = true)]
     threshold: Option<i32>,
 
-    /// otsu | sauvola | wolf | window | bradley | grad | edgeplus | blurdiv | edgediv
+    /// otsu | mean | bmtiled | niblack | gatos | sauvola | wolf | window | bradley | nick | grad |
+    /// singh | fox | laab | lcam | wan | obbpm | edgeplus | blurdiv | edgediv | edgeadapt |
+    /// robust | grain | grainem | multiscale (otsu and mean are global, the others local)
     #[arg(long, value_parser = parse_with(ThresholdMethod::parse))]
     threshold_method: Option<ThresholdMethod>,
 
-    /// Window of the local threshold methods, pixels (default 200).
+    /// Window of the local threshold methods, pixels (default 200; the README suggests a value
+    /// for each method).
     #[arg(long)]
     threshold_window_size: Option<u32>,
 
-    /// Coefficient of the local threshold methods (default 0.3).
+    /// Coefficient of the local threshold methods (default 0.3; the README suggests a value for
+    /// each method).
     #[arg(long)]
     threshold_coef: Option<f64>,
 

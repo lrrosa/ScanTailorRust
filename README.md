@@ -16,7 +16,7 @@ Status: first milestone, the processing core, the CLI and the MCP server. There 
 
 | Crate | Contents |
 |---|---|
-| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the nine threshold methods, despeckle, skew finder, polynomial background surfaces |
+| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckle, skew finder, polynomial background surfaces |
 | `crates/gpu` | wgpu compute shaders: affine warps (gray and RGB), illumination normalization, local thresholds (Sauvola, Wolf, Bradley) |
 | `crates/core` | The pipeline stages, the project model (JSON), image I/O with resolution, the CPU/GPU dispatcher, previews |
 | `crates/cli` | The `scantailor-cli` binary |
@@ -33,10 +33,57 @@ The stages are the ones of ScanTailor:
 4. **Select content**: detection of the content box, or a manual box.
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
    (`--match-layout`).
-6. **Output**: black and white (Otsu, Sauvola, Wolf, Window, Bradley, Grad, EdgePlus, BlurDiv,
-   EdgeDiv; despeckling) or color/grayscale (white margins, illumination normalization), written
-   as TIFF (LZW, Deflate, PackBits or uncompressed; bilevel pages as 1 bit) or PNG, with the
-   resolution recorded.
+6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
+   BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
+   WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
+   despeckling) or color/grayscale (white margins, illumination normalization), written as TIFF
+   (LZW, Deflate, PackBits or uncompressed; bilevel pages as 1 bit) or PNG, with the resolution
+   recorded.
+
+### Threshold methods
+
+Nine methods come from ScanTailor Universal and 16 from
+[scantailor-experimental](https://github.com/ImageProcessing-ElectronicPublications/scantailor-experimental)
+(`imageproc/Binarize.cpp`). The method is chosen with `--threshold-method` (CLI) or
+`output.threshold.method` (projects, MCP). All of them take the adjustment (`--threshold`:
+negative = thinner strokes, positive = thicker); the local ones also take a window in pixels
+of the output image (`--threshold-window-size`) and a coefficient (`--threshold-coef`). These
+two are shared by all methods and default to 200 and 0.3, which suit Universal's methods, so
+set them when you switch to one of the others:
+
+| Method | From | Window | Coef | |
+|---|---|---:|---:|---|
+| `otsu` | Universal | | | Global: Otsu's threshold of the content (the default) |
+| `mean` | experimental | | | Global: distance from the dominant gray level |
+| `bmtiled` | experimental | 101 | 0.75 | Bimodal thresholds of tiles, interpolated and mixed with the global one |
+| `niblack` | experimental | 201 | 0.2 | `mean - k * (deviation - adjustment)`: needs a negative adjustment on noisy paper |
+| `gatos` | experimental | 201 | 0.2 | Gatos et al.: Wiener filter, Niblack, background estimate under the strokes |
+| `sauvola` | Universal | 200 | 0.3 | |
+| `wolf` | Universal | 200 | 0.3 | |
+| `window` | Universal | 200 | 0.3 | |
+| `bradley` | Universal | 200 | 0.3 | |
+| `nick` | experimental | 201 | 0.1 | N.I.C.K.: Niblack with the squared mean added under the root |
+| `grad` | Universal | 200 | 0.3 | |
+| `singh` | experimental | 201 | 0.3 | Mean and the pixel's difference from it |
+| `fox` | experimental | 201 | 0.3 | Wolf with Singh's contrast term |
+| `laab` | experimental | 51 | 0.1 | Local adaptive automatic binarization; for light paper |
+| `lcam` | experimental | 11 | 0.75 | Local contrast and mean |
+| `wan` | experimental | 201 | 0.3 | Sauvola over the average of the local mean and maximum |
+| `obbpm` | experimental | 201 | 0.1 | Overlay-modified BBPM |
+| `edgeplus` | Universal | 200 | 0.3 | |
+| `blurdiv` | Universal | 200 | 0.3 | |
+| `edgediv` | Universal | 200 | 0.3 | |
+| `edgeadapt` | experimental | 11 | 0.75 | EdgeDiv with the EdgePlus part set from the image's contrast |
+| `robust` | experimental | 41 | 0.2 | "OFF center-surround" filter, then a bimodal threshold |
+| `grain` | experimental | 31 | 0.75 | High-pass "grain extract" filter, then a bimodal threshold |
+| `grainem` | experimental | 11 | 0.75 | Grain, then a denoiser of flat areas |
+| `multiscale` | experimental | 41 | 0.2 | Mid-ranges of blocks from half the page down to the window size |
+
+The suggested values are the defaults of the fork, whose radius `r` is a window of `2r + 1`
+pixels. Not ported from the fork: its "Otsu", a bimodal threshold close to Universal's Otsu
+(it ends Robust, Grain and GrainEM here), Dots8 (ordered dithering, for halftone pictures
+rather than text), Engraving (an artistic line effect) and the bounds below and above which
+pixels are always black or white (off by default there).
 
 ## Building
 
@@ -213,6 +260,7 @@ Not ported yet:
 
 Differences:
 
+- 16 more [threshold methods](#threshold-methods), from scantailor-experimental.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
 - When several skew angles score the same, the middle one is taken.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.

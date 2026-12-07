@@ -9,6 +9,7 @@ pub mod binarize;
 pub mod binary;
 pub mod conncomp;
 pub mod despeckle;
+pub mod gauss;
 pub mod geom;
 pub mod gray;
 pub mod morphology;

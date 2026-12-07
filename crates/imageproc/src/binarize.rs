@@ -4,11 +4,22 @@
 //! same formulas as ScanTailor Universal. The window statistics are computed with sliding column
 //! sums instead of full integral images, so memory stays O(width) per worker thread even for
 //! 600 DPI pages, while the results are identical.
+//!
+//! The other methods come from the scantailor-experimental fork: see [`experimental`].
 
 use rayon::prelude::*;
 
 use crate::binary::BinaryImage;
 use crate::gray::GrayImage;
+
+pub mod experimental;
+
+pub use experimental::{
+    bimodal_threshold, binarize_bimodal, binarize_bmtiled, binarize_fox, binarize_gatos,
+    binarize_grain, binarize_grain_em, binarize_laab, binarize_lcam, binarize_mean,
+    binarize_multiscale, binarize_niblack, binarize_nick, binarize_obbpm, binarize_robust,
+    binarize_singh, binarize_wan,
+};
 
 /// Otsu threshold from a histogram. Returns a ScanTailor `BinaryThreshold`: pixels with
 /// `value < threshold` are black.
@@ -60,45 +71,112 @@ pub fn binarize_otsu(gray: &GrayImage, delta: i32) -> BinaryImage {
     BinaryImage::from_gray(gray, t)
 }
 
-/// The threshold filters offered by ScanTailor Universal's output stage.
+/// The threshold filters of ScanTailor Universal's output stage (Otsu, Sauvola, Wolf, Window,
+/// Bradley, Grad, EdgePlus, BlurDiv, EdgeDiv) and those added by the scantailor-experimental
+/// fork. The names are the ones of the fork's project files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThresholdMethod {
+    /// Global: Otsu's threshold.
     Otsu,
+    /// Global: distance from the dominant gray level ("MeanDelta").
+    Mean,
+    /// Bimodal thresholds of tiles, interpolated and mixed with the global one.
+    BmTiled,
+    Niblack,
+    /// Gatos et al.: Wiener filter, Niblack, background estimation.
+    Gatos,
     Sauvola,
     Wolf,
     Window,
     Bradley,
+    /// N.I.C.K. (Khurshid et al.).
+    Nick,
     Grad,
+    Singh,
+    /// Wolf with Singh's contrast term.
+    Fox,
+    /// Local Adaptive Automatic Binarisation.
+    Laab,
+    /// Local contrast and mean.
+    Lcam,
+    /// Mustafa and Kader: Sauvola over the average of the mean and the maximum.
+    Wan,
+    /// Overlay-modified BBPM.
+    Obbpm,
     EdgePlus,
     BlurDiv,
     EdgeDiv,
+    /// EdgeDiv with the EdgePlus weight estimated from the image.
+    EdgeAdapt,
+    /// "OFF center-surround cells" filter, then a bimodal threshold.
+    Robust,
+    /// High-pass "grain extract" filter, then a bimodal threshold.
+    Grain,
+    /// Grain followed by a denoiser of flat areas.
+    GrainEm,
+    /// Mid-range of the minimum and maximum over blocks of decreasing size.
+    MultiScale,
 }
 
 impl ThresholdMethod {
-    pub const ALL: [ThresholdMethod; 9] = [
+    /// All methods, in the order of the fork's menu.
+    pub const ALL: [ThresholdMethod; 25] = [
         ThresholdMethod::Otsu,
+        ThresholdMethod::Mean,
+        ThresholdMethod::BmTiled,
+        ThresholdMethod::Niblack,
+        ThresholdMethod::Gatos,
         ThresholdMethod::Sauvola,
         ThresholdMethod::Wolf,
         ThresholdMethod::Window,
         ThresholdMethod::Bradley,
+        ThresholdMethod::Nick,
         ThresholdMethod::Grad,
+        ThresholdMethod::Singh,
+        ThresholdMethod::Fox,
+        ThresholdMethod::Laab,
+        ThresholdMethod::Lcam,
+        ThresholdMethod::Wan,
+        ThresholdMethod::Obbpm,
         ThresholdMethod::EdgePlus,
         ThresholdMethod::BlurDiv,
         ThresholdMethod::EdgeDiv,
+        ThresholdMethod::EdgeAdapt,
+        ThresholdMethod::Robust,
+        ThresholdMethod::Grain,
+        ThresholdMethod::GrainEm,
+        ThresholdMethod::MultiScale,
     ];
 
+    /// The name used on the command line and in project files.
     pub fn name(self) -> &'static str {
         match self {
             ThresholdMethod::Otsu => "otsu",
+            ThresholdMethod::Mean => "mean",
+            ThresholdMethod::BmTiled => "bmtiled",
+            ThresholdMethod::Niblack => "niblack",
+            ThresholdMethod::Gatos => "gatos",
             ThresholdMethod::Sauvola => "sauvola",
             ThresholdMethod::Wolf => "wolf",
             ThresholdMethod::Window => "window",
             ThresholdMethod::Bradley => "bradley",
+            ThresholdMethod::Nick => "nick",
             ThresholdMethod::Grad => "grad",
+            ThresholdMethod::Singh => "singh",
+            ThresholdMethod::Fox => "fox",
+            ThresholdMethod::Laab => "laab",
+            ThresholdMethod::Lcam => "lcam",
+            ThresholdMethod::Wan => "wan",
+            ThresholdMethod::Obbpm => "obbpm",
             ThresholdMethod::EdgePlus => "edgeplus",
             ThresholdMethod::BlurDiv => "blurdiv",
             ThresholdMethod::EdgeDiv => "edgediv",
+            ThresholdMethod::EdgeAdapt => "edgeadapt",
+            ThresholdMethod::Robust => "robust",
+            ThresholdMethod::Grain => "grain",
+            ThresholdMethod::GrainEm => "grainem",
+            ThresholdMethod::MultiScale => "multiscale",
         }
     }
 
@@ -106,6 +184,41 @@ impl ThresholdMethod {
         Self::ALL
             .into_iter()
             .find(|m| m.name().eq_ignore_ascii_case(s))
+    }
+
+    /// Whether the window size and the coefficient affect the result: all methods but the two
+    /// global ones, Otsu and Mean, which only take the adjustment.
+    pub fn uses_window(self) -> bool {
+        !matches!(self, ThresholdMethod::Otsu | ThresholdMethod::Mean)
+    }
+
+    /// The window size (pixels) and coefficient the method is meant to be used with. For the
+    /// methods of ScanTailor Universal these are its defaults, 200 and 0.3; for the others,
+    /// the values that scantailor-experimental's "default" button sets (its radius `r` is a
+    /// window of `2r + 1` pixels).
+    pub fn suggested_window_coef(self) -> (u32, f64) {
+        match self {
+            ThresholdMethod::BmTiled => (101, 0.75),
+            ThresholdMethod::Niblack | ThresholdMethod::Gatos => (201, 0.2),
+            ThresholdMethod::Singh | ThresholdMethod::Fox | ThresholdMethod::Wan => (201, 0.3),
+            ThresholdMethod::Nick | ThresholdMethod::Obbpm => (201, 0.1),
+            ThresholdMethod::Laab => (51, 0.1),
+            ThresholdMethod::Lcam | ThresholdMethod::EdgeAdapt | ThresholdMethod::GrainEm => {
+                (11, 0.75)
+            }
+            ThresholdMethod::Robust | ThresholdMethod::MultiScale => (41, 0.2),
+            ThresholdMethod::Grain => (31, 0.75),
+            ThresholdMethod::Otsu
+            | ThresholdMethod::Mean
+            | ThresholdMethod::Sauvola
+            | ThresholdMethod::Wolf
+            | ThresholdMethod::Window
+            | ThresholdMethod::Bradley
+            | ThresholdMethod::Grad
+            | ThresholdMethod::EdgePlus
+            | ThresholdMethod::BlurDiv
+            | ThresholdMethod::EdgeDiv => (200, 0.3),
+        }
     }
 }
 
@@ -389,6 +502,29 @@ pub fn binarize_edge_div(
     binarize_otsu(&filtered, delta)
 }
 
+/// EdgeAdapt: [`binarize_edge_div`] with the EdgePlus weight derived from the image, as in the
+/// "adapt mode" of scantailor-experimental's `grayEdgeDivInPlace()` (`kep < 0`):
+/// `kep = kbd * max(0, 1 - sum(d^2) / sum(d) / 64)` with `d = |pixel - mean|`. Pages with
+/// strong contrast get little or no EdgePlus. Like the rest of the EdgeDiv family here, the
+/// mean is the window mean of ScanTailor Universal (the fork uses a Gaussian blur of radius
+/// `window / 2`) and the final threshold is Otsu's (the fork's is bimodal).
+pub fn binarize_edge_adapt(gray: &GrayImage, win: (u32, u32), kbd: f64, delta: i32) -> BinaryImage {
+    let (sum_d, sum_d2) = window_stats_map(gray, win.0, win.1, false, |y, means, _| {
+        gray.row(y)
+            .iter()
+            .zip(means)
+            .fold((0.0f64, 0.0f64), |(s, s2), (&v, &m)| {
+                let d = (v as f64 - m).abs();
+                (s + d, s2 + d * d)
+            })
+    })
+    .into_iter()
+    .fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let ratio = if sum_d > 0.0 { sum_d2 / sum_d } else { 0.0 };
+    let kep = (1.0 - ratio / 64.0).max(0.0) * kbd;
+    binarize_edge_div(gray, win, kep, kbd, delta)
+}
+
 /// Parameters of the local methods, as in `BlackWhiteOptions`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BinarizeParams {
@@ -414,13 +550,15 @@ impl Default for BinarizeParams {
 
 /// Dispatches to the configured method, like `OutputGenerator::binarize()` does.
 /// For Otsu the histogram is restricted to `mask` (black = considered) when given, and the
-/// adjusted threshold is clamped to `[30, 225]` as in `adjustThreshold()`.
+/// adjusted threshold is clamped to `[30, 225]` as in `adjustThreshold()`. The other methods
+/// look at the whole image; the mask only whitens the result.
 pub fn binarize(
     gray: &GrayImage,
     params: &BinarizeParams,
     mask: Option<&BinaryImage>,
 ) -> BinaryImage {
-    let win = (params.window.max(1), params.window.max(1));
+    let window = params.window.max(1);
+    let win = (window, window);
     let k = params.coef;
     let d = params.delta;
     let mut out = match params.method {
@@ -432,14 +570,30 @@ pub fn binarize(
             let t = (otsu_threshold(&hist) as i32 + d).clamp(30, 225) as u8;
             BinaryImage::from_gray(gray, t)
         }
+        ThresholdMethod::Mean => binarize_mean(gray, d),
+        ThresholdMethod::BmTiled => binarize_bmtiled(gray, window, k, d),
+        ThresholdMethod::Niblack => binarize_niblack(gray, window, k, d),
+        ThresholdMethod::Gatos => binarize_gatos(gray, window, k, d),
         ThresholdMethod::Sauvola => binarize_sauvola(gray, win, k, d),
         ThresholdMethod::Wolf => binarize_wolf(gray, win, 1, 254, k, d),
         ThresholdMethod::Window => binarize_window(gray, win, 1, 254, k, d),
         ThresholdMethod::Bradley => binarize_bradley(gray, win, k, d),
+        ThresholdMethod::Nick => binarize_nick(gray, window, k, d),
         ThresholdMethod::Grad => binarize_grad(gray, win, k, d),
+        ThresholdMethod::Singh => binarize_singh(gray, window, k, d),
+        ThresholdMethod::Fox => binarize_fox(gray, window, k, d),
+        ThresholdMethod::Laab => binarize_laab(gray, window, k, d),
+        ThresholdMethod::Lcam => binarize_lcam(gray, window, k, d),
+        ThresholdMethod::Wan => binarize_wan(gray, window, k, d),
+        ThresholdMethod::Obbpm => binarize_obbpm(gray, window, k, d),
         ThresholdMethod::EdgePlus => binarize_edge_div(gray, win, k, 0.0, d),
         ThresholdMethod::BlurDiv => binarize_edge_div(gray, win, 0.0, k, d),
         ThresholdMethod::EdgeDiv => binarize_edge_div(gray, win, k, k, d),
+        ThresholdMethod::EdgeAdapt => binarize_edge_adapt(gray, win, k, d),
+        ThresholdMethod::Robust => binarize_robust(gray, window, k, d),
+        ThresholdMethod::Grain => binarize_grain(gray, window, k, d),
+        ThresholdMethod::GrainEm => binarize_grain_em(gray, window, k, d),
+        ThresholdMethod::MultiScale => binarize_multiscale(gray, window, k, d),
     };
     if let Some(m) = mask {
         out.and_assign(m);
