@@ -8,6 +8,7 @@ use scantailor_core::imageproc::{PointF, RectF};
 use scantailor_core::{CutLine, PageId, SplitLayout};
 
 use crate::doc::Doc;
+use crate::i18n::{self, tr};
 use crate::scene::{self, CONTENT, SPLIT, Scene};
 use crate::stage::Stage;
 use crate::view::Xf;
@@ -25,9 +26,9 @@ pub fn main_view(ui: &mut Ui, doc: &mut Doc, stage: Stage, workers: &Workers) {
     let Some(scene) = scene::scene_for(doc, entry, stage) else {
         let st = &doc.images[idx];
         let text = match &st.error {
-            Some(e) => format!("Cannot process this image:\n{e}"),
-            None if doc.is_busy(idx) => "Loading…".to_string(),
-            None => "Waiting…".to_string(),
+            Some(e) => tr!("Cannot process this image:\n{error}", error = e),
+            None if doc.is_busy(idx) => tr!("Loading…").to_string(),
+            None => tr!("Waiting…").to_string(),
         };
         painter.text(
             rect.center(),
@@ -61,7 +62,7 @@ pub fn main_view(ui: &mut Ui, doc: &mut Doc, stage: Stage, workers: &Workers) {
         _ => scene::paint_overlays(&painter, doc, stage, entry, &scene, &xf, false),
     }
     if !stage.per_image() && doc.display_page(entry).is_some() && !doc.is_analyzed(idx) {
-        badge(&painter, rect, "Updating…");
+        badge(&painter, rect, tr!("Updating…"));
     }
 }
 
@@ -247,7 +248,7 @@ fn deskew_view(ui: &Ui, doc: &mut Doc, id: PageId, scene: &Scene, xf: &Xf, viewp
         }
     }
     let galley = painter.layout_no_wrap(
-        format!("{live:+.2}°"),
+        format!("{}°", i18n::signed(live, 2)),
         FontId::proportional(14.0),
         Color32::WHITE,
     );
@@ -318,7 +319,7 @@ fn content_handles(ui: &Ui, doc: &mut Doc, id: PageId, scene: &Scene, xf: &Xf) {
         painter.text(
             xf.rect(&scene.rect).center(),
             Align2::CENTER_CENTER,
-            "No content (blank page)",
+            tr!("No content (blank page)"),
             FontId::proportional(15.0),
             Color32::from_gray(80),
         );
@@ -476,9 +477,13 @@ fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, w
         StrokeKind::Outside,
     );
     if let Some(e) = ready.and_then(|p| p.error.as_ref()) {
-        badge(&painter, viewport, &format!("Cannot render: {e}"));
+        badge(
+            &painter,
+            viewport,
+            &tr!("Cannot render: {error}", error = e),
+        );
     } else if ready.is_none_or(|p| p.tex.is_none() || p.is_pending()) {
-        badge(&painter, viewport, "Rendering…");
+        badge(&painter, viewport, tr!("Rendering…"));
     }
 }
 
@@ -493,6 +498,7 @@ mod tests {
 
     use super::*;
     use crate::view::FIT_MARGIN;
+    use crate::worker::Phase;
 
     /// A project with one analyzed spread, shown in a headless egui context.
     struct Fixture {
@@ -619,7 +625,10 @@ mod tests {
         // A cancelled batch ends too, and says so.
         f.doc.start_batch(&f.workers, None, 1);
         f.doc.cancel_batch();
-        assert_eq!(f.doc.batch.as_ref().map(|b| b.phase), Some("Cancelling"));
+        assert_eq!(
+            f.doc.batch.as_ref().map(|b| b.phase),
+            Some(Phase::Cancelling)
+        );
         let (_, cancelled) = finish_batch(&mut f);
         assert!(cancelled);
     }

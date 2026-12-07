@@ -8,6 +8,7 @@ use scantailor_core::{
 };
 
 use crate::doc::Doc;
+use crate::i18n::{self, tr, trc, trn};
 use crate::stage::Stage;
 
 /// What a panel asks the application to do.
@@ -57,7 +58,11 @@ fn apply_buttons(ui: &mut Ui, doc: &Doc, stage: Stage, all: &str) -> (bool, Vec<
         to_all = ui.button(all).clicked();
         if !others.is_empty()
             && ui
-                .button(format!("Apply to {} selected", others.len()))
+                .button(trn!(
+                    "Apply to {n} selected",
+                    "Apply to {n} selected",
+                    others.len()
+                ))
                 .clicked()
         {
             to_selected = others.clone();
@@ -91,10 +96,10 @@ fn turns(o: Orientation, delta: i32) -> Orientation {
 
 fn orientation_name(o: Orientation) -> &'static str {
     match o {
-        Orientation::None => "none",
-        Orientation::Right => "90° clockwise",
+        Orientation::None => tr!("none"),
+        Orientation::Right => tr!("90° clockwise"),
         Orientation::UpsideDown => "180°",
-        Orientation::Left => "90° counter-clockwise",
+        Orientation::Left => tr!("90° counter-clockwise"),
     }
 }
 
@@ -105,24 +110,25 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
         .overrides
         .orientation
         .unwrap_or(global);
-    section(ui, "This image");
+    section(ui, tr!("This image"));
     let mut new = None;
-    ui.horizontal(|ui| {
-        if ui.button("Rotate left").clicked() {
+    // Wrapped, as the texts of other languages may be longer.
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(tr!("Rotate left")).clicked() {
             new = Some(turns(current, -1));
         }
-        if ui.button("Rotate right").clicked() {
+        if ui.button(tr!("Rotate right")).clicked() {
             new = Some(turns(current, 1));
         }
-        if ui.button("Reset").clicked() {
+        if ui.button(tr!("Reset")).clicked() {
             new = Some(Orientation::None);
         }
     });
-    ui.label(format!("Rotation: {}", orientation_name(current)));
+    ui.label(tr!("Rotation: {angle}", angle = orientation_name(current)));
     if let Some(o) = new {
         doc.update_image(idx, |ov| ov.orientation = (o != global).then_some(o));
     }
-    let (all, selected) = apply_buttons(ui, doc, Stage::Orientation, "Apply to all images");
+    let (all, selected) = apply_buttons(ui, doc, Stage::Orientation, tr!("Apply to all images"));
     if all {
         doc.set_options(|o| o.orientation = current);
         for i in 0..doc.images.len() {
@@ -140,10 +146,10 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
 
 fn layout_name(t: LayoutType) -> &'static str {
     match t {
-        LayoutType::Auto => "Automatic",
-        LayoutType::SinglePageUncut => "One page",
-        LayoutType::PagePlusOffcut => "One page with offcut",
-        LayoutType::TwoPages => "Two pages",
+        LayoutType::Auto => trc!("layout", "Automatic"),
+        LayoutType::SinglePageUncut => tr!("One page"),
+        LayoutType::PagePlusOffcut => tr!("One page with offcut"),
+        LayoutType::TwoPages => tr!("Two pages"),
     }
 }
 
@@ -153,7 +159,7 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
     let ov = doc.project.images[idx].overrides.clone();
     let manual = ov.split;
     let shown = manual.map_or(ov.layout.unwrap_or(global), |s| s.layout_type());
-    section(ui, "This image");
+    section(ui, tr!("This image"));
     let mut chosen = None;
     for t in [
         LayoutType::Auto,
@@ -174,9 +180,9 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
     ui.add_space(4.0);
     match manual {
         Some(_) => {
-            ui.horizontal(|ui| {
-                ui.label("Split line: set by hand.");
-                if ui.button("Detect again").clicked() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr!("Split line: set by hand."));
+                if ui.button(tr!("Detect again")).clicked() {
                     doc.update_image(idx, |o| o.split = None);
                 }
             });
@@ -184,14 +190,14 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
         None => {
             let detected = doc.split_of(idx).is_some();
             ui.label(if detected {
-                "Split line: detected."
+                tr!("Split line: detected.")
             } else {
-                "Split line: not detected yet."
+                tr!("Split line: not detected yet.")
             });
         }
     }
-    hint(ui, "Drag a line or its ends in the view to move it.");
-    let (all, selected) = apply_buttons(ui, doc, Stage::Split, "Apply layout to all images");
+    hint(ui, tr!("Drag a line or its ends in the view to move it."));
+    let (all, selected) = apply_buttons(ui, doc, Stage::Split, tr!("Apply layout to all images"));
     if all {
         doc.set_options(|o| o.layout = shown);
         for i in 0..doc.images.len() {
@@ -208,8 +214,8 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
         .split_of(idx)
         .filter(|s| *s != SplitLayout::SinglePageUncut)
         && ui
-            .button("Use this split line for all images")
-            .on_hover_text("For scans taken with the same setup.")
+            .button(tr!("Use this split line for all images"))
+            .on_hover_text(tr!("For scans taken with the same setup."))
             .clicked()
     {
         for i in 0..doc.images.len() {
@@ -217,12 +223,12 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
         }
     }
 
-    section(ui, "All images");
+    section(ui, tr!("All images"));
     let mut dir = doc.project.options.layout_direction;
-    ui.horizontal(|ui| {
-        ui.label("Page order:");
-        ui.radio_value(&mut dir, LayoutDirection::Lr, "Left to right");
-        ui.radio_value(&mut dir, LayoutDirection::Rl, "Right to left");
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr!("Page order:"));
+        ui.radio_value(&mut dir, LayoutDirection::Lr, tr!("Left to right"));
+        ui.radio_value(&mut dir, LayoutDirection::Rl, tr!("Right to left"));
     });
     doc.set_options(|o| o.layout_direction = dir);
 }
@@ -233,22 +239,23 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     let id = doc.current;
     let po = doc.project.page_overrides(id);
     let page = doc.display_page(id).cloned();
-    section(ui, "This page");
+    section(ui, tr!("This page"));
     let mut manual = po.rotation.is_some();
     let mut angle = doc.rotation_of(id).unwrap_or(0.0);
     let before = (manual, angle);
     ui.horizontal(|ui| {
-        ui.radio_value(&mut manual, false, "Automatic");
-        ui.radio_value(&mut manual, true, "Manual");
+        ui.radio_value(&mut manual, false, tr!("Automatic"));
+        ui.radio_value(&mut manual, true, tr!("Manual"));
     });
     ui.horizontal(|ui| {
-        ui.label("Rotation:");
+        ui.label(tr!("Rotation:"));
         let r = ui.add(
             DragValue::new(&mut angle)
                 .range(-45.0..=45.0)
                 .speed(0.02)
                 .fixed_decimals(2)
-                .suffix("°"),
+                .suffix("°")
+                .custom_parser(i18n::parse_number),
         );
         if r.changed() {
             manual = true;
@@ -260,12 +267,21 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     }
     match page.and_then(|p| p.skew) {
         Some(s) => {
-            let text = format!(
-                "Detected: {:+.2}° (confidence {:.2}{})",
-                -s.angle,
-                s.confidence,
-                if s.reliable { "" } else { ", too low to apply" }
-            );
+            let angle = i18n::signed(-s.angle, 2);
+            let confidence = i18n::decimal(s.confidence, 2);
+            let text = if s.reliable {
+                tr!(
+                    "Detected: {angle}° (confidence {confidence})",
+                    angle = angle,
+                    confidence = confidence
+                )
+            } else {
+                tr!(
+                    "Detected: {angle}° (confidence {confidence}, too low to apply)",
+                    angle = angle,
+                    confidence = confidence
+                )
+            };
             if s.reliable {
                 ui.label(text);
             } else {
@@ -274,11 +290,14 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
         }
         None if manual => {}
         None => {
-            ui.label("Detected: not yet.");
+            ui.label(tr!("Detected: not yet."));
         }
     }
-    hint(ui, "Drag the round handles in the view to rotate the page.");
-    let (all, selected) = apply_buttons(ui, doc, Stage::Deskew, "Apply to all pages");
+    hint(
+        ui,
+        tr!("Drag the round handles in the view to rotate the page."),
+    );
+    let (all, selected) = apply_buttons(ui, doc, Stage::Deskew, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| {
             o.deskew.mode = if manual {
@@ -298,15 +317,16 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
         doc.update_page(p, |o| o.rotation = manual.then_some(angle));
     }
 
-    section(ui, "All pages");
+    section(ui, tr!("All pages"));
     let mut max = doc.project.options.deskew.max_angle;
     ui.horizontal(|ui| {
-        ui.label("Largest angle searched:");
+        ui.label(tr!("Largest angle searched:"));
         ui.add(
             DragValue::new(&mut max)
                 .range(0.5..=45.0)
                 .speed(0.1)
-                .suffix("°"),
+                .suffix("°")
+                .custom_parser(i18n::parse_number),
         );
     });
     doc.set_options(|o| o.deskew.max_angle = max);
@@ -316,10 +336,10 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
 
 fn level_name(l: Option<DespeckleLevel>) -> &'static str {
     match l {
-        None => "Off",
-        Some(DespeckleLevel::Cautious) => "Cautious",
-        Some(DespeckleLevel::Normal) => "Normal",
-        Some(DespeckleLevel::Aggressive) => "Aggressive",
+        None => tr!("Off"),
+        Some(DespeckleLevel::Cautious) => tr!("Cautious"),
+        Some(DespeckleLevel::Normal) => tr!("Normal"),
+        Some(DespeckleLevel::Aggressive) => tr!("Aggressive"),
     }
 }
 
@@ -338,11 +358,11 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         .display
         .as_ref()
         .map_or(300.0, |a| a.work_dpi as f64);
-    section(ui, "This page");
+    section(ui, tr!("This page"));
     let mut manual = po.content_box.is_some();
     ui.horizontal(|ui| {
-        ui.radio_value(&mut manual, false, "Automatic");
-        ui.radio_value(&mut manual, true, "Manual");
+        ui.radio_value(&mut manual, false, tr!("Automatic"));
+        ui.radio_value(&mut manual, true, tr!("Manual"));
     });
     if manual != po.content_box.is_some() {
         let b = if manual {
@@ -358,33 +378,33 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         };
         doc.update_page(id, |o| o.content_box = b);
     }
-    let mm = |px: f64| px * MM_PER_INCH / dpi;
+    let mm = |px: f64| i18n::decimal(px * MM_PER_INCH / dpi, 1);
     match crate::scene::content_box_of(doc, id) {
         Some(r) => {
-            ui.label(format!(
-                "Content: {:.1} × {:.1} mm, at {:.1}, {:.1} mm",
-                mm(r.w),
-                mm(r.h),
-                mm(r.x),
-                mm(r.y)
+            ui.label(tr!(
+                "Content: {width} × {height} mm, at {x}, {y} mm",
+                width = mm(r.w),
+                height = mm(r.h),
+                x = mm(r.x),
+                y = mm(r.y)
             ));
         }
         None if page.is_some() => {
-            ui.label("No content found: a blank page.");
+            ui.label(tr!("No content found: a blank page."));
         }
         None => {
-            ui.label("Not analyzed yet.");
+            ui.label(tr!("Not analyzed yet."));
         }
     }
     hint(
         ui,
-        "Drag the edges, the corners or the inside of the box in the view.",
+        tr!("Drag the edges, the corners or the inside of the box in the view."),
     );
 
-    section(ui, "All pages");
+    section(ui, tr!("All pages"));
     let opts = doc.project.options.content;
     let mut level = opts.enabled.then_some(opts.detection);
-    ComboBox::from_label("Detection")
+    ComboBox::new("detection", tr!("Detection"))
         .selected_text(level_name(level))
         .show_ui(ui, |ui| {
             for l in LEVELS {
@@ -397,7 +417,7 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
             o.content.detection = l;
         }
     });
-    hint(ui, "Off: the whole page is the content.");
+    hint(ui, tr!("Off: the whole page is the content."));
 }
 
 // ---- stage 5 ---------------------------------------------------------------------------------
@@ -408,7 +428,7 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
     let po = doc.project.page_overrides(id);
     let mut m = po.margins.unwrap_or(global);
     let before = m;
-    section(ui, "This page");
+    section(ui, tr!("This page"));
     let linked_id = egui::Id::unique("margins linked");
     let mut linked = ui.data_mut(|d| *d.get_temp_mut_or(linked_id, true));
     Grid::new("margins").num_columns(4).show(ui, |ui| {
@@ -418,25 +438,26 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
                     .range(0.0..=200.0)
                     .speed(0.25)
                     .fixed_decimals(1)
-                    .suffix(" mm"),
+                    .suffix(" mm")
+                    .custom_parser(i18n::parse_number),
             )
             .changed()
         };
         let mut changed = None;
-        ui.label("Top");
+        ui.label(tr!("Top"));
         if field(ui, &mut m.top) {
             changed = Some(m.top);
         }
-        ui.label("Bottom");
+        ui.label(tr!("Bottom"));
         if field(ui, &mut m.bottom) {
             changed = Some(m.bottom);
         }
         ui.end_row();
-        ui.label("Left");
+        ui.label(tr!("Left"));
         if field(ui, &mut m.left) {
             changed = Some(m.left);
         }
-        ui.label("Right");
+        ui.label(tr!("Right"));
         if field(ui, &mut m.right) {
             changed = Some(m.right);
         }
@@ -446,7 +467,7 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
         }
     });
     if ui
-        .checkbox(&mut linked, "Same margin on every side")
+        .checkbox(&mut linked, tr!("Same margin on every side"))
         .changed()
     {
         ui.data_mut(|d| d.insert_temp(linked_id, linked));
@@ -454,10 +475,10 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
     if m != before {
         doc.update_page(id, |o| o.margins = (m != global).then_some(m));
     }
-    if po.margins.is_some() && ui.button("Use the margins of all pages").clicked() {
+    if po.margins.is_some() && ui.button(tr!("Use the margins of all pages")).clicked() {
         doc.update_page(id, |o| o.margins = None);
     }
-    let (all, selected) = apply_buttons(ui, doc, Stage::Margins, "Apply to all pages");
+    let (all, selected) = apply_buttons(ui, doc, Stage::Margins, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| o.page_layout.margins = m);
         for p in doc.entries.clone() {
@@ -468,18 +489,24 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
         doc.update_page(p, |o| o.margins = (m != global).then_some(m));
     }
     if let Some(plan) = doc.plan(id) {
-        ui.label(format!(
-            "Page: {:.1} × {:.1} mm, {} × {} pixels",
-            plan.size_mm[0], plan.size_mm[1], plan.output_size[0], plan.output_size[1]
+        ui.label(tr!(
+            "Page: {width} × {height} mm, {columns} × {rows} pixels",
+            width = i18n::decimal(plan.size_mm[0], 1),
+            height = i18n::decimal(plan.size_mm[1], 1),
+            columns = plan.output_size[0],
+            rows = plan.output_size[1]
         ));
     }
 
-    section(ui, "All pages");
+    section(ui, tr!("All pages"));
     let lo = doc.project.options.page_layout;
     let (mut v, mut h, mut matched) = (lo.vertical, lo.horizontal, lo.match_layout);
-    ui.checkbox(&mut matched, "Give all pages the size of the largest one");
+    ui.checkbox(
+        &mut matched,
+        tr!("Give all pages the size of the largest one"),
+    );
     ui.add_enabled_ui(matched, |ui| {
-        ui.label("Alignment of the content on larger pages:");
+        ui.label(tr!("Alignment of the content on larger pages:"));
         Grid::new("alignment").show(ui, |ui| {
             for va in [VAlign::Top, VAlign::Center, VAlign::Bottom] {
                 for ha in [HAlign::Left, HAlign::Center, HAlign::Right] {
@@ -527,9 +554,9 @@ fn align_cell(ui: &mut Ui, on: bool) -> egui::Response {
 
 fn color_name(c: ColorMode) -> &'static str {
     match c {
-        ColorMode::BlackAndWhite => "Black and white",
-        ColorMode::ColorGrayscale => "Color / grayscale",
-        ColorMode::Mixed => "Mixed",
+        ColorMode::BlackAndWhite => tr!("Black and white"),
+        ColorMode::ColorGrayscale => tr!("Color / grayscale"),
+        ColorMode::Mixed => tr!("Mixed"),
     }
 }
 
@@ -547,12 +574,21 @@ fn method_name(m: ThresholdMethod) -> &'static str {
     }
 }
 
+fn compression_name(c: TiffCompression) -> &'static str {
+    match c {
+        TiffCompression::Lzw => "LZW",
+        TiffCompression::Deflate => "Deflate",
+        TiffCompression::Packbits => "PackBits",
+        TiffCompression::None => tr!("None"),
+    }
+}
+
 fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     let mut action = None;
     let id = doc.current;
     let oo = doc.project.options.output.clone();
     let po = doc.project.page_overrides(id);
-    section(ui, "This page");
+    section(ui, tr!("This page"));
     let mut color = po.color_mode.unwrap_or(oo.color_mode);
     for c in [
         ColorMode::BlackAndWhite,
@@ -569,7 +605,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     let mut thickness = po.threshold_adjustment.unwrap_or(oo.threshold.adjustment);
     ui.add_enabled_ui(color == ColorMode::BlackAndWhite, |ui| {
         ui.horizontal(|ui| {
-            ui.label("Thickness:");
+            ui.label(tr!("Thickness:"));
             ui.add(Slider::new(&mut thickness, -50..=50));
         });
     });
@@ -578,7 +614,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness)
         });
     }
-    let (all, selected) = apply_buttons(ui, doc, Stage::Output, "Apply to all pages");
+    let (all, selected) = apply_buttons(ui, doc, Stage::Output, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| {
             o.output.color_mode = color;
@@ -603,22 +639,25 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
-        ui.label(format!("File: {name}"));
+        ui.label(tr!("File: {name}", name = name));
         if doc.written.contains(&id) {
-            ui.colored_label(Color32::from_rgb(60, 180, 90), "written");
+            ui.colored_label(Color32::from_rgb(60, 180, 90), tr!("written"));
         }
     });
     if ui
-        .add_enabled(doc.batch.is_none(), egui::Button::new("Write this page"))
+        .add_enabled(
+            doc.batch.is_none(),
+            egui::Button::new(tr!("Write this page")),
+        )
         .clicked()
     {
         action = Some(Action::WritePages(vec![id]));
     }
 
-    section(ui, "All pages");
+    section(ui, tr!("All pages"));
     let mut o = oo.clone();
     Grid::new("output options").num_columns(2).show(ui, |ui| {
-        ui.label("Resolution:");
+        ui.label(tr!("Resolution:"));
         ui.horizontal(|ui| {
             let mut dpi = o.dpi.x;
             ComboBox::from_id_salt("dpi presets")
@@ -634,7 +673,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         });
         ui.end_row();
 
-        ui.label("Threshold:");
+        ui.label(tr!("Threshold:"));
         ComboBox::from_id_salt("threshold method")
             .selected_text(method_name(o.threshold.method))
             .show_ui(ui, |ui| {
@@ -644,7 +683,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             });
         ui.end_row();
         let local = o.threshold.method != ThresholdMethod::Otsu;
-        ui.label("Window:");
+        ui.label(tr!("Window:"));
         ui.add_enabled(
             local,
             DragValue::new(&mut o.threshold.window_size)
@@ -652,16 +691,17 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                 .suffix(" px"),
         );
         ui.end_row();
-        ui.label("Coefficient:");
+        ui.label(tr!("Coefficient:"));
         ui.add_enabled(
             local,
             DragValue::new(&mut o.threshold.coef)
                 .range(0.0..=5.0)
                 .speed(0.01)
-                .fixed_decimals(2),
+                .fixed_decimals(2)
+                .custom_parser(i18n::parse_number),
         );
         ui.end_row();
-        ui.label("Despeckle:");
+        ui.label(tr!("Despeckle:"));
         ComboBox::from_id_salt("despeckle")
             .selected_text(level_name(o.despeckle))
             .show_ui(ui, |ui| {
@@ -671,18 +711,21 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             });
         ui.end_row();
     });
-    ui.checkbox(&mut o.white_margins, "White margins (color pages)");
+    ui.checkbox(&mut o.white_margins, tr!("White margins (color pages)"));
     ui.add_enabled(
         o.white_margins,
-        egui::Checkbox::new(&mut o.normalize_illumination, "Even out the illumination"),
+        egui::Checkbox::new(
+            &mut o.normalize_illumination,
+            tr!("Even out the illumination"),
+        ),
     );
     ui.horizontal(|ui| {
-        ui.label("Format:");
+        ui.label(tr!("Format:"));
         ui.radio_value(&mut o.format, OutputFormat::Tiff, "TIFF");
         ui.radio_value(&mut o.format, OutputFormat::Png, "PNG");
         if o.format == OutputFormat::Tiff {
             ComboBox::from_id_salt("compression")
-                .selected_text(format!("{:?}", o.tiff_compression))
+                .selected_text(compression_name(o.tiff_compression))
                 .width(80.0)
                 .show_ui(ui, |ui| {
                     for c in [
@@ -691,7 +734,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                         TiffCompression::Packbits,
                         TiffCompression::None,
                     ] {
-                        ui.selectable_value(&mut o.tiff_compression, c, format!("{c:?}"));
+                        ui.selectable_value(&mut o.tiff_compression, c, compression_name(c));
                     }
                 });
         }
@@ -701,8 +744,8 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     }
     let dir = doc.project.output_dir.display().to_string();
     ui.horizontal(|ui| {
-        ui.label("Folder:");
-        if ui.small_button("Change…").clicked() {
+        ui.label(tr!("Folder:"));
+        if ui.small_button(tr!("Change…")).clicked() {
             action = Some(Action::ChooseOutputDir);
         }
     });
@@ -710,7 +753,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     ui.label(crate::view::elide(&dir, chars))
         .on_hover_text(&dir);
     ui.add_space(6.0);
-    if doc.batch.is_none() && ui.button("Write all pages").clicked() {
+    if doc.batch.is_none() && ui.button(tr!("Write all pages")).clicked() {
         action = Some(Action::WriteAll);
     }
     action

@@ -23,6 +23,8 @@ use scantailor_core::{
     Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, Project,
 };
 
+use crate::i18n::tr;
+
 /// Longest side of the thumbnails, pixels.
 pub const THUMB_SIZE: u32 = 256;
 
@@ -143,6 +145,26 @@ pub enum Reply {
     },
 }
 
+/// What a batch is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Starting,
+    Analyzing,
+    Writing,
+    Cancelling,
+}
+
+impl Phase {
+    pub fn title(self) -> &'static str {
+        match self {
+            Phase::Starting => tr!("Starting"),
+            Phase::Analyzing => tr!("Analyzing"),
+            Phase::Writing => tr!("Writing"),
+            Phase::Cancelling => tr!("Cancelling"),
+        }
+    }
+}
+
 pub enum BatchEvent {
     Analyzed {
         idx: usize,
@@ -152,7 +174,7 @@ pub enum BatchEvent {
     Progress {
         done: usize,
         total: usize,
-        phase: &'static str,
+        phase: Phase,
     },
     Finished {
         report: BatchReport,
@@ -333,7 +355,7 @@ fn worker_loop(shared: &Shared, tx: &Sender<Reply>) {
                     view: None,
                     thumb: None,
                     analysis: None,
-                    error: Some("internal error (see the log)".into()),
+                    error: Some(tr!("internal error (see the log)").into()),
                 };
                 catch_unwind(AssertUnwindSafe(|| run_image(shared, r))).unwrap_or(fallback)
             }
@@ -344,7 +366,7 @@ fn worker_loop(shared: &Shared, tx: &Sender<Reply>) {
                         epoch,
                         id,
                         key,
-                        result: Err("internal error (see the log)".into()),
+                        result: Err(tr!("internal error (see the log)").into()),
                     },
                 )
             }
@@ -514,7 +536,7 @@ pub fn spawn_batch(
             send(BatchEvent::Progress {
                 done: n * jobs,
                 total: todo.len(),
-                phase: "Analyzing",
+                phase: Phase::Analyzing,
             });
             let results: Vec<(usize, anyhow::Result<ImageAnalysis>)> = chunk
                 .par_iter()
@@ -575,7 +597,7 @@ pub fn spawn_batch(
                 send(BatchEvent::Progress {
                     done,
                     total,
-                    phase: "Writing",
+                    phase: Phase::Writing,
                 });
                 let plans = chunk.concat();
                 let r = project.render_pages(&accel, &plans, jobs);

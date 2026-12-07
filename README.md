@@ -102,13 +102,31 @@ Keys: Page Up / Page Down (previous / next page), Home / End, Ctrl+N, Ctrl+O, Ct
 Ctrl+Shift+S, Ctrl+Q.
 
 Options: `--accel auto|cpu|gpu`, `--jobs <n>`, `--output <dir>` (of a new project), `--stage
-<1-6 or name>` and `--page <id>` (what to show first), `--size <WxH>`, and `--screenshot
-<file.png>`, which saves a picture of the window once the page is ready, then quits (for tests
-and documentation).
+<1-6 or name>` and `--page <id>` (what to show first), `--lang <code>` (the language of this
+run), `--size <WxH>`, and `--screenshot <file.png>`, which saves a picture of the window once the
+page is ready, then quits (for tests and documentation).
 
 The window is drawn with OpenGL (eframe's glow renderer); the image processing still uses wgpu.
 In Windows release builds the application has no console: `--help` and errors are shown in a
 dialog.
+
+### Languages
+
+The interface is in English and Brazilian Portuguese (`pt-BR`). It starts in the language of
+the system, if it has it, else in English; View > Language changes it at once, and View > Theme
+picks a light or dark theme. Numbers are written in the way of the language (`1,5 mm` in
+Portuguese) and either decimal separator can be typed.
+
+The texts are in English in the code, inside `tr!` (or `trn!` for counts, `trc!` with a
+context), and their translations are gettext catalogs built into the program:
+`crates/gui/po/pt_BR.po`. To add a language, copy the template `crates/gui/po/scantailor-gui.pot`
+to `po/<code>.po`, translate it (with Poedit, for example), and add the language to `LANGUAGES`
+in `crates/gui/src/i18n.rs`, with its plural rule and decimal separator. The tests fail when a
+catalog lacks a text of the code, keeps one the code no longer has, or changes its `{names}`,
+and when the template is out of date; after changing texts, update it with
+`SCANTAILOR_UPDATE_POT=1 cargo test -p scantailor-gui template`. A language whose letters the
+default fonts lack (Chinese, Japanese or Arabic, for example) will also need a font that has
+them; a test checks that every character of the catalogs has a glyph.
 
 ## Command line
 

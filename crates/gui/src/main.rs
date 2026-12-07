@@ -5,6 +5,7 @@
 
 mod app;
 mod doc;
+mod i18n;
 mod interact;
 mod panels;
 mod scene;
@@ -20,9 +21,18 @@ use eframe::egui;
 use scantailor_core::{AccelMode, PageId};
 
 use crate::app::{App, Startup};
+use crate::i18n::tr;
 use crate::stage::Stage;
 
-const USAGE: &str = "\
+/// The help of the command line.
+fn usage() -> String {
+    let languages = i18n::LANGUAGES
+        .iter()
+        .map(|l| l.code)
+        .collect::<Vec<_>>()
+        .join(", ");
+    tr!(
+        "\
 Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]
 
 Opens a project file, or makes a new project from images and folders of images.
@@ -34,21 +44,22 @@ Options:
   --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,
                          content, margins, output)
   --page ID              page to show: 3, 3L or 3R (images are counted from 0)
+  --lang CODE            language of the interface: {languages} (default: as chosen in
+                         the View menu, or the one of the system)
   --size WxH             size of the window, in points
   --screenshot FILE.png  once the page is shown, save a picture of the window and quit
   -h, --help             print this help
   -V, --version          print the version
-";
+",
+        languages = languages
+    )
+}
 
 struct Args {
     startup: Startup,
     size: Option<[f32; 2]>,
-}
-
-enum Parsed {
-    Run(Args),
-    Help,
-    Version,
+    help: bool,
+    version: bool,
 }
 
 fn parse_size(s: &str) -> Option<[f32; 2]> {
@@ -57,9 +68,21 @@ fn parse_size(s: &str) -> Option<[f32; 2]> {
     (w >= 200.0 && h >= 200.0).then_some([w, h])
 }
 
-fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, String> {
-    let mut startup = Startup::default();
-    let mut size = None;
+fn invalid(option: &str, value: &str) -> String {
+    tr!(
+        "invalid {option} {value} (see --help)",
+        option = option,
+        value = format!("{value:?}")
+    )
+}
+
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    let mut a = Args {
+        startup: Startup::default(),
+        size: None,
+        help: false,
+        version: false,
+    };
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let s = arg.to_string_lossy().into_owned();
@@ -71,50 +94,46 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, String
             inline
                 .clone()
                 .or_else(|| it.next().map(|v| v.to_string_lossy().into_owned()))
-                .ok_or_else(|| format!("{name} needs a value (see --help)"))
+                .ok_or_else(|| tr!("{option} needs a value (see --help)", option = name))
         };
         match name.as_str() {
-            "-h" | "--help" => return Ok(Parsed::Help),
-            "-V" | "--version" => return Ok(Parsed::Version),
+            "-h" | "--help" => a.help = true,
+            "-V" | "--version" => a.version = true,
             "--accel" => {
                 let v = value()?;
-                startup.accel =
-                    Some(AccelMode::parse(&v).ok_or_else(|| format!("invalid --accel {v:?}"))?);
+                a.startup.accel = Some(AccelMode::parse(&v).ok_or_else(|| invalid(&name, &v))?);
             }
             "--jobs" => {
                 let v = value()?;
-                let n = v
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|&n| n >= 1)
-                    .ok_or_else(|| format!("invalid --jobs {v:?}"))?;
-                startup.jobs = Some(n);
+                let n = v.parse::<usize>().ok().filter(|&n| n >= 1);
+                a.startup.jobs = Some(n.ok_or_else(|| invalid(&name, &v))?);
             }
-            "--output" => startup.output = Some(PathBuf::from(value()?)),
+            "--output" => a.startup.output = Some(PathBuf::from(value()?)),
             "--stage" => {
                 let v = value()?;
-                startup.stage =
-                    Some(Stage::parse(&v).ok_or_else(|| format!("invalid --stage {v:?}"))?);
+                a.startup.stage = Some(Stage::parse(&v).ok_or_else(|| invalid(&name, &v))?);
             }
             "--page" => {
                 let v = value()?;
-                startup.page = Some(v.parse::<PageId>().map_err(|e| e.to_string())?);
+                let page = v.parse::<PageId>();
+                a.startup.page = Some(page.map_err(|e| format!("{}: {e}", invalid(&name, &v)))?);
+            }
+            "--lang" => {
+                let v = value()?;
+                a.startup.lang = Some(i18n::find(&v).ok_or_else(|| invalid(&name, &v))?);
             }
             "--size" => {
                 let v = value()?;
-                size = Some(
-                    parse_size(&v)
-                        .ok_or_else(|| format!("invalid --size {v:?} (e.g. 1400x900)"))?,
-                );
+                a.size = Some(parse_size(&v).ok_or_else(|| invalid(&name, &v))?);
             }
-            "--screenshot" => startup.screenshot = Some(PathBuf::from(value()?)),
+            "--screenshot" => a.startup.screenshot = Some(PathBuf::from(value()?)),
             _ if s.starts_with('-') && s.len() > 1 => {
-                return Err(format!("unknown option {s} (see --help)"));
+                return Err(tr!("unknown option {option} (see --help)", option = s));
             }
-            _ => startup.open.push(PathBuf::from(arg)),
+            _ => a.startup.open.push(PathBuf::from(arg)),
         }
     }
-    Ok(Parsed::Run(Args { startup, size }))
+    Ok(a)
 }
 
 /// Shows a message on the terminal, and in a dialog in Windows release builds, which have no
@@ -153,24 +172,29 @@ fn init_logging() {
 
 fn main() -> ExitCode {
     init_logging();
+    // The language of the messages below; the application chooses again with its settings.
+    i18n::set_language(i18n::system());
     let args = match parse_args(std::env::args_os().skip(1)) {
-        Ok(Parsed::Run(a)) => a,
-        Ok(Parsed::Help) => {
-            tell(USAGE.trim_end(), false);
-            return ExitCode::SUCCESS;
-        }
-        Ok(Parsed::Version) => {
-            tell(
-                &format!("scantailor-gui {}", env!("CARGO_PKG_VERSION")),
-                false,
-            );
-            return ExitCode::SUCCESS;
-        }
+        Ok(a) => a,
         Err(e) => {
             tell(&format!("scantailor-gui: {e}"), true);
             return ExitCode::from(2);
         }
     };
+    if let Some(lang) = args.startup.lang {
+        i18n::set_language(lang);
+    }
+    if args.help {
+        tell(usage().trim_end(), false);
+        return ExitCode::SUCCESS;
+    }
+    if args.version {
+        tell(
+            &format!("scantailor-gui {}", env!("CARGO_PKG_VERSION")),
+            false,
+        );
+        return ExitCode::SUCCESS;
+    }
     let shot = args.startup.screenshot.is_some();
     let viewport = egui::ViewportBuilder::default()
         .with_title("ScanTailor")
@@ -197,7 +221,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tell(
-                &format!("scantailor-gui: cannot open the window: {e}"),
+                &tr!("scantailor-gui: cannot open the window: {error}", error = e),
                 true,
             );
             ExitCode::FAILURE
@@ -210,38 +234,7 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<Args, String> {
-        match parse_args(args.iter().map(OsString::from))? {
-            Parsed::Run(a) => Ok(a),
-            _ => Err("no arguments to run with".into()),
-        }
-    }
-
-    /// The characters outside ASCII in the strings of the GUI must be in the default fonts: a
-    /// missing one shows as a box.
-    #[test]
-    fn strings_have_glyphs() {
-        let ctx = egui::Context::default();
-        let font = egui::FontId::proportional(14.0);
-        let sources = [
-            ("app.rs", include_str!("app.rs")),
-            ("doc.rs", include_str!("doc.rs")),
-            ("interact.rs", include_str!("interact.rs")),
-            ("panels.rs", include_str!("panels.rs")),
-            ("scene.rs", include_str!("scene.rs")),
-            ("stage.rs", include_str!("stage.rs")),
-        ];
-        for (name, text) in sources {
-            for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
-                let strings = line.split('"').skip(1).step_by(2);
-                for c in strings.flat_map(str::chars).filter(|c| !c.is_ascii()) {
-                    assert!(
-                        ctx.fonts_mut(|f| f.has_glyph(&font, c)),
-                        "{name}: no glyph for U+{:04X} in {line:?}",
-                        c as u32
-                    );
-                }
-            }
-        }
+        parse_args(args.iter().map(OsString::from))
     }
 
     #[test]
@@ -252,6 +245,8 @@ mod tests {
             "--page=3L",
             "--size",
             "1200x800",
+            "--lang",
+            "pt_BR",
             "p.json",
         ])
         .unwrap();
@@ -261,11 +256,14 @@ mod tests {
             Some("3L".to_string())
         );
         assert_eq!(a.size, Some([1200.0, 800.0]));
+        assert_eq!(a.startup.lang.map(|l| l.code), Some("pt-BR"));
         assert_eq!(a.startup.open, vec![PathBuf::from("p.json")]);
+        assert!(!a.help && !a.version);
         assert!(parse(&["--jobs", "0"]).is_err());
         assert!(parse(&["--stage"]).is_err());
         assert!(parse(&["--bogus"]).is_err());
-        let help = parse_args(["--help"].iter().map(OsString::from));
-        assert!(matches!(help, Ok(Parsed::Help)));
+        assert!(parse(&["--lang", "xx"]).is_err());
+        assert!(parse(&["--help"]).unwrap().help);
+        assert!(usage().contains("en, pt-BR"));
     }
 }

@@ -15,11 +15,12 @@ use scantailor_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{tr, trn};
 use crate::stage::Stage;
 use crate::view::ViewState;
 use crate::worker::{
-    self, BatchEvent, Generations, ImageInfo, ImageRequest, Needs, PreviewRequest, Reply, Tex,
-    Workers,
+    self, BatchEvent, Generations, ImageInfo, ImageRequest, Needs, Phase, PreviewRequest, Reply,
+    Tex, Workers,
 };
 
 /// View textures kept at the same time.
@@ -67,11 +68,11 @@ impl Order {
 
     pub fn title(self) -> &'static str {
         match self {
-            Order::File => "File order",
-            Order::Skew => "Deskew angle",
-            Order::Confidence => "Skew confidence",
-            Order::ContentWidth => "Content width",
-            Order::ContentHeight => "Content height",
+            Order::File => tr!("File order"),
+            Order::Skew => tr!("Deskew angle"),
+            Order::Confidence => tr!("Skew confidence"),
+            Order::ContentWidth => tr!("Content width"),
+            Order::ContentHeight => tr!("Content height"),
         }
     }
 }
@@ -99,7 +100,7 @@ pub struct Batch {
     pub cancel: Arc<AtomicBool>,
     pub done: usize,
     pub total: usize,
-    pub phase: &'static str,
+    pub phase: Phase,
     pub started: Instant,
 }
 
@@ -216,7 +217,7 @@ impl Doc {
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| p.display().to_string()),
-            None => "Untitled".into(),
+            None => tr!("Untitled").into(),
         }
     }
 
@@ -824,8 +825,13 @@ impl Doc {
                     } => {
                         self.batch = None;
                         self.written.extend(report.outputs.iter().map(|o| o.page));
-                        let msg = (!report.errors.is_empty())
-                            .then(|| format!("{} page(s) or image(s) failed", report.errors.len()));
+                        let msg = (!report.errors.is_empty()).then(|| {
+                            trn!(
+                                "{n} page or image failed",
+                                "{n} pages or images failed",
+                                report.errors.len()
+                            )
+                        });
                         self.last_report = Some((report, cancelled, elapsed));
                         msg
                     }
@@ -868,7 +874,7 @@ impl Doc {
             cancel,
             done: 0,
             total: 0,
-            phase: "Starting",
+            phase: Phase::Starting,
             started: Instant::now(),
         });
     }
@@ -876,7 +882,7 @@ impl Doc {
     pub fn cancel_batch(&mut self) {
         if let Some(b) = &mut self.batch {
             b.cancel.store(true, Ordering::SeqCst);
-            b.phase = "Cancelling";
+            b.phase = Phase::Cancelling;
         }
     }
 }

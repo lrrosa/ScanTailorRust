@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::tr;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Stage {
     #[default]
@@ -24,6 +26,18 @@ impl Stage {
     ];
 
     pub fn title(self) -> &'static str {
+        match self {
+            Stage::Orientation => tr!("Fix Orientation"),
+            Stage::Split => tr!("Split Pages"),
+            Stage::Deskew => tr!("Deskew"),
+            Stage::Content => tr!("Select Content"),
+            Stage::Margins => tr!("Margins"),
+            Stage::Output => tr!("Output"),
+        }
+    }
+
+    /// The title in English, whose words `parse` takes in any language.
+    fn english_title(self) -> &'static str {
         match self {
             Stage::Orientation => "Fix Orientation",
             Stage::Split => "Split Pages",
@@ -50,7 +64,7 @@ impl Stage {
             return Self::ALL.get(n.checked_sub(1)?).copied();
         }
         Self::ALL.into_iter().find(|st| {
-            let t = st.title().to_ascii_lowercase();
+            let t = st.english_title().to_ascii_lowercase();
             t == s || t.split(' ').any(|w| w == s)
         })
     }

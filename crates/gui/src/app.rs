@@ -17,6 +17,7 @@ use scantailor_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::doc::{Doc, Order};
+use crate::i18n::{self, Language, tr, trn};
 use crate::interact;
 use crate::panels::{self, Action};
 use crate::scene;
@@ -50,6 +51,8 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     pub last_dir: Option<PathBuf>,
     pub stage: Stage,
+    /// The language of the interface (its code); `None` = the one of the system.
+    pub language: Option<String>,
 }
 
 impl Default for Settings {
@@ -61,6 +64,7 @@ impl Default for Settings {
             recent: Vec::new(),
             last_dir: None,
             stage: Stage::Orientation,
+            language: None,
         }
     }
 }
@@ -89,6 +93,8 @@ pub struct Startup {
     pub output: Option<PathBuf>,
     pub stage: Option<Stage>,
     pub page: Option<PageId>,
+    /// The language of the interface for this run.
+    pub lang: Option<&'static Language>,
     /// Save a picture of the window once the page is shown, then quit.
     pub screenshot: Option<PathBuf>,
 }
@@ -150,6 +156,15 @@ impl NewProject {
     }
 }
 
+fn new_project_message(n: usize, out: &Path) -> String {
+    trn!(
+        "New project: {n} image, output to {folder}",
+        "New project: {n} images, output to {folder}",
+        n,
+        folder = out.display()
+    )
+}
+
 /// `out` next to the first input.
 fn default_output(inputs: &[PathBuf]) -> PathBuf {
     let dir = match inputs.first() {
@@ -205,6 +220,8 @@ pub struct App {
     title: String,
     /// A page to show once its image is analyzed (from the command line).
     goto_page: Option<PageId>,
+    /// The language comes from the command line, not from the settings.
+    lang_override: bool,
     shot: Option<Shot>,
 }
 
@@ -221,13 +238,21 @@ impl App {
                 .and_then(|s| eframe::get_value(s, SETTINGS_KEY))
                 .unwrap_or_default()
         };
+        let lang = startup
+            .lang
+            .or_else(|| settings.language.as_deref().and_then(i18n::find))
+            .unwrap_or_else(i18n::system);
+        i18n::set_language(lang);
+        cc.egui_ctx.all_styles_mut(|s| {
+            s.number_formatter = egui::style::NumberFormatter::new(i18n::format_number);
+        });
         let mut log = Vec::new();
         let mode = startup.accel.unwrap_or(settings.accel);
         let accel = Arc::new(match Accelerator::new(mode) {
             Ok(a) => a,
             Err(e) => {
                 log.push(LogLine {
-                    text: format!("{e:#}; using the CPU"),
+                    text: tr!("{error}; using the CPU", error = format!("{e:#}")),
                     error: true,
                 });
                 Accelerator::cpu()
@@ -256,6 +281,7 @@ impl App {
             allow_close: false,
             title: String::new(),
             goto_page: startup.page,
+            lang_override: startup.lang.is_some(),
             shot: startup.screenshot.map(|path| Shot {
                 path,
                 started: Instant::now(),
@@ -314,7 +340,12 @@ impl App {
                 let n = p.images.len();
                 self.set_doc(p, Some(path.to_path_buf()));
                 self.add_recent(path);
-                self.message(format!("Opened {} ({n} images)", path.display()));
+                self.message(trn!(
+                    "Opened {path} ({n} image)",
+                    "Opened {path} ({n} images)",
+                    n,
+                    path = path.display()
+                ));
             }
             Err(e) => self.fail(format!("{e:#}")),
         }
@@ -340,12 +371,9 @@ impl App {
                 if let Some(doc) = &mut self.doc {
                     doc.dirty = true;
                 }
-                self.message(format!(
-                    "New project: {n} images, output to {}",
-                    out.display()
-                ));
+                self.message(new_project_message(n, &out));
             }
-            Ok(_) => self.fail("No images found."),
+            Ok(_) => self.fail(tr!("No images found.")),
             Err(e) => self.fail(format!("{e:#}")),
         }
     }
@@ -379,8 +407,8 @@ impl App {
             _ => {
                 let mut d = self
                     .file_dialog()
-                    .set_title("Save Project")
-                    .add_filter("ScanTailor project", &["json"])
+                    .set_title(tr!("Save Project"))
+                    .add_filter(tr!("ScanTailor project"), &["json"])
                     .set_file_name(format!("{}.json", doc.name()));
                 if let Some(dir) = doc.path.as_ref().and_then(|p| p.parent()) {
                     d = d.set_directory(dir);
@@ -395,7 +423,7 @@ impl App {
         match result {
             Some(Ok(())) => {
                 self.add_recent(&path);
-                self.message(format!("Saved {}", path.display()));
+                self.message(tr!("Saved {path}", path = path.display()));
                 true
             }
             Some(Err(e)) => {
@@ -422,8 +450,8 @@ impl App {
             Next::Open(path) => {
                 let path = path.or_else(|| {
                     self.file_dialog()
-                        .set_title("Open Project")
-                        .add_filter("ScanTailor project", &["json"])
+                        .set_title(tr!("Open Project"))
+                        .add_filter(tr!("ScanTailor project"), &["json"])
                         .pick_file()
                 });
                 if let Some(p) = path {
@@ -475,7 +503,7 @@ impl App {
             Action::WritePages(pages) => doc.start_batch(&self.workers, Some(pages), self.jobs),
             Action::ChooseOutputDir => {
                 let dir = rfd::FileDialog::new()
-                    .set_title("Output Folder")
+                    .set_title(tr!("Output Folder"))
                     .set_directory(&doc.project.output_dir)
                     .pick_folder();
                 if let Some(dir) = dir
@@ -493,7 +521,7 @@ impl App {
         let accel = match Accelerator::new(self.settings.accel) {
             Ok(a) => a,
             Err(e) => {
-                self.error(format!("{e:#}; using the CPU"));
+                self.error(tr!("{error}; using the CPU", error = format!("{e:#}")));
                 Accelerator::cpu()
             }
         };
@@ -519,16 +547,23 @@ impl App {
             self.error(e);
         }
         if let Some((report, cancelled, elapsed)) = report {
-            self.message(format!(
-                "{} {} page(s) in {:.1} s",
-                if cancelled {
-                    "Cancelled after writing"
-                } else {
-                    "Wrote"
-                },
-                report.outputs.len(),
-                elapsed.as_secs_f64()
-            ));
+            let seconds = i18n::decimal(elapsed.as_secs_f64(), 1);
+            let n = report.outputs.len();
+            self.message(if cancelled {
+                trn!(
+                    "Cancelled after writing {n} page in {seconds} s",
+                    "Cancelled after writing {n} pages in {seconds} s",
+                    n,
+                    seconds = seconds
+                )
+            } else {
+                trn!(
+                    "Wrote {n} page in {seconds} s",
+                    "Wrote {n} pages in {seconds} s",
+                    n,
+                    seconds = seconds
+                )
+            });
             if self.shot.is_none()
                 && (cancelled || !report.errors.is_empty() || report.outputs.len() > 1)
             {
@@ -555,7 +590,7 @@ impl App {
             || doc.images[id.image].error.is_some()
         {
             self.goto_page = None;
-            self.error(format!("There is no page {id}."));
+            self.error(tr!("There is no page {page}.", page = id));
         } else if doc.current.image != id.image {
             // Its image is analyzed first when shown.
             doc.select(
@@ -721,7 +756,7 @@ impl App {
         let idle = self.doc.as_ref().is_some_and(|d| d.batch.is_none());
         Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("File", |ui| {
+                ui.menu_button(tr!("File"), |ui| {
                     let item = |text: &str, key: Option<KeyboardShortcut>| {
                         let b = Button::new(text.to_string());
                         match key {
@@ -730,34 +765,34 @@ impl App {
                         }
                     };
                     if ui
-                        .add(item("New Project…", Some(shortcut(Key::N))))
+                        .add(item(tr!("New Project…"), Some(shortcut(Key::N))))
                         .clicked()
                     {
                         self.request(&ctx, Next::New);
                     }
                     if ui
-                        .add(item("Open Project…", Some(shortcut(Key::O))))
+                        .add(item(tr!("Open Project…"), Some(shortcut(Key::O))))
                         .clicked()
                     {
                         self.request(&ctx, Next::Open(None));
                     }
                     let recent = self.settings.recent.clone();
                     ui.add_enabled_ui(!recent.is_empty(), |ui| {
-                        ui.menu_button("Open Recent", |ui| {
+                        ui.menu_button(tr!("Open Recent"), |ui| {
                             for p in recent {
                                 if ui.button(p.display().to_string()).clicked() {
                                     self.request(&ctx, Next::Open(Some(p)));
                                 }
                             }
                             ui.separator();
-                            if ui.button("Clear List").clicked() {
+                            if ui.button(tr!("Clear List")).clicked() {
                                 self.settings.recent.clear();
                             }
                         });
                     });
                     ui.separator();
                     if ui
-                        .add_enabled(has_doc, item("Save", Some(shortcut(Key::S))))
+                        .add_enabled(has_doc, item(tr!("Save"), Some(shortcut(Key::S))))
                         .clicked()
                     {
                         self.save(false);
@@ -765,21 +800,21 @@ impl App {
                     let save_as =
                         KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
                     if ui
-                        .add_enabled(has_doc, item("Save As…", Some(save_as)))
+                        .add_enabled(has_doc, item(tr!("Save As…"), Some(save_as)))
                         .clicked()
                     {
                         self.save(true);
                     }
                     ui.separator();
-                    if ui.add(item("Quit", Some(shortcut(Key::Q)))).clicked() {
+                    if ui.add(item(tr!("Quit"), Some(shortcut(Key::Q)))).clicked() {
                         ctx.send_viewport_cmd(ViewportCommand::Close);
                     }
                 });
-                ui.menu_button("View", |ui| {
+                ui.menu_button(tr!("View"), |ui| {
                     if ui
                         .add_enabled(
                             has_doc,
-                            Button::new("Fit Page").shortcut_text("double click"),
+                            Button::new(tr!("Fit Page")).shortcut_text(tr!("double click")),
                         )
                         .clicked()
                         && let Some(doc) = &mut self.doc
@@ -788,27 +823,28 @@ impl App {
                     }
                     ui.checkbox(
                         &mut self.settings.background_analysis,
-                        "Analyze All Images in the Background",
+                        tr!("Analyze All Images in the Background"),
                     );
                     ui.separator();
-                    egui::widgets::global_theme_preference_buttons(ui);
+                    ui.menu_button(tr!("Theme"), theme_menu);
+                    ui.menu_button(tr!("Language"), |ui| self.language_menu(ui));
                 });
-                ui.menu_button("Tools", |ui| {
+                ui.menu_button(tr!("Tools"), |ui| {
                     if ui
-                        .add_enabled(idle, Button::new("Analyze All Images"))
+                        .add_enabled(idle, Button::new(tr!("Analyze All Images")))
                         .clicked()
                         && let Some(doc) = &mut self.doc
                     {
                         doc.analyze_all = true;
                     }
                     if ui
-                        .add_enabled(idle, Button::new("Write All Pages"))
+                        .add_enabled(idle, Button::new(tr!("Write All Pages")))
                         .clicked()
                     {
                         self.run_all(Stage::Output);
                     }
                     ui.separator();
-                    if ui.button("Settings…").clicked() {
+                    if ui.button(tr!("Settings…")).clicked() {
                         self.dialog = Some(Dialog::Settings(SettingsDraft {
                             accel: self.settings.accel,
                             auto_jobs: self.settings.jobs.is_none(),
@@ -816,17 +852,40 @@ impl App {
                             background: self.settings.background_analysis,
                         }));
                     }
-                    if ui.button("Log").clicked() {
+                    if ui.button(tr!("Log")).clicked() {
                         self.dialog = Some(Dialog::Log);
                     }
                 });
-                ui.menu_button("Help", |ui| {
-                    if ui.button("About ScanTailor…").clicked() {
+                ui.menu_button(tr!("Help"), |ui| {
+                    if ui.button(tr!("About ScanTailor…")).clicked() {
                         self.dialog = Some(Dialog::About);
                     }
                 });
             });
         });
+    }
+
+    fn language_menu(&mut self, ui: &mut Ui) {
+        let system = i18n::system();
+        let follow = self.settings.language.is_none() && !self.lang_override;
+        let mut chosen = None;
+        let label = tr!("System Language: {language}", language = system.name);
+        if ui.radio(follow, label).clicked() {
+            chosen = Some(None);
+        }
+        ui.separator();
+        for lang in i18n::LANGUAGES {
+            let on = !follow && i18n::current().code == lang.code;
+            if ui.radio(on, lang.name).clicked() {
+                chosen = Some(Some(lang));
+            }
+        }
+        if let Some(choice) = chosen {
+            self.settings.language = choice.map(|l| l.code.to_string());
+            self.lang_override = false;
+            i18n::set_language(choice.unwrap_or(system));
+            ui.ctx().request_repaint();
+        }
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
@@ -837,26 +896,31 @@ impl App {
                 let (text, tip) = match self.accel.gpu_info() {
                     Some(g) => (
                         format!("GPU: {}", g.name),
-                        format!(
-                            "{} ({}, {}), driver {} {}",
-                            g.name, g.backend, g.device_type, g.driver, g.driver_info
+                        tr!(
+                            "{gpu} ({backend}, {kind}), driver {driver} {details}",
+                            gpu = g.name,
+                            backend = g.backend,
+                            kind = g.device_type,
+                            driver = g.driver,
+                            details = g.driver_info
                         ),
                     ),
                     None => (
                         "CPU".to_string(),
                         match self.accel.init_error() {
-                            Some(e) => format!("No GPU: {e}"),
-                            None => "The GPU is turned off in the settings.".to_string(),
+                            Some(e) => tr!("No GPU: {error}", error = e),
+                            None => tr!("The GPU is turned off in the settings.").to_string(),
                         },
                     ),
                 };
                 ui.label(text).on_hover_text(tip);
                 if let Some(doc) = &self.doc {
                     ui.separator();
-                    ui.label(format!(
-                        "{} of {} images analyzed",
-                        doc.analyzed_count(),
-                        doc.images.len()
+                    ui.label(trn!(
+                        "{done} of {n} image analyzed",
+                        "{done} of {n} images analyzed",
+                        doc.images.len(),
+                        done = doc.analyzed_count()
                     ));
                     if !self.workers.idle() {
                         ui.spinner();
@@ -872,16 +936,15 @@ impl App {
                             };
                             let secs = b.started.elapsed().as_secs();
                             let text = if b.total > 0 {
-                                format!(
-                                    "{} {} of {} · {}:{:02}",
-                                    b.phase,
-                                    b.done,
-                                    b.total,
-                                    secs / 60,
-                                    secs % 60
-                                )
+                                let progress = tr!(
+                                    "{phase} {done} of {total}",
+                                    phase = b.phase.title(),
+                                    done = b.done,
+                                    total = b.total
+                                );
+                                format!("{progress} · {}:{:02}", secs / 60, secs % 60)
                             } else {
-                                format!("{}…", b.phase)
+                                format!("{}…", b.phase.title())
                             };
                             ui.add(
                                 ProgressBar::new(f)
@@ -889,7 +952,7 @@ impl App {
                                     .desired_width(280.0)
                                     .animate(true),
                             );
-                            cancel = ui.button("Cancel").clicked();
+                            cancel = ui.button(tr!("Cancel")).clicked();
                         }
                         None => {
                             if let Some(l) = self.log.last() {
@@ -899,7 +962,7 @@ impl App {
                                 }
                                 open_log = ui
                                     .add(egui::Label::new(text).truncate().sense(Sense::click()))
-                                    .on_hover_text("Click to see the log")
+                                    .on_hover_text(tr!("Click to see the log"))
                                     .clicked();
                             }
                         }
@@ -932,9 +995,9 @@ impl App {
                             self.set_stage(s);
                         }
                         let tip = if s == Stage::Output {
-                            "Write all pages"
+                            tr!("Write all pages")
                         } else {
-                            "Analyze all images"
+                            tr!("Analyze all images")
                         };
                         let run = ui
                             .add_enabled(idle, Button::new("").min_size(vec2(26.0, 26.0)))
@@ -958,7 +1021,7 @@ impl App {
                     .show(ui, |ui| match &mut self.doc {
                         Some(doc) => action = panels::stage_panel(ui, doc, self.stage),
                         None => {
-                            ui.label("No project is open.");
+                            ui.label(tr!("No project is open."));
                         }
                     });
                 if let Some(a) = action {
@@ -992,29 +1055,29 @@ impl App {
         ui.vertical_centered(|ui| {
             ui.add_space((ui.available_height() * 0.22).max(20.0));
             ui.heading(RichText::new("ScanTailor").size(28.0));
-            ui.label("Split, deskew, crop and binarize scanned pages.");
+            ui.label(tr!("Split, deskew, crop and binarize scanned pages."));
             ui.add_space(16.0);
             if ui
-                .add(Button::new("New Project…").min_size(vec2(180.0, 30.0)))
+                .add(Button::new(tr!("New Project…")).min_size(vec2(180.0, 30.0)))
                 .clicked()
             {
                 self.request(&ctx, Next::New);
             }
             if ui
-                .add(Button::new("Open Project…").min_size(vec2(180.0, 30.0)))
+                .add(Button::new(tr!("Open Project…")).min_size(vec2(180.0, 30.0)))
                 .clicked()
             {
                 self.request(&ctx, Next::Open(None));
             }
             ui.add_space(8.0);
             ui.label(
-                RichText::new("or drop images, folders or a project file here")
+                RichText::new(tr!("or drop images, folders or a project file here"))
                     .color(ui.visuals().weak_text_color()),
             );
             let recent = self.settings.recent.clone();
             if !recent.is_empty() {
                 ui.add_space(24.0);
-                ui.label(RichText::new("Recent projects").strong());
+                ui.label(RichText::new(tr!("Recent projects")).strong());
                 for p in recent {
                     if ui.link(p.display().to_string()).clicked() {
                         self.request(&ctx, Next::Open(Some(p)));
@@ -1055,22 +1118,22 @@ impl App {
         let mut choice = None;
         let r = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
             ui.set_width(380.0);
-            ui.heading(format!("Save the changes to “{name}”?"));
-            ui.label("They will be lost if you do not save them.");
+            ui.heading(tr!("Save the changes to “{name}”?", name = name));
+            ui.label(tr!("They will be lost if you do not save them."));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
+                if ui.button(tr!("Save")).clicked() {
                     choice = Some(0);
                 }
                 let discard = if quitting {
-                    "Quit Without Saving"
+                    tr!("Quit Without Saving")
                 } else {
-                    "Don't Save"
+                    tr!("Don't Save")
                 };
                 if ui.button(discard).clicked() {
                     choice = Some(1);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr!("Cancel")).clicked() {
                     choice = Some(2);
                 }
             });
@@ -1101,22 +1164,22 @@ impl App {
         let mut browse = false;
         let r = egui::Modal::new(egui::Id::unique("new project")).show(ctx, |ui| {
             ui.set_width(560.0);
-            ui.heading("New Project");
+            ui.heading(tr!("New Project"));
             ui.add_space(8.0);
-            ui.label(RichText::new("Scanned images").strong());
+            ui.label(RichText::new(tr!("Scanned images")).strong());
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                     if np.inputs.is_empty() {
                         ui.label(
-                            RichText::new("Add folders of scans, or image files.")
+                            RichText::new(tr!("Add folders of scans, or image files."))
                                 .color(ui.visuals().weak_text_color()),
                         );
                     }
                     let mut remove = None;
                     for (i, p) in np.inputs.iter().enumerate() {
                         ui.horizontal(|ui| {
-                            if ui.small_button("×").on_hover_text("Remove").clicked() {
+                            if ui.small_button("×").on_hover_text(tr!("Remove")).clicked() {
                                 remove = Some(i);
                             }
                             ui.label(p.display().to_string());
@@ -1129,12 +1192,12 @@ impl App {
                 });
             });
             ui.horizontal(|ui| {
-                add_dirs = ui.button("Add Folder…").clicked();
-                add_files = ui.button("Add Images…").clicked();
+                add_dirs = ui.button(tr!("Add Folder…")).clicked();
+                add_files = ui.button(tr!("Add Images…")).clicked();
                 match &np.found {
                     Ok(0) => {}
                     Ok(n) => {
-                        ui.label(format!("{n} images"));
+                        ui.label(trn!("{n} image", "{n} images", *n));
                     }
                     Err(e) => {
                         ui.colored_label(ERROR, e);
@@ -1142,14 +1205,14 @@ impl App {
                 }
             });
             ui.add_space(8.0);
-            ui.label(RichText::new("Output folder").strong());
+            ui.label(RichText::new(tr!("Output folder")).strong());
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut np.output).desired_width(440.0));
-                browse = ui.button("Browse…").clicked();
+                browse = ui.button(tr!("Browse…")).clicked();
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label("Resolution of the images that do not record one:");
+                ui.label(tr!("Resolution of the images that do not record one:"));
                 ui.add(DragValue::new(&mut np.dpi).range(50..=2400).suffix(" DPI"));
             });
             if let Some(e) = &np.error {
@@ -1159,11 +1222,16 @@ impl App {
             ui.separator();
             ui.horizontal(|ui| {
                 let ok = matches!(np.found, Ok(n) if n > 0) && !np.output.trim().is_empty();
-                create = ui.add_enabled(ok, Button::new("Create")).clicked();
-                cancel = ui.button("Cancel").clicked();
+                create = ui.add_enabled(ok, Button::new(tr!("Create"))).clicked();
+                cancel = ui.button(tr!("Cancel")).clicked();
             });
         });
-        if add_dirs && let Some(dirs) = self.file_dialog().set_title("Add Folders").pick_folders() {
+        if add_dirs
+            && let Some(dirs) = self
+                .file_dialog()
+                .set_title(tr!("Add Folders"))
+                .pick_folders()
+        {
             if let Some(d) = dirs.first() {
                 self.settings.last_dir = d.parent().map(Path::to_path_buf).or(Some(d.clone()));
             }
@@ -1172,8 +1240,8 @@ impl App {
         if add_files
             && let Some(files) = self
                 .file_dialog()
-                .set_title("Add Images")
-                .add_filter("Images", INPUT_EXTENSIONS)
+                .set_title(tr!("Add Images"))
+                .add_filter(tr!("Images"), INPUT_EXTENSIONS)
                 .pick_files()
         {
             if let Some(dir) = files.first().and_then(|f| f.parent()) {
@@ -1182,7 +1250,7 @@ impl App {
             np.add(files);
         }
         if browse {
-            let mut d = rfd::FileDialog::new().set_title("Output Folder");
+            let mut d = rfd::FileDialog::new().set_title(tr!("Output Folder"));
             let current = PathBuf::from(np.output.trim());
             if current.is_dir() {
                 d = d.set_directory(&current);
@@ -1212,14 +1280,11 @@ impl App {
                     doc.dirty = true;
                 }
                 self.set_stage(Stage::Orientation);
-                self.message(format!(
-                    "New project: {n} images, output to {}",
-                    out.display()
-                ));
+                self.message(new_project_message(n, &out));
                 None
             }
             Ok(_) => {
-                np.error = Some("No images found.".into());
+                np.error = Some(tr!("No images found.").into());
                 Some(Dialog::NewProject(np))
             }
             Err(e) => {
@@ -1234,18 +1299,22 @@ impl App {
         let busy = self.doc.as_ref().is_some_and(|d| d.batch.is_some());
         let r = egui::Modal::new(egui::Id::unique("settings")).show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.heading("Settings");
+            ui.heading(tr!("Settings"));
             ui.add_space(8.0);
             ui.add_enabled_ui(!busy, |ui| {
-                ui.label(RichText::new("Image processing").strong());
+                ui.label(RichText::new(tr!("Image processing")).strong());
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut d.accel, AccelMode::Auto, "GPU when available");
+                    ui.radio_value(&mut d.accel, AccelMode::Auto, tr!("GPU when available"));
                     ui.radio_value(&mut d.accel, AccelMode::Gpu, "GPU");
-                    ui.radio_value(&mut d.accel, AccelMode::Cpu, "CPU only");
+                    ui.radio_value(&mut d.accel, AccelMode::Cpu, tr!("CPU only"));
                 });
                 let now = match self.accel.gpu_info() {
-                    Some(g) => format!("In use: {} ({})", g.name, g.backend),
-                    None => "In use: the CPU".to_string(),
+                    Some(g) => tr!(
+                        "In use: {gpu} ({backend})",
+                        gpu = g.name,
+                        backend = g.backend
+                    ),
+                    None => tr!("In use: the CPU").to_string(),
                 };
                 ui.label(
                     RichText::new(now)
@@ -1254,24 +1323,29 @@ impl App {
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label("Images processed at the same time:");
-                    ui.checkbox(&mut d.auto_jobs, format!("automatic ({})", default_jobs()));
+                    ui.label(tr!("Images processed at the same time:"));
+                    ui.checkbox(&mut d.auto_jobs, tr!("automatic ({n})", n = default_jobs()));
                     ui.add_enabled(!d.auto_jobs, DragValue::new(&mut d.jobs).range(1..=32));
                 });
             });
             if busy {
                 ui.label(
-                    RichText::new("Pages are being written: wait or cancel to change these.")
-                        .small(),
+                    RichText::new(tr!(
+                        "Pages are being written: wait or cancel to change these."
+                    ))
+                    .small(),
                 );
             }
             ui.add_space(6.0);
-            ui.checkbox(&mut d.background, "Analyze all images in the background");
+            ui.checkbox(
+                &mut d.background,
+                tr!("Analyze all images in the background"),
+            );
             ui.add_space(8.0);
             ui.separator();
             ui.horizontal(|ui| {
-                ok = ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
+                ok = ui.button(tr!("OK")).clicked();
+                cancel = ui.button(tr!("Cancel")).clicked();
             });
         });
         if cancel || (r.should_close() && !ok) {
@@ -1286,21 +1360,28 @@ impl App {
             self.settings.accel = d.accel;
             self.settings.jobs = jobs;
             self.restart_workers(ctx);
-            let used = match self.accel.gpu_info() {
-                Some(g) => format!("GPU {}", g.name),
-                None => "the CPU".to_string(),
+            let text = match self.accel.gpu_info() {
+                Some(g) => trn!(
+                    "Processing on the GPU {gpu}, {n} image at a time",
+                    "Processing on the GPU {gpu}, {n} images at a time",
+                    self.jobs,
+                    gpu = g.name
+                ),
+                None => trn!(
+                    "Processing on the CPU, {n} image at a time",
+                    "Processing on the CPU, {n} images at a time",
+                    self.jobs
+                ),
             };
-            self.message(format!(
-                "Processing with {used}, {} image(s) at a time",
-                self.jobs
-            ));
+            self.message(text);
         }
         None
     }
 
     fn about_dialog(&mut self, ctx: &Context) -> Option<Dialog> {
         let mut open = true;
-        egui::Window::new("About ScanTailor")
+        egui::Window::new(tr!("About ScanTailor"))
+            .id(egui::Id::unique("about"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
@@ -1308,34 +1389,44 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.heading(format!("ScanTailor {}", env!("CARGO_PKG_VERSION")));
-                ui.label("A Rust port of ScanTailor Universal: post-processing of scanned pages.");
+                ui.label(tr!(
+                    "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+                ));
                 ui.hyperlink_to(
                     "github.com/lrrosa/ScanTailorRust",
                     "https://github.com/lrrosa/ScanTailorRust",
                 );
-                ui.label("License: GNU GPL version 3 or later.");
+                ui.label(tr!("License: GNU GPL version 3 or later."));
                 ui.add_space(8.0);
                 let gpu = match self.accel.gpu_info() {
                     Some(g) => format!("GPU: {} ({}, {})", g.name, g.backend, g.device_type),
-                    None => "GPU: not used".to_string(),
+                    None => tr!("GPU: not used").to_string(),
                 };
                 ui.label(gpu);
                 let s = self.accel.stats();
-                ui.label(format!(
-                    "Operations on the GPU: {}, on the CPU: {}, GPU fallbacks: {}",
-                    s.gpu_ops, s.cpu_ops, s.gpu_fallbacks
+                ui.label(tr!(
+                    "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}",
+                    gpu = s.gpu_ops,
+                    cpu = s.cpu_ops,
+                    fallbacks = s.gpu_fallbacks
                 ));
                 ui.add_space(8.0);
-                ui.label(RichText::new("Keyboard and mouse").strong());
+                ui.label(RichText::new(tr!("Keyboard and mouse")).strong());
                 egui::Grid::new("keys").num_columns(2).show(ui, |ui| {
                     for (k, what) in [
-                        ("Page Up / Page Down", "previous / next page"),
-                        ("Home / End", "first / last page"),
-                        ("Ctrl+click, Shift+click", "select pages in the list"),
-                        ("Mouse wheel", "zoom"),
-                        ("Drag", "move the page (or the handle under the pointer)"),
-                        ("Double click", "fit the page in the window"),
-                        ("Ctrl+N, Ctrl+O, Ctrl+S", "new, open, save"),
+                        ("Page Up / Page Down", tr!("previous / next page")),
+                        ("Home / End", tr!("first / last page")),
+                        (
+                            tr!("Ctrl+click, Shift+click"),
+                            tr!("select pages in the list"),
+                        ),
+                        (tr!("Mouse wheel"), tr!("zoom")),
+                        (
+                            tr!("Drag"),
+                            tr!("move the page (or the handle under the pointer)"),
+                        ),
+                        (tr!("Double click"), tr!("fit the page in the window")),
+                        ("Ctrl+N, Ctrl+O, Ctrl+S", tr!("new, open, save")),
                     ] {
                         ui.label(k);
                         ui.label(what);
@@ -1360,22 +1451,29 @@ impl App {
             .as_ref()
             .map(|d| d.project.output_dir.clone())
             .unwrap_or_default();
-        let title = if cancelled { "Cancelled" } else { "Done" };
+        let title = if cancelled {
+            tr!("Cancelled")
+        } else {
+            tr!("Done")
+        };
         egui::Window::new(title)
+            .id(egui::Id::unique("report"))
             .collapsible(false)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(460.0)
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "{} page(s) written to {} in {:.1} s.",
+                ui.label(trn!(
+                    "{n} page written to {folder} in {seconds} s.",
+                    "{n} pages written to {folder} in {seconds} s.",
                     report.outputs.len(),
-                    out_dir.display(),
-                    elapsed.as_secs_f64()
+                    folder = out_dir.display(),
+                    seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
                 ));
                 if !report.errors.is_empty() {
                     ui.add_space(6.0);
-                    ui.colored_label(ERROR, format!("{} error(s):", report.errors.len()));
+                    let errors = trn!("{n} error:", "{n} errors:", report.errors.len());
+                    ui.colored_label(ERROR, errors);
                     ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
                         for e in &report.errors {
                             let name = e
@@ -1383,16 +1481,21 @@ impl App {
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .unwrap_or_default();
-                            ui.label(format!("{name} ({}): {}", e.stage, e.error));
+                            let during = match e.stage {
+                                "analyze" => tr!("analysis"),
+                                "output" => tr!("output"),
+                                other => other,
+                            };
+                            ui.label(format!("{name} ({during}): {}", e.error));
                         }
                     });
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Open Folder").clicked() {
+                    if ui.button(tr!("Open Folder")).clicked() {
                         open_folder(&out_dir);
                     }
-                    close = ui.button("Close").clicked();
+                    close = ui.button(tr!("Close")).clicked();
                 });
             });
         (open && !close).then_some(Dialog::Report {
@@ -1405,7 +1508,8 @@ impl App {
     fn log_dialog(&mut self, ctx: &Context) -> Option<Dialog> {
         let mut open = true;
         let mut clear = false;
-        egui::Window::new("Log")
+        egui::Window::new(tr!("Log"))
+            .id(egui::Id::unique("log"))
             .default_size([560.0, 320.0])
             .open(&mut open)
             .show(ctx, |ui| {
@@ -1422,7 +1526,7 @@ impl App {
                             ui.label(t);
                         }
                     });
-                clear = ui.button("Clear").clicked();
+                clear = ui.button(tr!("Clear")).clicked();
             });
         if clear {
             self.log.clear();
@@ -1431,15 +1535,27 @@ impl App {
     }
 }
 
+/// The themes, as words: the icons of egui's own theme buttons are not in its fonts.
+fn theme_menu(ui: &mut Ui) {
+    let mut theme = ui.ctx().options(|o| o.theme_preference);
+    let before = theme;
+    ui.radio_value(&mut theme, egui::ThemePreference::System, tr!("System"));
+    ui.radio_value(&mut theme, egui::ThemePreference::Light, tr!("Light"));
+    ui.radio_value(&mut theme, egui::ThemePreference::Dark, tr!("Dark"));
+    if theme != before {
+        ui.ctx().set_theme(theme);
+    }
+}
+
 fn error_dialog(ctx: &Context, text: String) -> Option<Dialog> {
     let mut ok = false;
     let r = egui::Modal::new(egui::Id::unique("error")).show(ctx, |ui| {
         ui.set_max_width(460.0);
-        ui.heading("Something went wrong");
+        ui.heading(tr!("Something went wrong"));
         ui.add_space(6.0);
         ui.label(&text);
         ui.add_space(10.0);
-        ok = ui.button("OK").clicked();
+        ok = ui.button(tr!("OK")).clicked();
     });
     (!ok && !r.should_close()).then_some(Dialog::Error(text))
 }
@@ -1463,8 +1579,12 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
     let count = doc.list(stage).len();
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let what = if stage.per_image() { "images" } else { "pages" };
-        ui.label(RichText::new(format!("{count} {what}")).strong());
+        let what = if stage.per_image() {
+            trn!("{n} image", "{n} images", count)
+        } else {
+            trn!("{n} page", "{n} pages", count)
+        };
+        ui.label(RichText::new(what).strong());
         if !stage.per_image() {
             let before = doc.order;
             ComboBox::from_id_salt("order")
@@ -1476,7 +1596,7 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
                     }
                 })
                 .response
-                .on_hover_text("Sort the pages to find those that need a look");
+                .on_hover_text(tr!("Sort the pages to find those that need a look"));
             if doc.order != before {
                 doc.scroll_to_current = true;
             }
@@ -1602,18 +1722,17 @@ fn paint_row(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let side = match entry.sub {
-        SubPage::Single => "",
-        SubPage::Left => " · left",
-        SubPage::Right => " · right",
+        SubPage::Single => None,
+        SubPage::Left => Some(tr!("left")),
+        SubPage::Right => Some(tr!("right")),
     };
     let max_chars = ((rect.width() - 16.0) / 6.6) as usize;
-    let label = if stage.per_image() {
-        elide(&name, max_chars)
-    } else {
-        format!(
-            "{}{side}",
-            elide(&name, max_chars.saturating_sub(side.chars().count()))
-        )
+    let label = match side {
+        Some(side) if !stage.per_image() => {
+            let room = max_chars.saturating_sub(side.chars().count() + 3);
+            format!("{} · {side}", elide(&name, room))
+        }
+        _ => elide(&name, max_chars),
     };
     let color = if current {
         visuals.selection.stroke.color
