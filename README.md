@@ -328,6 +328,11 @@ Not ported yet:
 Differences:
 
 - 16 more [threshold methods](#threshold-methods), from scantailor-experimental.
+- The resolution stored in each input file is used, as in Universal's GUI. A resolution below
+  150 DPI is not: cameras and screen programs write 72 or 96, which would make the output many
+  times larger than the scan, so such files get the default resolution (`--dpi`, 600) like files
+  without one, and a warning. Universal's GUI only marks such a value as too small. A file
+  resolution at which the image would be larger than 500 mm is used, with a warning.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
 - When several skew angles score the same, the middle one is taken.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.

@@ -48,6 +48,25 @@ impl Dpi {
         (20..=10_000).contains(&self.x) && (20..=10_000).contains(&self.y)
     }
 
+    /// The lowest resolution taken from a file's metadata (`DPI_TOO_SMALL` of the original's
+    /// `ImageMetadata::dpiStatus()`). Cameras and screen programs write 72 or 96, and such a
+    /// value would make the output many times larger than the scan.
+    pub const MIN_FROM_FILE: u32 = 150;
+
+    /// Whether a resolution found in a file's metadata is used: plausible, and at least
+    /// [`Dpi::MIN_FROM_FILE`] on both axes.
+    pub fn is_usable_from_file(&self) -> bool {
+        self.is_plausible() && self.min() >= Self::MIN_FROM_FILE
+    }
+
+    /// Physical size of `width x height` pixels at this resolution, millimeters.
+    pub fn size_mm(&self, width: u32, height: u32) -> (f64, f64) {
+        (
+            width as f64 * 25.4 / self.x.max(1) as f64,
+            height as f64 * 25.4 / self.y.max(1) as f64,
+        )
+    }
+
     pub fn max(&self) -> u32 {
         self.x.max(self.y)
     }
@@ -63,8 +82,11 @@ pub struct SourceImage {
     pub path: PathBuf,
     pub gray: GrayImage,
     pub color: Option<RgbImage>,
-    /// Resolution from the file metadata, if present and plausible.
+    /// Resolution from the file metadata, if present and usable ([`Dpi::is_usable_from_file`]).
     pub dpi_from_file: Option<Dpi>,
+    /// Resolution in the file metadata that is not used because it is too low (or out of
+    /// range) to be the resolution of a scan.
+    pub ignored_file_dpi: Option<Dpi>,
 }
 
 impl SourceImage {
@@ -91,9 +113,13 @@ pub fn is_supported_input(path: &Path) -> bool {
 
 /// Loads an image file. Multi-page TIFFs: only the first page is read for now.
 pub fn load_image(path: &Path) -> Result<SourceImage> {
-    let img = image::ImageReader::open(path)
+    let mut reader = image::ImageReader::open(path)
         .with_context(|| format!("cannot open {}", path.display()))?
-        .with_guessed_format()?
+        .with_guessed_format()?;
+    // The decoders refuse images above 512 MiB by default, and scans can be larger: an A3 page
+    // in color at 1200 DPI takes 835 MB. Universal lifts Qt 6's allocation limit the same way.
+    reader.no_limits();
+    let img = reader
         .decode()
         .with_context(|| format!("cannot decode {}", path.display()))?;
     let (gray, color) = match img {
@@ -120,12 +146,16 @@ pub fn load_image(path: &Path) -> Result<SourceImage> {
             }
         }
     };
-    let dpi_from_file = read_dpi(path).ok().flatten().filter(Dpi::is_plausible);
+    let file_dpi = read_dpi(path).ok().flatten();
+    let dpi_from_file = file_dpi.filter(Dpi::is_usable_from_file);
+    // 0 and 1 mean "unknown" (`DPI_UNDEFINED`): nothing to report.
+    let ignored_file_dpi = file_dpi.filter(|d| dpi_from_file.is_none() && d.min() > 1);
     Ok(SourceImage {
         path: path.to_path_buf(),
         gray,
         color,
         dpi_from_file,
+        ignored_file_dpi,
     })
 }
 
@@ -616,6 +646,52 @@ mod tests {
         )
         .unwrap();
         assert_eq!(load_image(&p).unwrap().gray, g);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A resolution below 150 DPI in a file is not taken; 150 is.
+    #[test]
+    fn low_resolution_in_file_is_ignored() {
+        let dir = std::env::temp_dir().join(format!("st-io-lowdpi-{}", std::process::id()));
+        let g = OutputImage::Gray(GrayImage::new(40, 30));
+        for (dpi, used) in [
+            (72, false),
+            (96, false),
+            (149, false),
+            (150, true),
+            (300, true),
+        ] {
+            for fmt in [OutputFormat::Png, OutputFormat::Tiff] {
+                let p = dir.join(format!("g{dpi}.{}", fmt.extension()));
+                save_image(&g, &p, fmt, Dpi::square(dpi), TiffCompression::Lzw).unwrap();
+                let back = load_image(&p).unwrap();
+                let d = Some(Dpi::square(dpi));
+                if used {
+                    assert_eq!(
+                        (back.dpi_from_file, back.ignored_file_dpi),
+                        (d, None),
+                        "{p:?}"
+                    );
+                } else {
+                    assert_eq!(
+                        (back.dpi_from_file, back.ignored_file_dpi),
+                        (None, d),
+                        "{p:?}"
+                    );
+                }
+            }
+        }
+        // One low axis is enough to ignore the resolution.
+        let p = dir.join("g300x100.tif");
+        save_image(
+            &g,
+            &p,
+            OutputFormat::Tiff,
+            Dpi::new(300, 100),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        assert_eq!(load_image(&p).unwrap().dpi_from_file, None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

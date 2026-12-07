@@ -510,6 +510,33 @@ impl Project {
         let pimg = self.image(idx)?;
         let opts = &self.options;
         let (dpi, dpi_source) = self.effective_dpi(pimg, src.dpi_from_file);
+        if dpi_source == DpiSource::Default
+            && let Some(d) = src.ignored_file_dpi
+        {
+            log::warn!(
+                "{}: the file gives {}x{} DPI, too low for a scan (cameras and screen programs \
+                 write 72 or 96); assuming {}x{} DPI instead (set the image's resolution if it \
+                 is another one)",
+                pimg.path.display(),
+                d.x,
+                d.y,
+                dpi.x,
+                dpi.y
+            );
+        }
+        if dpi_source == DpiSource::File {
+            // `DPI_TOO_SMALL_FOR_THIS_PIXEL_SIZE` of the original: most likely a wrong resolution.
+            let (w_mm, h_mm) = dpi.size_mm(src.width(), src.height());
+            if w_mm.max(h_mm) > 500.0 {
+                log::warn!(
+                    "{}: at the {}x{} DPI of the file the image is {w_mm:.0}x{h_mm:.0} mm; if \
+                     that resolution is wrong, set the image's resolution",
+                    pimg.path.display(),
+                    dpi.x,
+                    dpi.y
+                );
+            }
+        }
         let orientation = pimg.overrides.orientation.unwrap_or(opts.orientation);
         let geom = ImageGeometry {
             orig_width: src.width(),

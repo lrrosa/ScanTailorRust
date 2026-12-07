@@ -192,6 +192,41 @@ fn color_output_and_overrides() {
     assert_eq!(loaded, project);
 }
 
+/// A camera's 72 DPI is not taken as the resolution of the scan: the default is used, so the
+/// page keeps its real size instead of becoming four times as large on each side.
+#[test]
+fn low_resolution_in_file_gives_the_default() {
+    let tmp = TempDir::new("lowdpi");
+    let path = tmp.0.join("camera.png");
+    let img = sample::spread(150, 0.0, false);
+    save_image(
+        &OutputImage::Gray(img.to_gray()),
+        &path,
+        OutputFormat::Png,
+        Dpi::square(72),
+        TiffCompression::Lzw,
+    )
+    .unwrap();
+    let mut options = ProcessingOptions {
+        default_input_dpi: Dpi::square(150),
+        ..Default::default()
+    };
+    options.output.dpi = Dpi::square(150);
+    let mut project = Project::new(&[path], &tmp.0.join("out"), options);
+    assert!(
+        project
+            .analyze(&Accelerator::cpu(), None, false, 1)
+            .is_empty()
+    );
+    let a = project.analysis(0).unwrap();
+    assert_eq!(a.dpi, Dpi::square(150));
+    assert_eq!(a.dpi_source, scantailor_core::project::DpiSource::Default);
+    // The spread is 11 inches wide: two pages of about 5.5 inches, not 23.
+    for plan in project.plan() {
+        assert!(plan.size_mm[0] < 6.0 * 25.4, "{:?}", plan.size_mm);
+    }
+}
+
 #[test]
 fn blank_page_gets_the_size_of_the_others() {
     let tmp = TempDir::new("blank");

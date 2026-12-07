@@ -471,7 +471,7 @@ fn options_schema() -> Value {
         "type": "object",
         "description": "Processing options, any subset of them (omitted fields keep their value, null resets one to its default).",
         "properties": {
-            "default_input_dpi": dpi_schema("Resolution assumed for images whose files have none (default 600)."),
+            "default_input_dpi": dpi_schema("Resolution assumed for images whose files have none, or one below 150 (default 600)."),
             "force_input_dpi": nullable(dpi_schema("Resolution that replaces the one of every input file (default null).")),
             "orientation": {
                 "enum": ["none", "right", "upside_down", "left"],

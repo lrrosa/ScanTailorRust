@@ -103,7 +103,7 @@ struct Cli {
     match_layout: Option<bool>,
 
     // ---- Stage 6: output
-    /// Input resolution for files that don't store one (default 600).
+    /// Input resolution for files that store none, or one below 150 (default 600).
     #[arg(long)]
     dpi: Option<u32>,
     #[arg(long)]
