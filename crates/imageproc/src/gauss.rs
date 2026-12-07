@@ -1,0 +1,241 @@
+//! Gaussian blur of gray images. Port of `gaussBlur()` from `imageproc/GaussBlur` (as found in
+//! the scantailor-experimental fork, where several threshold methods use it).
+//!
+//! It is the recursive filter of I. T. Young and L. J. van Vliet, "Recursive implementation of
+//! the Gaussian filter" (Signal Processing 44, 1995): a causal and an anti-causal third-order
+//! pass down every column, then along every row, so the cost per pixel does not depend on the
+//! standard deviation. Like the original it computes in `f32`, assumes that the image continues
+//! with its edge values, and rounds the result to the nearest gray level.
+
+use rayon::prelude::*;
+
+use crate::gray::GrayImage;
+
+/// Columns filtered together by one worker in the vertical pass.
+const STRIP: usize = 64;
+
+/// Coefficients of the recursive filter (`gauss_blur_impl::FilterParams`).
+#[derive(Clone, Copy, Debug)]
+struct FilterParams {
+    a1: f32,
+    a2: f32,
+    a3: f32,
+    /// `1 / B`: the steady-state gain of one pass, used for the initial conditions.
+    a: f32,
+    b: f32,
+}
+
+impl FilterParams {
+    fn new(sigma: f32) -> Self {
+        let q = sigma_to_q(sigma);
+        let q2 = q * q;
+        let q3 = q2 * q;
+        // Formula 8c of the paper.
+        let b0 = 1.57825 + 2.44413 * q + 1.4281 * q2 + 0.422205 * q3;
+        let b1 = 2.44413 * q + 2.85619 * q2 + 1.26661 * q3;
+        let b2 = -1.4281 * q2 - 1.26661 * q3;
+        let b3 = 0.422205 * q3;
+        let (a1, a2, a3) = (b1 / b0, b2 / b0, b3 / b0);
+        let b = 1.0 - (a1 + a2 + a3);
+        Self {
+            a1,
+            a2,
+            a3,
+            a: 1.0 / b,
+            b,
+        }
+    }
+}
+
+/// Formula 11b of the paper.
+fn sigma_to_q(sigma: f32) -> f32 {
+    if sigma >= 2.5 {
+        0.98711 * sigma - 0.9633
+    } else {
+        3.97156 - 4.14554 * (1.0 - 0.26891 * sigma.max(0.5)).sqrt()
+    }
+}
+
+/// `RoundAndClipValueConv<uint8_t>`.
+#[inline]
+fn round_clip(v: f32) -> u8 {
+    if v < 0.0 {
+        0
+    } else if v > 255.0 {
+        255
+    } else {
+        (v as f64 + 0.5).floor() as u8
+    }
+}
+
+/// Blurs `src` with a Gaussian of standard deviation `h_sigma` horizontally and `v_sigma`
+/// vertically (`gaussBlur()`). Standard deviations below 0.5 act as 0.5, unless both are below
+/// 0.01, which returns the image unchanged.
+pub fn gauss_blur(src: &GrayImage, h_sigma: f32, v_sigma: f32) -> GrayImage {
+    assert!(
+        h_sigma >= 0.0 && v_sigma >= 0.0,
+        "gauss_blur: the standard deviation can't be negative"
+    );
+    let (w, h) = (src.width() as usize, src.height() as usize);
+    if w == 0 || h == 0 || (h_sigma < 1e-2 && v_sigma < 1e-2) {
+        return src.clone();
+    }
+
+    // Vertical pass. Each strip of columns is a buffer of `h + 6` rows of the strip's width: three
+    // rows of initial conditions on each side. The forward pass fills it, the backward pass
+    // overwrites it in place, and the rows in between are the intermediate image (still to be
+    // scaled by `B^2`).
+    let pv = FilterParams::new(v_sigma);
+    let strips: Vec<Vec<f32>> = (0..w.div_ceil(STRIP))
+        .into_par_iter()
+        .map(|s| {
+            let x0 = s * STRIP;
+            let sw = STRIP.min(w - x0);
+            let mut buf = vec![0f32; (h + 6) * sw];
+            let first = &src.row(0)[x0..x0 + sw];
+            for r in 0..3 {
+                for (b, &v) in buf[r * sw..(r + 1) * sw].iter_mut().zip(first) {
+                    *b = v as f32 * pv.a;
+                }
+            }
+            for y in 0..h {
+                let input = &src.row(y as u32)[x0..x0 + sw];
+                let (done, rest) = buf.split_at_mut((y + 3) * sw);
+                let (w3, w2, w1) = (
+                    &done[y * sw..],
+                    &done[(y + 1) * sw..],
+                    &done[(y + 2) * sw..],
+                );
+                for (i, out) in rest[..sw].iter_mut().enumerate() {
+                    *out = input[i] as f32 + pv.a1 * w1[i] + pv.a2 * w2[i] + pv.a3 * w3[i];
+                }
+            }
+            let (body, tail) = buf.split_at_mut((h + 3) * sw);
+            let last = &body[(h + 2) * sw..];
+            for r in 0..3 {
+                for (t, &v) in tail[r * sw..(r + 1) * sw].iter_mut().zip(last) {
+                    *t = v * pv.a;
+                }
+            }
+            for y in (0..h).rev() {
+                let (head, next) = buf.split_at_mut((y + 4) * sw);
+                let cur = &mut head[(y + 3) * sw..];
+                let (n1, n2, n3) = (&next[..sw], &next[sw..2 * sw], &next[2 * sw..3 * sw]);
+                for (i, c) in cur.iter_mut().enumerate() {
+                    *c = *c + pv.a1 * n1[i] + pv.a2 * n2[i] + pv.a3 * n3[i];
+                }
+            }
+            buf
+        })
+        .collect();
+    let vb2 = pv.b * pv.b;
+
+    // Horizontal pass, row by row, from the scaled intermediate image.
+    let ph = FilterParams::new(h_sigma);
+    let hb2 = ph.b * ph.b;
+    let mut out = vec![0u8; w * h];
+    out.par_chunks_mut(w).enumerate().for_each_init(
+        || (vec![0f32; w], vec![0f32; w + 6]),
+        |(line, wbuf), (y, out_row)| {
+            for (s, strip) in strips.iter().enumerate() {
+                let x0 = s * STRIP;
+                let sw = STRIP.min(w - x0);
+                let row = &strip[(y + 3) * sw..(y + 4) * sw];
+                for (l, &v) in line[x0..x0 + sw].iter_mut().zip(row) {
+                    *l = v * vb2;
+                }
+            }
+            let first = line[0] * ph.a;
+            wbuf[..3].fill(first);
+            for x in 0..w {
+                wbuf[x + 3] = line[x] + ph.a1 * wbuf[x + 2] + ph.a2 * wbuf[x + 1] + ph.a3 * wbuf[x];
+            }
+            let last = wbuf[w + 2] * ph.a;
+            wbuf[w + 3..].fill(last);
+            for x in (0..w).rev() {
+                let v =
+                    wbuf[x + 3] + ph.a1 * wbuf[x + 4] + ph.a2 * wbuf[x + 5] + ph.a3 * wbuf[x + 6];
+                wbuf[x + 3] = v;
+                out_row[x] = round_clip(v * hb2);
+            }
+        },
+    );
+    GrayImage::from_raw(src.width(), src.height(), out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Standard normal cumulative distribution (Abramowitz-Stegun 7.1.26 for erf).
+    fn phi(z: f64) -> f64 {
+        let x = z.abs() / std::f64::consts::SQRT_2;
+        let t = 1.0 / (1.0 + 0.3275911 * x);
+        let erf = 1.0
+            - t * (0.254829592
+                + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+                * (-x * x).exp();
+        if z >= 0.0 {
+            0.5 * (1.0 + erf)
+        } else {
+            0.5 * (1.0 - erf)
+        }
+    }
+
+    #[test]
+    fn keeps_flat_images() {
+        let g = GrayImage::filled(150, 70, 173);
+        assert_eq!(gauss_blur(&g, 7.0, 7.0), g);
+        assert_eq!(gauss_blur(&g, 0.0, 0.0), g);
+    }
+
+    #[test]
+    fn step_edge_follows_the_normal_cdf() {
+        // A vertical edge between 0 and 255 at x = 100 (plus a few rows, which a flat column
+        // leaves alone but for rounding). The blurred profile is about
+        // 255 * Phi((x + 0.5 - 100) / sigma): the recursive filter is an approximation, off by
+        // up to 3.3 levels here, and by up to 7 for deviations below 2.5 (the same errors as
+        // an independent implementation of the paper's filter).
+        let (w, h) = (200u32, 9u32);
+        let mut g = GrayImage::new(w, h);
+        for y in 0..h {
+            for x in 100..w {
+                g.set(x, y, 255);
+            }
+        }
+        for sigma in [1.5f32, 4.0, 10.0] {
+            let tolerance = if sigma < 2.5 { 7.5 } else { 3.5 };
+            let b = gauss_blur(&g, sigma, sigma);
+            for x in 40..160u32 {
+                let expected = 255.0 * phi((x as f64 + 0.5 - 100.0) / sigma as f64);
+                let got = b.get(x, 4) as f64;
+                assert!(
+                    (got - expected).abs() <= tolerance,
+                    "sigma {sigma}, x {x}: {got} vs {expected:.1}"
+                );
+                assert!(b.get(x, 0).abs_diff(b.get(x, h - 1)) <= 1);
+            }
+        }
+    }
+
+    #[test]
+    fn spreads_like_a_gaussian_in_both_directions() {
+        // The blur of a bright square keeps its total brightness and is symmetric.
+        let mut g = GrayImage::new(121, 121);
+        for y in 55..66 {
+            for x in 55..66 {
+                g.set(x, y, 200);
+            }
+        }
+        let b = gauss_blur(&g, 6.0, 6.0);
+        let sum = |img: &GrayImage| img.data().iter().map(|&v| v as f64).sum::<f64>();
+        let rel = (sum(&b) - sum(&g)).abs() / sum(&g);
+        assert!(rel < 0.02, "brightness changed by {:.1}%", rel * 100.0);
+        for (dx, dy) in [(0, 9), (9, 0), (7, 7)] {
+            let a = b.get(60 + dx, 60 + dy) as i32;
+            let c = b.get(60 - dx, 60 - dy) as i32;
+            assert!((a - c).abs() <= 1, "asymmetric at ({dx}, {dy}): {a} vs {c}");
+        }
+        assert!(b.get(60, 60) < 200 && b.get(60, 60) > b.get(60, 72));
+    }
+}

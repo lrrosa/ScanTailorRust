@@ -1,5 +1,6 @@
 //! Tool definitions: names, descriptions, input schemas and annotations (`tools/list`).
 
+use scantailor_core::ThresholdMethod;
 use serde_json::{Value, json};
 
 pub struct Tool {
@@ -434,6 +435,37 @@ fn cut_line_schema() -> Value {
     })
 }
 
+/// The threshold options. The methods and their suggested windows come from
+/// [`ThresholdMethod`], so the schema follows the methods the core knows.
+fn threshold_schema() -> Value {
+    let methods: Vec<&str> = ThresholdMethod::ALL.iter().map(|m| m.name()).collect();
+    let suggested = ThresholdMethod::ALL
+        .iter()
+        .filter(|m| m.uses_window())
+        .map(|m| {
+            let (window, coef) = m.suggested_window_coef();
+            format!("{} {window}/{coef}", m.name())
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    json!({
+        "type": "object",
+        "description": "Binarization of black-and-white pages.",
+        "properties": {
+            "method": {
+                "enum": methods,
+                "description": format!(
+                    "Default otsu. otsu and mean are global and ignore window_size and coef; the \
+                     others are local. Suggested window_size/coef: {suggested}."
+                )
+            },
+            "adjustment": {"type": "integer", "description": "Negative = thinner strokes, positive = thicker (default 0)."},
+            "window_size": {"type": "integer", "description": "Window of the local methods, pixels (default 200)."},
+            "coef": {"type": "number", "description": "Coefficient of the local methods (default 0.3)."}
+        }
+    })
+}
+
 fn options_schema() -> Value {
     json!({
         "type": "object",
@@ -490,16 +522,7 @@ fn options_schema() -> Value {
                         "description": "mixed is rendered like color_grayscale for now."
                     },
                     "dpi": dpi_schema("Output resolution (default 600)."),
-                    "threshold": {
-                        "type": "object",
-                        "description": "Binarization of black-and-white pages.",
-                        "properties": {
-                            "method": {"enum": ["otsu", "sauvola", "wolf", "window", "bradley", "grad", "edgeplus", "blurdiv", "edgediv"]},
-                            "adjustment": {"type": "integer", "description": "Negative = thinner strokes, positive = thicker (default 0)."},
-                            "window_size": {"type": "integer", "description": "Window of the local methods, pixels (default 200)."},
-                            "coef": {"type": "number", "description": "Coefficient of the local methods (default 0.3)."}
-                        }
-                    },
+                    "threshold": threshold_schema(),
                     "despeckle": {"enum": ["cautious", "normal", "aggressive", null], "description": "Speck removal of black-and-white pages; null = off."},
                     "white_margins": {"type": "boolean", "description": "Color/grayscale pages: paint everything outside the content white."},
                     "normalize_illumination": {"type": "boolean", "description": "Color/grayscale pages: even out the lighting (needs white_margins)."},
@@ -509,4 +532,28 @@ fn options_schema() -> Value {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn threshold_schema_lists_every_method() {
+        let schema = options_schema();
+        let method =
+            &schema["properties"]["output"]["properties"]["threshold"]["properties"]["method"];
+        let names: Vec<&str> = method["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(names.len(), ThresholdMethod::ALL.len());
+        for (name, m) in names.iter().zip(ThresholdMethod::ALL) {
+            assert_eq!(ThresholdMethod::parse(name), Some(m));
+        }
+        let description = method["description"].as_str().unwrap();
+        assert!(description.contains("niblack 201/0.2") && description.contains("lcam 11/0.75"));
+    }
 }
