@@ -101,6 +101,52 @@ impl SubPage {
 }
 
 impl SplitLayout {
+    /// Checks a manual split, so that it gives no empty or crossed page (the cuts that
+    /// `PageLayoutAdapter::correctPageLayoutType` of Universal's PR #167 rejects): cutter lines
+    /// within the image, a split line that is not on an edge, and the left cutter of an offcut
+    /// layout left of the right one at the top and at the bottom (they may meet at one end).
+    pub fn check(&self) -> Result<(), String> {
+        let lines = match self {
+            SplitLayout::SinglePageUncut => vec![],
+            SplitLayout::SinglePageCut { left, right } => vec![*left, *right],
+            SplitLayout::TwoPages { split } => vec![*split],
+        };
+        if !lines
+            .iter()
+            .all(|l| (0.0..=1.0).contains(&l.top) && (0.0..=1.0).contains(&l.bottom))
+        {
+            return Err("cutter lines are fractions of the image width, within 0..1".into());
+        }
+        match *self {
+            SplitLayout::SinglePageUncut => Ok(()),
+            SplitLayout::TwoPages { split } => {
+                if split.top.max(split.bottom) <= 0.0 || split.top.min(split.bottom) >= 1.0 {
+                    Err(
+                        "the split line lies on an edge of the image, so one page would be \
+                         empty; use single_page_uncut for one page"
+                            .into(),
+                    )
+                } else {
+                    Ok(())
+                }
+            }
+            SplitLayout::SinglePageCut { left, right } => {
+                let (top, bottom) = (right.top - left.top, right.bottom - left.bottom);
+                if top < 0.0 || bottom < 0.0 {
+                    Err(
+                        "the left cutter must be left of the right one at the top and at the \
+                         bottom (they cross or are swapped)"
+                            .into(),
+                    )
+                } else if top == 0.0 && bottom == 0.0 {
+                    Err("the two cutters are the same line, so the page would be empty".into())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
     pub fn layout_type(&self) -> LayoutType {
         match self {
             SplitLayout::SinglePageUncut => LayoutType::SinglePageUncut,
@@ -498,5 +544,42 @@ mod tests {
         assert_eq!(pages[0].0, SubPage::Right);
         assert_eq!(pages[0].1[0], PointF::new(100.0, 0.0));
         assert_eq!(pages[1].1[2], PointF::new(100.0, 100.0));
+    }
+
+    #[test]
+    fn manual_cuts_that_leave_no_page_are_rejected() {
+        let line = |top, bottom| CutLine { top, bottom };
+        let two = |top, bottom| SplitLayout::TwoPages {
+            split: line(top, bottom),
+        };
+        let cut = |left, right| SplitLayout::SinglePageCut { left, right };
+        let ok = [
+            SplitLayout::SinglePageUncut,
+            two(0.5, 0.5),
+            two(0.0, 0.3), // a slanted line from a corner still leaves two pages
+            two(1.0, 0.7),
+            cut(line(0.1, 0.2), line(0.8, 0.9)),
+            cut(line(0.4, 0.2), line(0.4, 0.9)), // the cutters meet at the top
+            cut(CutLine::vertical(0.0), CutLine::vertical(1.0)),
+        ];
+        for l in ok {
+            assert_eq!(l.check(), Ok(()), "{l:?}");
+        }
+        let bad = [
+            (two(0.0, 0.0), "edge"),
+            (two(1.0, 1.0), "edge"),
+            (two(-0.1, 0.5), "within 0..1"),
+            (two(0.5, 1.2), "within 0..1"),
+            (cut(line(0.7, 0.7), line(0.3, 0.3)), "cross or are swapped"),
+            (cut(line(0.2, 0.6), line(0.4, 0.4)), "cross or are swapped"),
+            (
+                cut(CutLine::vertical(0.5), CutLine::vertical(0.5)),
+                "same line",
+            ),
+        ];
+        for (l, why) in bad {
+            let e = l.check().expect_err(&format!("{l:?} accepted"));
+            assert!(e.contains(why), "{l:?}: {e}");
+        }
     }
 }

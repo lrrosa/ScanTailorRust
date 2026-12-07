@@ -341,6 +341,9 @@ Differences:
 - When several skew angles score the same, the middle one is taken.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.
 - Cutter lines that reach the edge of the image map exactly to the image edge.
+- A manual split that would leave an empty or crossed page (a split line on an edge, crossed or
+  equal cutters) is an error for that image, in `set_image` and in the analysis of a project,
+  instead of an empty output page; the GUI does not let a drag make one.
 
 ## Debugging
 

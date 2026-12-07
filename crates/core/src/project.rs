@@ -597,7 +597,12 @@ impl Project {
 
         let layout_type = pimg.overrides.layout.unwrap_or(opts.layout);
         let (split, split_detected) = match pimg.overrides.split {
-            Some(s) => (s, false),
+            // A hand-written project or an older version can hold any cut.
+            Some(s) => {
+                s.check()
+                    .map_err(|e| anyhow!("invalid manual split: {e}"))?;
+                (s, false)
+            }
             None => (
                 split::detect_split(&gray, threshold, layout_type),
                 layout_type != LayoutType::SinglePageUncut,

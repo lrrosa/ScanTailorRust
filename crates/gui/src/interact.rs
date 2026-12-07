@@ -149,14 +149,24 @@ fn split_handles(ui: &Ui, doc: &mut Doc, idx: usize, scene: &Scene, xf: &Xf) {
         }
     }
     if changed {
+        // Keep a page between the lines and on either side of a split line, so that the cut
+        // passes `SplitLayout::check`.
+        const GAP: f64 = 0.01;
         let new = match layout {
             SplitLayout::SinglePageCut { .. } => {
-                let (mut l, r) = (lines[0], lines[1]);
-                l.top = l.top.min(r.top - 0.01);
-                l.bottom = l.bottom.min(r.bottom - 0.01);
+                let (mut l, mut r) = (lines[0], lines[1]);
+                r.top = r.top.max(GAP);
+                r.bottom = r.bottom.max(GAP);
+                l.top = l.top.min(r.top - GAP);
+                l.bottom = l.bottom.min(r.bottom - GAP);
                 SplitLayout::SinglePageCut { left: l, right: r }
             }
-            _ => SplitLayout::TwoPages { split: lines[0] },
+            _ => {
+                let mut s = lines[0];
+                s.top = s.top.clamp(GAP, 1.0 - GAP);
+                s.bottom = s.bottom.clamp(GAP, 1.0 - GAP);
+                SplitLayout::TwoPages { split: s }
+            }
         };
         doc.live.split = Some((idx, new));
     }
@@ -656,6 +666,27 @@ mod tests {
             "{split:?} -> {moved:?}, expected +{dx}"
         );
         assert!(f.doc.live.split.is_none() && f.doc.live.split_base.is_none());
+    }
+
+    #[test]
+    fn a_split_line_dragged_off_the_image_keeps_two_pages() {
+        let mut f = fixture("split-edge");
+        let (scene, xf) = f.shown(Stage::Split);
+        let idx = f.doc.current.image;
+        let Some(SplitLayout::TwoPages { split }) = f.doc.split_of(idx) else {
+            panic!("expected two pages: {:?}", f.doc.split_of(idx));
+        };
+        let (w, h) = (scene.rect.w, scene.rect.h);
+        let mid = xf.pos(PointF::new((split.top + split.bottom) / 2.0 * w, h / 2.0));
+        f.drag(Stage::Split, mid, mid - vec2(5000.0, 0.0));
+        let Some(moved) = f.doc.project.images[idx].overrides.split else {
+            panic!("the split was not set");
+        };
+        assert_eq!(moved.check(), Ok(()), "{moved:?}");
+        let SplitLayout::TwoPages { split: moved } = moved else {
+            panic!("expected two pages: {moved:?}");
+        };
+        assert!(moved.top.min(moved.bottom) > 0.0, "{moved:?}");
     }
 
     #[test]

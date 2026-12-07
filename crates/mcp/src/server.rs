@@ -750,18 +750,7 @@ fn file_name(p: &Path) -> String {
 }
 
 fn check_split(s: &SplitLayout) -> Result<()> {
-    let lines = match s {
-        SplitLayout::SinglePageUncut => vec![],
-        SplitLayout::SinglePageCut { left, right } => vec![*left, *right],
-        SplitLayout::TwoPages { split } => vec![*split],
-    };
-    for l in lines {
-        ensure!(
-            (0.0..=1.0).contains(&l.top) && (0.0..=1.0).contains(&l.bottom),
-            "cutter lines are fractions of the image width, within 0..1"
-        );
-    }
-    Ok(())
+    s.check().map_err(|e| anyhow!(e))
 }
 
 // ---- results --------------------------------------------------------------------------------
