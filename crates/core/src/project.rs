@@ -262,6 +262,30 @@ fn absolute(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// The folder of a project file, absolute; that of `book.json` is the current folder.
+fn project_dir(file: &Path) -> PathBuf {
+    let parent = file
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    absolute(parent)
+}
+
+/// `path` relative to `base` with `/` separators when it lies inside `base` (`.` for `base`
+/// itself), else `path` unchanged: a project folder can then move with its scans and be opened
+/// on another system.
+fn relative_to(path: &Path, base: &Path) -> PathBuf {
+    let Ok(rel) = absolute(path).strip_prefix(base).map(Path::to_path_buf) else {
+        return path.to_path_buf();
+    };
+    let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
+    match parts {
+        Some(p) if p.is_empty() => PathBuf::from("."),
+        Some(p) => PathBuf::from(p.join("/")),
+        None => path.to_path_buf(),
+    }
+}
+
 impl Project {
     pub fn new(inputs: &[PathBuf], output_dir: &Path, options: ProcessingOptions) -> Self {
         Self {
@@ -290,20 +314,28 @@ impl Project {
                 p.version
             );
         }
-        let base = absolute(path.parent().unwrap_or(Path::new(".")));
+        let base = project_dir(path);
         for img in &mut p.images {
             if img.path.is_relative() {
-                img.path = base.join(&img.path);
+                img.path = absolute(&base.join(&img.path));
             }
         }
         if p.output_dir.is_relative() {
-            p.output_dir = base.join(&p.output_dir);
+            p.output_dir = absolute(&base.join(&p.output_dir));
         }
         Ok(p)
     }
 
+    /// Writes the project file. Paths inside its folder are written relative to it, the others
+    /// as they are.
     pub fn save(&self, path: &Path) -> Result<()> {
-        let text = serde_json::to_string_pretty(self)?;
+        let base = project_dir(path);
+        let mut saved = self.clone();
+        for img in &mut saved.images {
+            img.path = relative_to(&img.path, &base);
+        }
+        saved.output_dir = relative_to(&saved.output_dir, &base);
+        let text = serde_json::to_string_pretty(&saved)?;
         let tmp = path.with_extension("tmp~");
         std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
         std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))?;
@@ -1009,5 +1041,67 @@ mod tests {
         assert_eq!(name(0, SubPage::Single), "001_0.tif");
         assert_eq!(name(1, SubPage::Left), "001_1_1L.tif");
         assert_eq!(name(2, SubPage::Right), "002_2R.tif");
+    }
+
+    /// Paths inside the project folder are saved relative to it, so the folder can move.
+    #[test]
+    fn saved_paths_are_relative_to_the_project() {
+        let tmp = std::env::temp_dir().join(format!("st-proj-rel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let book = tmp.join("book");
+        std::fs::create_dir_all(&book).unwrap();
+        let outside = absolute(&tmp.join("elsewhere").join("x.png"));
+        let p = Project::new(
+            &[book.join("scans").join("001.png"), outside.clone()],
+            &book.join("out"),
+            ProcessingOptions::default(),
+        );
+        let file = book.join("book.json");
+        p.save(&file).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(json["output_dir"], "out");
+        assert_eq!(json["images"][0]["path"], "scans/001.png");
+        assert_eq!(json["images"][1]["path"], outside.to_str().unwrap());
+        // Saving does not change the project in memory, and loading gives it back.
+        assert_eq!(
+            p.images[0].path,
+            absolute(&book.join("scans").join("001.png"))
+        );
+        assert_eq!(Project::load(&file).unwrap(), p);
+
+        // The folder moves with its scans.
+        let moved = tmp.join("moved");
+        std::fs::rename(&book, &moved).unwrap();
+        let q = Project::load(&moved.join("book.json")).unwrap();
+        assert_eq!(
+            q.images[0].path,
+            absolute(&moved.join("scans").join("001.png"))
+        );
+        assert_eq!(q.output_dir, absolute(&moved.join("out")));
+
+        // A project saved in its output folder: the output folder is ".".
+        std::fs::create_dir_all(moved.join("out")).unwrap();
+        q.save(&moved.join("out").join("p.json")).unwrap();
+        let json: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(moved.join("out").join("p.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["output_dir"], ".");
+        assert_eq!(
+            Project::load(&moved.join("out").join("p.json"))
+                .unwrap()
+                .output_dir,
+            absolute(&moved.join("out"))
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn the_folder_of_a_bare_file_name_is_the_current_one() {
+        assert_eq!(
+            project_dir(Path::new("book.json")),
+            absolute(Path::new("."))
+        );
     }
 }

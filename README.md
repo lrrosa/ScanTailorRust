@@ -231,6 +231,10 @@ paths and the output directory are relative to the project file:
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line.
 
+When a project is saved, the paths inside its folder are written relative to it, with `/`, so
+the folder can be moved, or opened on another system, together with its scans. Paths outside
+the folder are written as they are.
+
 ## MCP server
 
 `scantailor-mcp` speaks MCP over stdio (protocol revisions 2024-11-05 to 2025-11-25). It keeps
