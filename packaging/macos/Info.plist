@@ -11,6 +11,8 @@
 	<string>io.github.lrrosa.ScanTailorRust</string>
 	<key>CFBundleExecutable</key>
 	<string>scantailor-gui</string>
+	<key>CFBundleIconFile</key>
+	<string>scantailor-rust.icns</string>
 	<key>CFBundleShortVersionString</key>
 	<string>@VERSION@</string>
 	<key>CFBundleVersion</key>

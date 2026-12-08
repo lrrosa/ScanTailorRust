@@ -52,3 +52,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 [target.'cfg(unix)'.dependencies]
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
+
+# The icon and the version information of scantailor-gui.exe (see build.rs).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

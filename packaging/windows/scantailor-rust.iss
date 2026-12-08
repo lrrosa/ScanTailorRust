@@ -41,6 +41,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 ChangesEnvironment=yes
 UninstallDisplayIcon={app}\{#AppExe}
+; Made from packaging/icons/scantailor-rust.svg, like the icon of scantailor-gui.exe.
+SetupIconFile=..\icons\scantailor-rust.ico
 WizardStyle=modern
 ShowLanguageDialog=auto
 Compression=lzma2/max

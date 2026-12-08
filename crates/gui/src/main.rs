@@ -171,6 +171,17 @@ fn init_logging() {
     b.parse_default_env().init();
 }
 
+/// The icon of the window and of the taskbar, made from `packaging/icons/scantailor-rust.svg`.
+/// On macOS it is the icon of the Dock, in place of the one of the application bundle: the same
+/// one, with the margins of macOS icons.
+fn window_icon() -> egui::IconData {
+    #[cfg(target_os = "macos")]
+    let png = include_bytes!("../../../packaging/icons/png/scantailor-rust-macos-512.png");
+    #[cfg(not(target_os = "macos"))]
+    let png = include_bytes!("../../../packaging/icons/png/scantailor-rust-256.png");
+    eframe::icon_data::from_png_bytes(png).expect("the icon is a PNG")
+}
+
 fn main() -> ExitCode {
     init_logging();
     // The language of the messages below; the application chooses again with its settings.
@@ -200,6 +211,7 @@ fn main() -> ExitCode {
     let viewport = egui::ViewportBuilder::default()
         .with_title("ScanTailor")
         .with_app_id("scantailor-rust")
+        .with_icon(window_icon())
         .with_inner_size(args.size.unwrap_or([1440.0, 900.0]))
         .with_min_inner_size([800.0, 500.0])
         .with_drag_and_drop(true);
@@ -250,6 +262,14 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Args, String> {
         parse_args(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn window_icon_is_square() {
+        let icon = window_icon();
+        assert!(icon.width >= 256);
+        assert_eq!(icon.width, icon.height);
+        assert_eq!(icon.rgba.len(), 4 * (icon.width * icon.height) as usize);
     }
 
     #[test]

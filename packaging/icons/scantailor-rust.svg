@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>ScanTailor Rust</title>
+  <!-- The application icon: a scanned page, crooked, over the straight page that it becomes and
+       its crop marks. The files of the programs and the packages are made from it by make-icons
+       (see make-icons/src/main.rs). -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a6f93"/>
+      <stop offset="1" stop-color="#16435e"/>
+    </linearGradient>
+  </defs>
+  <!-- The tile: 240 of the 256 units; make-icons relies on it for the margins of macOS. -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#tile)"/>
+  <!-- The page as it comes out: straight. -->
+  <rect x="78" y="58" width="100" height="140" rx="5" fill="#ffffff" fill-opacity="0.5"/>
+  <!-- The page as scanned: crooked, with its text. -->
+  <g transform="rotate(-10 128 128)">
+    <rect x="78" y="58" width="100" height="140" rx="5" fill="#fbfaf6"/>
+    <g fill="#9fb3c2">
+      <rect x="92" y="78" width="72" height="9" rx="4.5"/>
+      <rect x="92" y="96" width="72" height="9" rx="4.5"/>
+      <rect x="92" y="114" width="72" height="9" rx="4.5"/>
+      <rect x="92" y="132" width="46" height="9" rx="4.5"/>
+      <rect x="92" y="156" width="72" height="9" rx="4.5"/>
+      <rect x="92" y="174" width="58" height="9" rx="4.5"/>
+    </g>
+  </g>
+  <!-- The crop marks, around the straight page. -->
+  <g fill="none" stroke="#f39331" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M58 74V38H94"/>
+    <path d="M162 38H198V74"/>
+    <path d="M198 182V218H162"/>
+    <path d="M94 218H58V182"/>
+  </g>
+</svg>

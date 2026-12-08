@@ -69,6 +69,9 @@ jobs:
           # Not scantailor-gui: in release builds it answers --version in a dialog.
           target\release\scantailor-cli.exe --version
           target\release\scantailor-mcp.exe --version
+          # The icon of scantailor-gui.exe is in its resources, with this description.
+          $gui = (Get-Item target\release\scantailor-gui.exe).VersionInfo
+          if ($gui.FileDescription -ne 'ScanTailor Rust') { throw "scantailor-gui.exe has no resources: $($gui | Format-List | Out-String)" }
           New-Item -ItemType Directory -Force build | Out-Null
           cargo run --release --locked -p scantailor-core --example make_sample -- build\sample.png
           target\release\scantailor-cli.exe build\sample.png build\sample-out
@@ -224,7 +227,10 @@ jobs:
           app="build/dmg/ScanTailor Rust.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp build/universal/* "$app/Contents/MacOS/"
-          cp LICENSE NOTICE-ScanTailor.txt "$app/Contents/Resources/"
+          cp LICENSE NOTICE-ScanTailor.txt packaging/icons/scantailor-rust.icns "$app/Contents/Resources/"
+          # The icon, as macOS reads it.
+          iconutil --convert iconset --output build/icon.iconset packaging/icons/scantailor-rust.icns
+          ls build/icon.iconset
           sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
           codesign --force --sign - "$app"
