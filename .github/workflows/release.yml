@@ -16,6 +16,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # The application these builds make installs the next releases itself (crates/gui/src/update.rs).
+  SCANTAILOR_SELF_UPDATE: "1"
 
 jobs:
   version:
@@ -104,6 +106,19 @@ jobs:
           if (-not (Test-Path "$dir\scantailor-gui.exe")) { throw 'scantailor-gui.exe was not installed' }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ScanTailor Rust.lnk")) { throw 'no Start menu shortcut' }
           if ((Get-UserPath) -notcontains $dir) { throw "$dir was not added to the PATH" }
+          if (Select-String -Path $log -SimpleMatch '-- Run entry --' -Quiet) { throw 'the installation started a program' }
+
+          # An update as the application runs it (crates/gui/src/update.rs): the same folder, the
+          # PATH as it was, and the application started again.
+          $updateLog = Join-Path $env:RUNNER_TEMP 'update.log'
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/SILENT', '/SP-', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH=1', "/LOG=`"$updateLog`""
+          if ($p.ExitCode) { Get-Content $updateLog; throw "update failed with code $($p.ExitCode)" }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\ScanTailor Rust") { throw 'the update went to another folder' }
+          if (@(Get-UserPath | Where-Object { $_ -eq $dir }).Count -ne 1) { throw "$dir is not in the PATH once" }
+          if (-not (Select-String -Path $updateLog -SimpleMatch '-- Run entry --' -Quiet)) { Get-Content $updateLog; throw 'the update did not start scantailor-gui again' }
+          # Without OpenGL it waits in a message box.
+          Get-Process scantailor-gui -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
 
           $p = Start-Process "$dir\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           if ($p.ExitCode) { throw "uninstall failed with code $($p.ExitCode)" }

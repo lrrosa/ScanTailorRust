@@ -23,6 +23,10 @@ msgid "{error}; using the CPU"
 msgstr ""
 
 #: app.rs
+msgid "ScanTailor was updated to version {version}"
+msgstr ""
+
+#: app.rs
 msgid "Opened {path} ({n} image)"
 msgid_plural "Opened {path} ({n} images)"
 msgstr[0] ""
@@ -49,6 +53,10 @@ msgid "Open Project"
 msgstr ""
 
 #: app.rs
+msgid "Cannot install the update: {error}"
+msgstr ""
+
+#: app.rs
 msgid "Output Folder"
 msgstr ""
 
@@ -63,6 +71,14 @@ msgid "Wrote {n} page in {seconds} s"
 msgid_plural "Wrote {n} pages in {seconds} s"
 msgstr[0] ""
 msgstr[1] ""
+
+#: app.rs
+msgid "Cannot check for updates: {error}"
+msgstr ""
+
+#: app.rs
+msgid "Cannot download the update: {error}"
+msgstr ""
 
 #: app.rs
 msgid "There is no page {page}."
@@ -149,6 +165,10 @@ msgid "Help"
 msgstr ""
 
 #: app.rs
+msgid "Check for Updates…"
+msgstr ""
+
+#: app.rs
 msgid "About ScanTailor…"
 msgstr ""
 
@@ -219,7 +239,15 @@ msgid "They will be lost if you do not save them."
 msgstr ""
 
 #: app.rs
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr ""
+
+#: app.rs
 msgid "Quit Without Saving"
+msgstr ""
+
+#: app.rs
+msgid "Update Without Saving"
 msgstr ""
 
 #: app.rs
@@ -325,6 +353,14 @@ msgid "Analyze all images in the background"
 msgstr ""
 
 #: app.rs
+msgid "Updates"
+msgstr ""
+
+#: app.rs
+msgid "Check for updates when ScanTailor starts"
+msgstr ""
+
+#: app.rs
 msgid "OK"
 msgstr ""
 
@@ -409,6 +445,66 @@ msgid "new, open, save"
 msgstr ""
 
 #: app.rs
+msgid "Checking for Updates"
+msgstr ""
+
+#: app.rs
+msgid "Asking GitHub for the latest version…"
+msgstr ""
+
+#: app.rs
+msgid "A New Version of ScanTailor"
+msgstr ""
+
+#: app.rs
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr ""
+
+#: app.rs
+msgid "What's new in this version"
+msgstr ""
+
+#: app.rs
+msgid "{reason} Download the new version from its page."
+msgstr ""
+
+#: app.rs
+msgid "Pages are being written: wait or cancel to update."
+msgstr ""
+
+#: app.rs
+msgid "Update Now"
+msgstr ""
+
+#: app.rs
+msgid "Open Download Page"
+msgstr ""
+
+#: app.rs
+msgid "Later"
+msgstr ""
+
+#: app.rs
+msgid "Skip This Version"
+msgstr ""
+
+#: app.rs
+msgid "Updating ScanTailor"
+msgstr ""
+
+#: app.rs
+msgid "Preparing version {version}…"
+msgstr ""
+
+#: app.rs
+msgid "Downloading version {version}…"
+msgstr ""
+
+#: app.rs
+msgid "{done} of {total} MB"
+msgstr ""
+
+#: app.rs
 msgid "Cancelled"
 msgstr ""
 
@@ -458,6 +554,14 @@ msgstr ""
 
 #: app.rs
 msgid "Dark"
+msgstr ""
+
+#: app.rs
+msgid "ScanTailor Is Up to Date"
+msgstr ""
+
+#: app.rs
+msgid "Version {version} is the latest one."
 msgstr ""
 
 #: app.rs
@@ -573,6 +677,10 @@ msgstr ""
 
 #: main.rs
 msgid "unknown option {option} (see --help)"
+msgstr ""
+
+#: main.rs
+msgid "scantailor-gui: cannot start the new version: {error}"
 msgstr ""
 
 #: main.rs
@@ -908,6 +1016,30 @@ msgstr ""
 
 #: stage.rs
 msgid "Output"
+msgstr ""
+
+#: update.rs
+msgid "This copy of ScanTailor was built from its sources."
+msgstr ""
+
+#: update.rs
+msgid "The release has no download for this system."
+msgstr ""
+
+#: update.rs
+msgid "ScanTailor cannot write to {folder}."
+msgstr ""
+
+#: update.rs
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr ""
+
+#: update.rs
+msgid "The release has no checksum for {file}."
+msgstr ""
+
+#: update.rs
+msgid "The download is damaged: its checksum is not the one of the release."
 msgstr ""
 
 #: worker.rs

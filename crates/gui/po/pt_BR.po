@@ -18,6 +18,9 @@ msgstr[1] "Novo projeto: {n} imagens, saída em {folder}"
 msgid "{error}; using the CPU"
 msgstr "{error}; usando a CPU"
 
+msgid "ScanTailor was updated to version {version}"
+msgstr "O ScanTailor foi atualizado para a versão {version}"
+
 msgid "Opened {path} ({n} image)"
 msgid_plural "Opened {path} ({n} images)"
 msgstr[0] "Aberto: {path} ({n} imagem)"
@@ -38,6 +41,9 @@ msgstr "Salvo: {path}"
 msgid "Open Project"
 msgstr "Abrir projeto"
 
+msgid "Cannot install the update: {error}"
+msgstr "Não foi possível instalar a atualização: {error}"
+
 msgid "Output Folder"
 msgstr "Pasta de saída"
 
@@ -50,6 +56,12 @@ msgid "Wrote {n} page in {seconds} s"
 msgid_plural "Wrote {n} pages in {seconds} s"
 msgstr[0] "{n} página gravada em {seconds} s"
 msgstr[1] "{n} páginas gravadas em {seconds} s"
+
+msgid "Cannot check for updates: {error}"
+msgstr "Não foi possível procurar atualizações: {error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "Não foi possível baixar a atualização: {error}"
 
 msgid "There is no page {page}."
 msgstr "Não existe a página {page}."
@@ -114,6 +126,9 @@ msgstr "Registro"
 msgid "Help"
 msgstr "Ajuda"
 
+msgid "Check for Updates…"
+msgstr "Procurar atualizações…"
+
 msgid "About ScanTailor…"
 msgstr "Sobre o ScanTailor…"
 
@@ -167,8 +182,14 @@ msgstr "Salvar as alterações em “{name}”?"
 msgid "They will be lost if you do not save them."
 msgstr "Elas serão perdidas se você não as salvar."
 
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "O ScanTailor fecha para instalar a atualização e depois abre de novo."
+
 msgid "Quit Without Saving"
 msgstr "Sair sem salvar"
+
+msgid "Update Without Saving"
+msgstr "Atualizar sem salvar"
 
 msgid "Don't Save"
 msgstr "Não salvar"
@@ -247,6 +268,12 @@ msgstr "Há páginas sendo gravadas: espere ou cancele para mudar estas opções
 msgid "Analyze all images in the background"
 msgstr "Analisar todas as imagens em segundo plano"
 
+msgid "Updates"
+msgstr "Atualizações"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "Procurar atualizações ao abrir o ScanTailor"
+
 msgid "OK"
 msgstr "OK"
 
@@ -311,6 +338,51 @@ msgstr "ajustar a página à janela"
 msgid "new, open, save"
 msgstr "novo, abrir, salvar"
 
+msgid "Checking for Updates"
+msgstr "Procurando atualizações"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "Consultando a versão mais recente no GitHub…"
+
+msgid "A New Version of ScanTailor"
+msgstr "Nova versão do ScanTailor"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "O ScanTailor {new} está disponível. Você tem a versão {current}."
+
+msgid "What's new in this version"
+msgstr "Novidades desta versão"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason} Baixe a nova versão na página dela."
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "Há páginas sendo gravadas: espere ou cancele para atualizar."
+
+msgid "Update Now"
+msgstr "Atualizar agora"
+
+msgid "Open Download Page"
+msgstr "Abrir a página de download"
+
+msgid "Later"
+msgstr "Mais tarde"
+
+msgid "Skip This Version"
+msgstr "Pular esta versão"
+
+msgid "Updating ScanTailor"
+msgstr "Atualizando o ScanTailor"
+
+msgid "Preparing version {version}…"
+msgstr "Preparando a versão {version}…"
+
+msgid "Downloading version {version}…"
+msgstr "Baixando a versão {version}…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} de {total} MB"
+
 msgid "Cancelled"
 msgstr "Cancelado"
 
@@ -350,6 +422,12 @@ msgstr "Claro"
 
 msgid "Dark"
 msgstr "Escuro"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "O ScanTailor está atualizado"
+
+msgid "Version {version} is the latest one."
+msgstr "A versão {version} é a mais recente."
 
 msgid "Something went wrong"
 msgstr "Algo deu errado"
@@ -462,6 +540,9 @@ msgstr "{option} precisa de um valor (veja --help)"
 
 msgid "unknown option {option} (see --help)"
 msgstr "opção desconhecida: {option} (veja --help)"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui: não foi possível abrir a nova versão: {error}"
 
 msgid "scantailor-gui: cannot open the window: {error}"
 msgstr "scantailor-gui: não foi possível abrir a janela: {error}"
@@ -714,6 +795,24 @@ msgstr "Margens"
 
 msgid "Output"
 msgstr "Saída"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "Esta cópia do ScanTailor foi compilada a partir do código-fonte."
+
+msgid "The release has no download for this system."
+msgstr "A versão não tem download para este sistema."
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "O ScanTailor não consegue gravar em {folder}."
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "O ScanTailor não consegue saber onde está instalado: {error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "A versão não tem soma de verificação para {file}."
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "O download está corrompido: a soma de verificação não confere com a da versão."
 
 msgid "Starting"
 msgstr "Iniciando"

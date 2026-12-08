@@ -32,6 +32,9 @@ They are not signed with a certificate, so the system warns before the first sta
 System Settings > Privacy & Security, Open Anyway; or `xattr -dr com.apple.quarantine
 "/Applications/ScanTailor Rust.app"` in the Terminal.
 
+From then on, the application offers the new versions and installs them itself: see
+[Updates](#updates).
+
 ## Crates
 
 | Crate | Contents |
@@ -161,6 +164,13 @@ downloads, their SHA-256 checksums and the notes of
 [`packaging/release-notes.md`](packaging/release-notes.md). Started by hand (Actions > Release >
 Run workflow), it only builds: the downloads are then in the artifacts of the run.
 
+The workflow sets `SCANTAILOR_SELF_UPDATE` when it builds: the application of these builds
+installs the next releases itself ([Updates](#updates)). It finds its download in a release by
+the end of the file name (`-windows-x64-setup.exe`, `-windows-x64.zip`, `-linux-x86_64.tar.gz`,
+`-macos-universal.tar.gz`, `-macos-universal.dmg`) and checks it against its SHA-256, the one
+GitHub gives or the one in `SHA256SUMS.txt`: keep these names, and the files of the archives in
+one folder at their top. The installer test also runs an update as the application does.
+
 ## Desktop application
 
 ```sh
@@ -202,6 +212,28 @@ page is ready, then quits (for tests and documentation).
 The window is drawn with OpenGL (eframe's glow renderer); the image processing still uses wgpu.
 In Windows release builds the application has no console: `--help` and errors are shown in a
 dialog.
+
+### Updates
+
+When it starts, the application asks GitHub whether there is a newer release (Tools > Settings
+turns this off), and Help > Check for Updates asks at any time. A new version is offered with a
+link to its notes; Update Now downloads the file for this installation, checks its SHA-256,
+installs it and starts the new version, with the project that was open (after asking about
+unsaved changes):
+
+- installed with the Windows installer: the installer of the new version runs, with its progress
+  window only, in the same folder and for the same users (Windows asks for an administrator's
+  consent when it was installed for all users), then starts the application;
+- the Windows zip, the Linux or macOS tarball: the files of the new version replace those of the
+  folder. On Windows a running program cannot be overwritten, but it can be renamed: the old
+  programs are renamed `*.update-old`, and deleted at the next start if they are still running
+  (the MCP server of an agent, say);
+- the macOS application: the application of the new disk image replaces it.
+
+Skip This Version stops offering a version when the application starts. A copy in a folder the
+user cannot write to, and a build from the sources, only open the page of the release: only the
+builds of the release workflow install updates. Debug builds read the list of releases from
+`SCANTAILOR_RELEASES_URL` when it is set, to try updates with a local server.
 
 ### Languages
 

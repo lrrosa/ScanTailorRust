@@ -10,6 +10,7 @@ mod interact;
 mod panels;
 mod scene;
 mod stage;
+mod update;
 mod view;
 mod worker;
 
@@ -218,7 +219,21 @@ fn main() -> ExitCode {
         Box::new(move |cc| Ok(Box::new(App::new(cc, startup)))),
     );
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            // The new version, when the window closed for an update. Now the settings are
+            // saved: the new version reads them.
+            if let Err(e) = update::restart() {
+                tell(
+                    &tr!(
+                        "scantailor-gui: cannot start the new version: {error}",
+                        error = e
+                    ),
+                    true,
+                );
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             tell(
                 &tr!("scantailor-gui: cannot open the window: {error}", error = e),

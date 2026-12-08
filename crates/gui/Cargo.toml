@@ -27,6 +27,8 @@ eframe = { version = "0.38", default-features = false, features = [
     "clipboard",
     "default_fonts",
     "glow",
+    # Links open in the browser.
+    "links",
     "persistence",
     "wayland",
     "x11",
@@ -34,3 +36,19 @@ eframe = { version = "0.38", default-features = false, features = [
 rfd = "0.18"
 # The language of the system, for the interface.
 sys-locale = "0.3"
+
+# Updates (src/update.rs): the releases on GitHub, over HTTPS with rustls and the certificates
+# of the system. The cryptography is ring's: the default of ureq, aws-lc-rs, needs CMake (and
+# NASM on Windows) to build.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+semver = "1"
+sha2 = "0.11"
+
+# The downloads of the updates: a zip on Windows, a .tar.gz elsewhere.
+[target.'cfg(windows)'.dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(unix)'.dependencies]
+flate2 = "1"
+tar = { version = "0.4", default-features = false }

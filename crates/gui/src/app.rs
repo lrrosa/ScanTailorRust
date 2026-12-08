@@ -22,6 +22,7 @@ use crate::interact;
 use crate::panels::{self, Action};
 use crate::scene;
 use crate::stage::Stage;
+use crate::update::{self, Updater};
 use crate::view::{Xf, elide, paint_check, paint_play};
 use crate::worker::Workers;
 
@@ -53,6 +54,15 @@ pub struct Settings {
     pub stage: Stage,
     /// The language of the interface (its code); `None` = the one of the system.
     pub language: Option<String>,
+    /// Look for a new version when the program starts.
+    pub check_updates: bool,
+    /// A new version the user chose to skip: not offered when the program starts.
+    pub skipped_version: Option<String>,
+    /// The project to open when the program starts: the one that was open when it closed to
+    /// install an update.
+    pub reopen: Option<PathBuf>,
+    /// The version of the program that saved the settings.
+    pub version: Option<String>,
 }
 
 impl Default for Settings {
@@ -65,6 +75,10 @@ impl Default for Settings {
             last_dir: None,
             stage: Stage::Orientation,
             language: None,
+            check_updates: true,
+            skipped_version: None,
+            reopen: None,
+            version: None,
         }
     }
 }
@@ -112,6 +126,8 @@ enum Next {
     /// A new project from these images and folders.
     Inputs(Vec<PathBuf>),
     Quit,
+    /// Install this update, close and start the new version.
+    Update(update::Staged),
 }
 
 struct NewProject {
@@ -180,6 +196,7 @@ struct SettingsDraft {
     auto_jobs: bool,
     jobs: usize,
     background: bool,
+    check_updates: bool,
 }
 
 enum Dialog {
@@ -187,6 +204,14 @@ enum Dialog {
     Unsaved(Next),
     Settings(SettingsDraft),
     About,
+    /// A check for updates asked for from the menu, under way.
+    CheckingUpdates,
+    /// A new version, to install or not.
+    Update(update::Release),
+    /// The new version downloading.
+    Updating,
+    /// No new version.
+    UpToDate,
     Report {
         report: BatchReport,
         cancelled: bool,
@@ -223,6 +248,9 @@ pub struct App {
     /// The language comes from the command line, not from the settings.
     lang_override: bool,
     shot: Option<Shot>,
+    updater: Updater,
+    /// A new version found when the program started, offered once no dialog is open.
+    offer: Option<update::Release>,
 }
 
 fn shortcut(key: Key) -> KeyboardShortcut {
@@ -268,6 +296,14 @@ impl App {
             .unwrap_or_else(default_jobs)
             .max(1);
         let workers = Workers::new(cc.egui_ctx.clone(), accel.clone(), worker_count(jobs));
+        let mut updater = Updater::new();
+        // Screenshots run offline and change nothing.
+        if startup.screenshot.is_none() {
+            update::clean_up(updater.install());
+            if settings.check_updates {
+                updater.check(&cc.egui_ctx, false);
+            }
+        }
         let mut app = Self {
             stage: startup.stage.unwrap_or(settings.stage),
             settings,
@@ -288,9 +324,30 @@ impl App {
                 calm_frames: 0,
                 requested: false,
             }),
+            updater,
+            offer: None,
         };
+        // The project of before an update, unless the command line names another.
+        let reopen = app.settings.reopen.take();
         if !startup.open.is_empty() {
             app.open_args(&startup.open, startup.output.as_deref());
+        } else if let Some(path) = reopen.filter(|p| p.is_file()) {
+            app.open_project(&path);
+        }
+        // Last, to be the message of the status bar.
+        let current = env!("CARGO_PKG_VERSION");
+        let previous = app.settings.version.replace(current.to_string());
+        let newer = |old: &str| {
+            let parse = |v: &str| semver::Version::parse(v).ok();
+            parse(old)
+                .zip(parse(current))
+                .is_some_and(|(old, new)| new > old)
+        };
+        if previous.as_deref().is_some_and(newer) {
+            app.message(tr!(
+                "ScanTailor was updated to version {version}",
+                version = current
+            ));
         }
         app
     }
@@ -465,6 +522,23 @@ impl App {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
+            Next::Update(staged) => match update::install(&staged) {
+                Ok(restart) => {
+                    log::info!("update to {} installed, restarting", staged.version);
+                    update::restart_after_exit(restart);
+                    // The new version opens the project again.
+                    self.settings.reopen = self
+                        .doc
+                        .as_ref()
+                        .and_then(|d| d.path.as_deref())
+                        .map(|p| std::path::absolute(p).unwrap_or(p.to_path_buf()));
+                    self.proceed(ctx, Next::Quit);
+                }
+                Err(e) => self.fail(tr!(
+                    "Cannot install the update: {error}",
+                    error = format!("{e:#}")
+                )),
+            },
         }
     }
 
@@ -572,6 +646,54 @@ impl App {
                     cancelled,
                     elapsed,
                 });
+            }
+        }
+    }
+
+    /// What the check for updates found, or the download of an update.
+    fn take_update_events(&mut self, ctx: &Context) {
+        let Some(event) = self.updater.poll() else {
+            return;
+        };
+        match event {
+            update::Event::Checked {
+                manual: true,
+                result,
+            } => {
+                self.dialog = Some(match result {
+                    Ok(Some(release)) => Dialog::Update(release),
+                    Ok(None) => Dialog::UpToDate,
+                    Err(e) => {
+                        let text = tr!("Cannot check for updates: {error}", error = e);
+                        self.error(text.clone());
+                        Dialog::Error(text)
+                    }
+                });
+            }
+            // The check when the program starts says nothing unless it finds a new version.
+            update::Event::Checked {
+                manual: false,
+                result,
+            } => match result {
+                Ok(Some(release)) => {
+                    log::info!("version {} is available", release.version);
+                    let version = release.version.to_string();
+                    if self.settings.skipped_version.as_ref() != Some(&version) {
+                        self.offer = Some(release);
+                    }
+                }
+                Ok(None) => log::info!("no new version"),
+                Err(e) => log::warn!("cannot check for updates: {e}"),
+            },
+            update::Event::Ready(staged) => {
+                if matches!(self.dialog, Some(Dialog::Updating)) {
+                    self.dialog = None;
+                }
+                self.request(ctx, Next::Update(staged));
+            }
+            update::Event::Failed(None) => {}
+            update::Event::Failed(Some(e)) => {
+                self.fail(tr!("Cannot download the update: {error}", error = e));
             }
         }
     }
@@ -850,6 +972,7 @@ impl App {
                             auto_jobs: self.settings.jobs.is_none(),
                             jobs: self.jobs,
                             background: self.settings.background_analysis,
+                            check_updates: self.settings.check_updates,
                         }));
                     }
                     if ui.button(tr!("Log")).clicked() {
@@ -857,6 +980,15 @@ impl App {
                     }
                 });
                 ui.menu_button(tr!("Help"), |ui| {
+                    if ui.button(tr!("Check for Updates…")).clicked() {
+                        self.dialog = Some(if self.updater.fetching().is_some() {
+                            Dialog::Updating
+                        } else {
+                            self.updater.check(&ctx, true);
+                            Dialog::CheckingUpdates
+                        });
+                    }
+                    ui.separator();
                     if ui.button(tr!("About ScanTailor…")).clicked() {
                         self.dialog = Some(Dialog::About);
                     }
@@ -1090,6 +1222,11 @@ impl App {
     // ---- dialogs -------------------------------------------------------------------------------
 
     fn dialogs(&mut self, ctx: &Context) {
+        if self.dialog.is_none()
+            && let Some(release) = self.offer.take()
+        {
+            self.dialog = Some(Dialog::Update(release));
+        }
         let Some(dialog) = self.dialog.take() else {
             return;
         };
@@ -1098,6 +1235,10 @@ impl App {
             Dialog::Unsaved(next) => self.unsaved_dialog(ctx, next),
             Dialog::Settings(draft) => self.settings_dialog(ctx, draft),
             Dialog::About => self.about_dialog(ctx),
+            Dialog::CheckingUpdates => self.checking_dialog(ctx),
+            Dialog::Update(release) => self.update_dialog(ctx, release),
+            Dialog::Updating => self.updating_dialog(ctx),
+            Dialog::UpToDate => up_to_date_dialog(ctx),
             Dialog::Report {
                 report,
                 cancelled,
@@ -1114,21 +1255,25 @@ impl App {
 
     fn unsaved_dialog(&mut self, ctx: &Context, next: Next) -> Option<Dialog> {
         let name = self.doc.as_ref().map(Doc::name).unwrap_or_default();
-        let quitting = matches!(next, Next::Quit);
         let mut choice = None;
         let r = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.heading(tr!("Save the changes to “{name}”?", name = name));
             ui.label(tr!("They will be lost if you do not save them."));
+            if matches!(next, Next::Update(_)) {
+                ui.label(tr!(
+                    "ScanTailor closes to install the update, then starts again."
+                ));
+            }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if ui.button(tr!("Save")).clicked() {
                     choice = Some(0);
                 }
-                let discard = if quitting {
-                    tr!("Quit Without Saving")
-                } else {
-                    tr!("Don't Save")
+                let discard = match next {
+                    Next::Quit => tr!("Quit Without Saving"),
+                    Next::Update(_) => tr!("Update Without Saving"),
+                    _ => tr!("Don't Save"),
                 };
                 if ui.button(discard).clicked() {
                     choice = Some(1);
@@ -1342,6 +1487,12 @@ impl App {
                 tr!("Analyze all images in the background"),
             );
             ui.add_space(8.0);
+            ui.label(RichText::new(tr!("Updates")).strong());
+            ui.checkbox(
+                &mut d.check_updates,
+                tr!("Check for updates when ScanTailor starts"),
+            );
+            ui.add_space(8.0);
             ui.separator();
             ui.horizontal(|ui| {
                 ok = ui.button(tr!("OK")).clicked();
@@ -1355,6 +1506,7 @@ impl App {
             return Some(Dialog::Settings(d));
         }
         self.settings.background_analysis = d.background;
+        self.settings.check_updates = d.check_updates;
         let jobs = (!d.auto_jobs).then_some(d.jobs.max(1));
         if !busy && (d.accel != self.settings.accel || jobs != self.settings.jobs) {
             self.settings.accel = d.accel;
@@ -1435,6 +1587,152 @@ impl App {
                 });
             });
         open.then_some(Dialog::About)
+    }
+
+    fn checking_dialog(&mut self, ctx: &Context) -> Option<Dialog> {
+        if !self.updater.checking() {
+            // The answer has come.
+            return None;
+        }
+        let mut cancel = false;
+        let r = egui::Modal::new(egui::Id::unique("checking updates")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr!("Checking for Updates"));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr!("Asking GitHub for the latest version…"));
+            });
+            ui.add_space(8.0);
+            cancel = ui.button(tr!("Cancel")).clicked();
+        });
+        if cancel || r.should_close() {
+            self.updater.cancel();
+            return None;
+        }
+        Some(Dialog::CheckingUpdates)
+    }
+
+    fn update_dialog(&mut self, ctx: &Context, release: update::Release) -> Option<Dialog> {
+        let busy = self.doc.as_ref().is_some_and(|d| d.batch.is_some());
+        let installs = release.download.is_ok();
+        // 0: update (or open the page of the release), 1: later, 2: skip this version.
+        let mut choice = None;
+        let r = egui::Modal::new(egui::Id::unique("update")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(tr!("A New Version of ScanTailor"));
+            ui.add_space(6.0);
+            ui.label(tr!(
+                "ScanTailor {new} is available. You have version {current}.",
+                new = release.version,
+                current = env!("CARGO_PKG_VERSION")
+            ));
+            ui.hyperlink_to(tr!("What's new in this version"), &release.page);
+            if let Err(why) = &release.download {
+                ui.add_space(4.0);
+                ui.label(tr!(
+                    "{reason} Download the new version from its page.",
+                    reason = why
+                ));
+            }
+            ui.add_space(8.0);
+            ui.checkbox(
+                &mut self.settings.check_updates,
+                tr!("Check for updates when ScanTailor starts"),
+            );
+            if busy && installs {
+                ui.label(
+                    RichText::new(tr!("Pages are being written: wait or cancel to update."))
+                        .small(),
+                );
+            }
+            ui.add_space(8.0);
+            ui.separator();
+            ui.horizontal(|ui| {
+                let first = if installs {
+                    tr!("Update Now")
+                } else {
+                    tr!("Open Download Page")
+                };
+                if ui
+                    .add_enabled(!(busy && installs), Button::new(first))
+                    .clicked()
+                {
+                    choice = Some(0);
+                }
+                if ui.button(tr!("Later")).clicked() {
+                    choice = Some(1);
+                }
+                if ui.button(tr!("Skip This Version")).clicked() {
+                    choice = Some(2);
+                }
+            });
+        });
+        if choice.is_none() && r.should_close() {
+            choice = Some(1);
+        }
+        match choice {
+            Some(0) if installs => {
+                self.updater.fetch(ctx, release);
+                Some(Dialog::Updating)
+            }
+            Some(0) => {
+                ctx.open_url(egui::OpenUrl::new_tab(&release.page));
+                None
+            }
+            Some(2) => {
+                self.settings.skipped_version = Some(release.version.to_string());
+                None
+            }
+            Some(_) => None,
+            None => Some(Dialog::Update(release)),
+        }
+    }
+
+    fn updating_dialog(&mut self, ctx: &Context) -> Option<Dialog> {
+        let Some((version, progress)) = self.updater.fetching() else {
+            // Done: what follows comes from `take_update_events`.
+            return None;
+        };
+        let version = version.to_string();
+        let (done, total) = progress.bytes();
+        let preparing = progress.preparing();
+        let mut cancel = false;
+        // Not closed by a click outside or Escape: only by Cancel.
+        egui::Modal::new(egui::Id::unique("updating")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(tr!("Updating ScanTailor"));
+            ui.add_space(6.0);
+            if preparing {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(tr!("Preparing version {version}…", version = version));
+                });
+            } else {
+                ui.label(tr!("Downloading version {version}…", version = version));
+                let megabytes = |bytes: u64| i18n::decimal(bytes as f64 / 1e6, 1);
+                let (fraction, text) = if total > 0 {
+                    (
+                        done as f32 / total as f32,
+                        tr!(
+                            "{done} of {total} MB",
+                            done = megabytes(done),
+                            total = megabytes(total)
+                        ),
+                    )
+                } else {
+                    (0.0, format!("{} MB", megabytes(done)))
+                };
+                ui.add(ProgressBar::new(fraction).text(text).animate(true));
+            }
+            ui.add_space(8.0);
+            cancel = ui.button(tr!("Cancel")).clicked();
+        });
+        if cancel {
+            self.updater.cancel();
+            return None;
+        }
+        Some(Dialog::Updating)
     }
 
     fn report_dialog(
@@ -1545,6 +1843,22 @@ fn theme_menu(ui: &mut Ui) {
     if theme != before {
         ui.ctx().set_theme(theme);
     }
+}
+
+fn up_to_date_dialog(ctx: &Context) -> Option<Dialog> {
+    let mut ok = false;
+    let r = egui::Modal::new(egui::Id::unique("up to date")).show(ctx, |ui| {
+        ui.set_max_width(400.0);
+        ui.heading(tr!("ScanTailor Is Up to Date"));
+        ui.add_space(6.0);
+        ui.label(tr!(
+            "Version {version} is the latest one.",
+            version = env!("CARGO_PKG_VERSION")
+        ));
+        ui.add_space(10.0);
+        ok = ui.button(tr!("OK")).clicked();
+    });
+    (!ok && !r.should_close()).then_some(Dialog::UpToDate)
 }
 
 fn error_dialog(ctx: &Context, text: String) -> Option<Dialog> {
@@ -1778,6 +2092,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.take_replies();
+        self.take_update_events(&ctx);
         self.goto_page();
         self.handle_input(&ctx);
 

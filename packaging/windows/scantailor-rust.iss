@@ -80,8 +80,20 @@ Root: HKA; Subkey: "{code:EnvironmentKey}"; ValueType: expandsz; ValueName: "Pat
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; The application again after an update it ran (see crates/gui/src/update.rs), as the user who
+; ran it rather than as an administrator.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
 [Code]
+// The application runs the installer of a new version silently, with /RELAUNCH=1: then the
+// installer starts it again once it is updated. Upgrades keep the folder, the tasks and the
+// installation for all users or the current one of before (UsePreviousAppDir, UsePreviousTasks,
+// UsePreviousPrivileges).
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 function EnvironmentRoot: Integer;
 begin
   if IsAdminInstallMode then
