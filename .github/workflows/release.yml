@@ -1,0 +1,274 @@
+# Builds the downloads for Windows, Linux and macOS and publishes them as a GitHub release.
+#
+# A tag v<version>, where <version> is the version in Cargo.toml, builds and publishes a release:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Run from the Actions tab (Run workflow), it only builds: the downloads are then in the
+# artifacts of the run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version of Cargo.toml
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+
+  windows:
+    name: Windows x64
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # The C runtime linked in: the programs need no Visual C++ redistributable.
+      RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Build
+        run: cargo build --release --locked -p scantailor-gui -p scantailor-cli -p scantailor-mcp
+
+      - name: Try the programs on a sample page
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Not scantailor-gui: in release builds it answers --version in a dialog.
+          target\release\scantailor-cli.exe --version
+          target\release\scantailor-mcp.exe --version
+          New-Item -ItemType Directory -Force build | Out-Null
+          cargo run --release --locked -p scantailor-core --example make_sample -- build\sample.png
+          target\release\scantailor-cli.exe build\sample.png build\sample-out
+          foreach ($page in 'sample_1L.tif', 'sample_2R.tif') {
+            if (-not (Test-Path "build\sample-out\$page")) { throw "$page was not written" }
+          }
+
+      - name: Zip
+        run: |
+          $name = "ScanTailorRust-$env:VERSION-windows-x64"
+          New-Item -ItemType Directory -Force dist, "build\$name" | Out-Null
+          Copy-Item target\release\scantailor-gui.exe, target\release\scantailor-cli.exe, target\release\scantailor-mcp.exe, NOTICE-ScanTailor.txt, README.md "build\$name"
+          Copy-Item LICENSE "build\$name\LICENSE.txt"
+          Compress-Archive -Path "build\$name" -DestinationPath "dist\$name.zip"
+
+      - name: Installer
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress --yes }
+          & $iscc /Qp "/DAppVersion=$env:VERSION" packaging\windows\scantailor-rust.iss
+
+      - name: Try the installer
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $setup = (Get-Item dist\*-setup.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'ScanTailor Rust'
+          $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+          function Get-UserPath { (Get-ItemProperty HKCU:\Environment).Path -split ';' }
+
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath', "/DIR=`"$dir`"", "/LOG=`"$log`""
+          if ($p.ExitCode) { Get-Content $log; throw "setup failed with code $($p.ExitCode)" }
+          & "$dir\scantailor-cli.exe" --version
+          & "$dir\scantailor-mcp.exe" --version
+          if (-not (Test-Path "$dir\scantailor-gui.exe")) { throw 'scantailor-gui.exe was not installed' }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ScanTailor Rust.lnk")) { throw 'no Start menu shortcut' }
+          if ((Get-UserPath) -notcontains $dir) { throw "$dir was not added to the PATH" }
+
+          $p = Start-Process "$dir\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode) { throw "uninstall failed with code $($p.ExitCode)" }
+          # The uninstaller runs a copy of itself from the temporary folder.
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\scantailor-gui.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\scantailor-gui.exe") { throw 'scantailor-gui.exe was not uninstalled' }
+          if ((Get-UserPath) -contains $dir) { throw "$dir was not removed from the PATH" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux x86_64
+    needs: version
+    # The oldest Ubuntu of the runners: the programs need its glibc (2.35) or a newer one.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Build
+        run: cargo build --release --locked -p scantailor-gui -p scantailor-cli -p scantailor-mcp
+
+      - name: Try the programs on a sample page
+        run: |
+          for bin in scantailor-gui scantailor-cli scantailor-mcp; do target/release/$bin --version; done
+          mkdir -p build
+          cargo run --release --locked -p scantailor-core --example make_sample -- build/sample.png
+          target/release/scantailor-cli build/sample.png build/sample-out
+          ls -l build/sample-out/sample_1L.tif build/sample-out/sample_2R.tif
+
+      - name: Archive
+        run: |
+          name=ScanTailorRust-$VERSION-linux-x86_64
+          mkdir -p dist build/$name
+          cp target/release/scantailor-{gui,cli,mcp} LICENSE NOTICE-ScanTailor.txt README.md build/$name/
+          tar -C build -czf dist/$name.tar.gz $name
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS universal
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build for Apple silicon and Intel
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target $target -p scantailor-gui -p scantailor-cli -p scantailor-mcp
+          done
+          # Universal programs, signed ad hoc: Apple silicon runs no unsigned code.
+          mkdir -p build/universal
+          for bin in scantailor-gui scantailor-cli scantailor-mcp; do
+            lipo -create -output build/universal/$bin target/{aarch64,x86_64}-apple-darwin/release/$bin
+            codesign --force --sign - build/universal/$bin
+          done
+          lipo -info build/universal/*
+
+      - name: Try the programs on a sample page
+        run: |
+          for bin in scantailor-gui scantailor-cli scantailor-mcp; do build/universal/$bin --version; done
+          cargo run --release --locked --target aarch64-apple-darwin -p scantailor-core --example make_sample -- build/sample.png
+          build/universal/scantailor-cli build/sample.png build/sample-out
+          ls -l build/sample-out/sample_1L.tif build/sample-out/sample_2R.tif
+
+      - name: Archive
+        run: |
+          name=ScanTailorRust-$VERSION-macos-universal
+          mkdir -p dist build/$name
+          cp build/universal/* LICENSE NOTICE-ScanTailor.txt README.md build/$name/
+          tar -C build -czf dist/$name.tar.gz $name
+
+      - name: Application and disk image
+        run: |
+          app="build/dmg/ScanTailor Rust.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp build/universal/* "$app/Contents/MacOS/"
+          cp LICENSE NOTICE-ScanTailor.txt "$app/Contents/Resources/"
+          sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ln -s /Applications build/dmg/Applications
+
+          dmg=dist/ScanTailorRust-$VERSION-macos-universal.dmg
+          # hdiutil fails now and then on the runners ("Resource busy"): try again.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname "ScanTailor Rust $VERSION" -srcfolder build/dmg -format UDZO -ov "$dmg" && break
+            [ $attempt = 5 ] && exit 1
+            sleep 10
+          done
+
+          # The application as the user gets it.
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          codesign --verify --deep --strict "$mnt/ScanTailor Rust.app"
+          "$mnt/ScanTailor Rust.app/Contents/MacOS/scantailor-cli" --version
+          hdiutil detach "$mnt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: [version, windows, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * | tee SHA256SUMS.txt
+
+      - name: Publish
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # A run again: replace the files.
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            sed "s/@VERSION@/$VERSION/g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
+            flags=()
+            [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "ScanTailor Rust $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "${flags[@]}"
+          fi

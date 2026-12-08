@@ -14,6 +14,24 @@ content, adds margins and writes clean black-and-white or color pages. This port
 
 Status: the processing core, the CLI and the MCP server work; the GUI is a first version.
 
+## Download
+
+The [releases](https://github.com/lrrosa/ScanTailorRust/releases) have the three programs,
+ready to run:
+
+| Download | |
+|---|---|
+| `…-windows-x64-setup.exe` | Windows 10 and 11: installer, for all users or for the current user only. It adds ScanTailor Rust to the Start menu and can add `scantailor-cli` and `scantailor-mcp` to the `PATH` |
+| `…-windows-x64.zip` | Windows, portable |
+| `…-macos-universal.dmg` | macOS 11 or newer, Apple silicon and Intel: the application, with `scantailor-cli` and `scantailor-mcp` in `ScanTailor Rust.app/Contents/MacOS/` |
+| `…-macos-universal.tar.gz` | macOS, the programs without the application |
+| `…-linux-x86_64.tar.gz` | Linux x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later) |
+
+They are not signed with a certificate, so the system warns before the first start. On Windows,
+"Windows protected your PC": More info, then Run anyway. On macOS, "Apple could not verify...":
+System Settings > Privacy & Security, Open Anyway; or `xattr -dr com.apple.quarantine
+"/Applications/ScanTailor Rust.app"` in the Terminal.
+
 ## Crates
 
 | Crate | Contents |
@@ -111,9 +129,37 @@ BrechtSanders.WinLibs.POSIX.MSVCRT`) and point rustc to it in `~/.cargo/config.t
 rustflags = ["-C", "dlltool=C:/path/to/winlibs/mingw64/bin/dlltool.exe"]
 ```
 
-The MSVC toolchain, Linux and macOS should work as well (there is almost no platform-specific
-code) but have not been tested yet. On Linux the GUI needs the usual X11 or Wayland development
-packages of [eframe](https://github.com/emilk/egui/tree/main/crates/eframe).
+The [releases](#releases) are built with the MSVC toolchain on Windows, on Linux and on macOS,
+where the programs are tried on a sample page; the tests have been run on Windows with the GNU
+toolchain. On Linux the build needs no development packages: the GUI opens the X11, Wayland and
+OpenGL libraries at run time.
+
+### Releases
+
+The workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) builds the
+[downloads](#download) on GitHub Actions:
+
+- Windows: the MSVC toolchain, with the C runtime linked in (no Visual C++ redistributable
+  needed), and an [Inno Setup](https://jrsoftware.org/isinfo.php) installer
+  ([`packaging/windows/scantailor-rust.iss`](packaging/windows/scantailor-rust.iss)), which the
+  workflow installs and uninstalls to check it;
+- Linux: Ubuntu 22.04, the oldest glibc of the runners;
+- macOS: both processors, joined into universal programs with `lipo`, and the application
+  ([`packaging/macos/Info.plist`](packaging/macos/Info.plist)), signed ad hoc, in a disk image.
+
+Each build also processes a sample page with `scantailor-cli`. To publish a release, set the
+version in `Cargo.toml` (`[workspace.package]`), commit, and push a tag `v` followed by that
+version:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow checks that the tag matches the version, builds, and creates the release with the
+downloads, their SHA-256 checksums and the notes of
+[`packaging/release-notes.md`](packaging/release-notes.md). Started by hand (Actions > Release >
+Run workflow), it only builds: the downloads are then in the artifacts of the run.
 
 ## Desktop application
 
