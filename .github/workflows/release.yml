@@ -114,7 +114,11 @@ jobs:
           # An update as the application runs it (crates/gui/src/update.rs): the same folder, the
           # PATH as it was, and the application started again.
           $updateLog = Join-Path $env:RUNNER_TEMP 'update.log'
-          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/SILENT', '/SP-', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH=1', "/LOG=`"$updateLog`""
+          # Not Start-Process -Wait, which also waits for the processes the setup starts: the
+          # application, which stays open. The handle keeps the exit code readable.
+          $p = Start-Process $setup -PassThru -ArgumentList '/SILENT', '/SP-', '/SUPPRESSMSGBOXES', '/NORESTART', '/RELAUNCH=1', "/LOG=`"$updateLog`""
+          $null = $p.Handle
+          $p.WaitForExit()
           if ($p.ExitCode) { Get-Content $updateLog; throw "update failed with code $($p.ExitCode)" }
           if (Test-Path "$env:LOCALAPPDATA\Programs\ScanTailor Rust") { throw 'the update went to another folder' }
           if (@(Get-UserPath | Where-Object { $_ -eq $dir }).Count -ne 1) { throw "$dir is not in the PATH once" }
