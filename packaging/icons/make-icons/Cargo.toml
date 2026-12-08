@@ -1,0 +1,15 @@
+[package]
+name = "make-icons"
+description = "Renders the application icon of ScanTailor Rust into .ico, .icns and PNG files"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Not part of the workspace of the repository: the programs need none of this.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+png = "0.18"
+resvg = { version = "0.45", default-features = false }

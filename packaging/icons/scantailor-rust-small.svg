@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>ScanTailor Rust</title>
+  <!-- The application icon at 16 to 24 px (see scantailor-rust.svg), drawn for the pixels of
+       16 px. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a6f93"/>
+      <stop offset="1" stop-color="#16435e"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="16" rx="3" fill="url(#tile)"/>
+  <rect x="5" y="3" width="6" height="10" fill="#ffffff" fill-opacity="0.5"/>
+  <g transform="rotate(-10 8 8)">
+    <rect x="5" y="3" width="6" height="10" fill="#fbfaf6"/>
+    <g fill="#8aa0b1">
+      <rect x="6" y="5" width="4" height="1"/>
+      <rect x="6" y="7" width="4" height="1"/>
+      <rect x="6" y="9" width="3" height="1"/>
+    </g>
+  </g>
+  <g fill="none" stroke="#f39331" stroke-width="1">
+    <path d="M2.5 5V1.5H5"/>
+    <path d="M11 1.5H13.5V5"/>
+    <path d="M13.5 11V14.5H11"/>
+    <path d="M5 14.5H2.5V11"/>
+  </g>
+</svg>

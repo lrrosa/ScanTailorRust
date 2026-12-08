@@ -129,6 +129,10 @@ BrechtSanders.WinLibs.POSIX.MSVCRT`) and point rustc to it in `~/.cargo/config.t
 rustflags = ["-C", "dlltool=C:/path/to/winlibs/mingw64/bin/dlltool.exe"]
 ```
 
+The icon of `scantailor-gui.exe` is compiled into it by `crates/gui/build.rs`: with `windres`,
+also from WinLibs, which must be on the PATH (`C:/path/to/winlibs/mingw64/bin`), or with
+`rc.exe` of the Windows SDK for the MSVC toolchain.
+
 The [releases](#releases) are built with the MSVC toolchain on Windows, on Linux and on macOS,
 where the programs are tried on a sample page; the tests have been run on Windows with the GNU
 toolchain. On Linux the build needs no development packages: the GUI opens the X11, Wayland and
@@ -146,6 +150,15 @@ The workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) bu
 - Linux: Ubuntu 22.04, the oldest glibc of the runners;
 - macOS: both processors, joined into universal programs with `lipo`, and the application
   ([`packaging/macos/Info.plist`](packaging/macos/Info.plist)), signed ad hoc, in a disk image.
+
+The icon of the programs and the packages is drawn in
+[`packaging/icons/scantailor-rust.svg`](packaging/icons/scantailor-rust.svg), and for 16 to 24
+px in `scantailor-rust-small.svg`. After changing them, make the `.ico`, the `.icns` and the
+PNGs again, and commit them:
+
+```sh
+cargo run --release --manifest-path packaging/icons/make-icons/Cargo.toml
+```
 
 Each build also processes a sample page with `scantailor-cli`. To publish a release, set the
 version in `Cargo.toml` (`[workspace.package]`), commit, and push a tag `v` followed by that

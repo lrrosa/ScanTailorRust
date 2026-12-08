@@ -34,3 +34,7 @@ eframe = { version = "0.38", default-features = false, features = [
 rfd = "0.18"
 # The language of the system, for the interface.
 sys-locale = "0.3"
+
+# The icon and the version information of scantailor-gui.exe (see build.rs).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
