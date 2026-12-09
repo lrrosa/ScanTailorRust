@@ -1,0 +1,418 @@
+//! Stage 1, "Fix Orientation": the detection of pages lying on their side or upside down, an
+//! addition of this port (upstream has none).
+//!
+//! The direction of the text lines comes from the nearest neighbor of every letter (as in
+//! O'Gorman's docstrum): the letters of a line are closer to each other than to the letters of
+//! the lines around it. Which way is up comes from the projection profiles of the lines, taken
+//! across them in small tiles of the image: in Latin scripts the strokes
+//! that rise above the middle band of a line (ascenders, capitals, accents, the dots of i and j)
+//! outnumber the ones that hang below it (descenders). Scripts without that asymmetry, such as
+//! Japanese, give no answer, and so do pages with little text: the image then keeps the
+//! orientation of the settings.
+
+use scantailor_imageproc::conncomp::{Component, find_components};
+use scantailor_imageproc::reduce::reduce_threshold;
+use scantailor_imageproc::{BinaryImage, Connectivity, GrayImage, Rect};
+
+use crate::params::Orientation;
+
+/// The resolution the detection works at.
+const DPI: u32 = 150;
+/// Tiles of this size (pixels at [`DPI`]): small enough for the lines of one column, and for a
+/// slant to be followed by a shear.
+const TILE: usize = 150;
+/// Shears tried, tangents of up to about 5 degrees.
+const MAX_SHEAR: f64 = 0.09;
+const SHEAR_STEP: f64 = 0.009;
+/// A tile with less ink (pixels) is left out.
+const MIN_TILE_INK: u32 = 200;
+/// Letters: components from this size (pixels at [`DPI`], about 0.7 mm; smaller ones are dots,
+/// accents and specks) to [`MAX_LETTER`] (about 10 mm).
+const MIN_LETTER: i32 = 4;
+const MAX_LETTER: i32 = 60;
+/// Neighbors farther apart than this (pixels at [`DPI`], about 5 mm) are not looked for.
+const MAX_GAP: i32 = 30;
+/// Lines of text: from this height to [`MAX_LINE`] (pixels at [`DPI`]), with a middle band (the
+/// x-height) of at least [`MIN_BAND`].
+const MIN_LINE: usize = 4;
+const MAX_LINE: usize = 45;
+const MIN_BAND: usize = 3;
+/// The letters whose nearest neighbor is along the lines must outnumber the ones whose nearest
+/// neighbor is across them by this much.
+const MIN_LINE_RATIO: f64 = 2.0;
+/// The [`OrientationEvidence::score`] needed to tell which way is up. Turning a page upside
+/// down needs much more, and a clear [`OrientationEvidence::asymmetry`] too: the page was most
+/// likely right, and texts in other scripts reach scores of 3 by chance.
+const MIN_SCORE: f64 = 2.5;
+const UPSIDE_DOWN_SCORE: f64 = 5.0;
+const UPSIDE_DOWN_ASYMMETRY: f64 = 0.3;
+
+/// What the detection measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OrientationEvidence {
+    /// The letters whose nearest neighbor is beside them against the ones whose nearest neighbor
+    /// is above or below them: above 1, the lines of text run across the image.
+    pub line_ratio: f64,
+    /// `(above - below) / (above + below)`: the ink above the middle band of the lines against
+    /// the ink below it, "above" being toward the top of the image (lines across) or toward its
+    /// left (lines down).
+    pub asymmetry: f64,
+    /// The lines of text measured.
+    pub lines: usize,
+}
+
+impl OrientationEvidence {
+    /// The asymmetry weighted by the number of lines, like a z-score: positive when the tops of
+    /// the letters point up (lines across) or left (lines down).
+    pub fn score(&self) -> f64 {
+        self.asymmetry * (self.lines as f64).sqrt()
+    }
+
+    /// The orientation that puts the text upright, or `None` when the evidence is too weak.
+    pub fn orientation(&self) -> Option<Orientation> {
+        let score = self.score();
+        if self.line_ratio >= MIN_LINE_RATIO {
+            if score >= MIN_SCORE {
+                Some(Orientation::None)
+            } else if score <= -UPSIDE_DOWN_SCORE && self.asymmetry <= -UPSIDE_DOWN_ASYMMETRY {
+                Some(Orientation::UpsideDown)
+            } else {
+                None
+            }
+        } else if self.line_ratio <= 1.0 / MIN_LINE_RATIO {
+            // Tops pointing left: the page was turned counter-clockwise.
+            if score >= MIN_SCORE {
+                Some(Orientation::Right)
+            } else if score <= -MIN_SCORE {
+                Some(Orientation::Left)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+}
+
+/// The orientation that puts the text of `gray` (an image at `dpi`, as scanned) upright, if the
+/// text tells; `threshold` separates ink from paper.
+pub fn detect_orientation(gray: &GrayImage, dpi: u32, threshold: u8) -> Option<Orientation> {
+    let e = measure(gray, dpi, threshold);
+    log::debug!("orientation evidence: {e:?}");
+    e.orientation()
+}
+
+pub fn measure(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidence {
+    let mut bw = BinaryImage::from_gray(gray, threshold);
+    let mut d = dpi;
+    // Reduced with OR: thin strokes stay.
+    while d as f64 >= 1.8 * DPI as f64 && bw.width() >= 2 && bw.height() >= 2 {
+        bw = reduce_threshold(&bw, 1);
+        d /= 2;
+    }
+    let (map, comps) = find_components(&bw, Connectivity::Conn8);
+    let letters = letter_sized(&comps, d);
+    let boxes: Vec<Rect> = letters.iter().map(|c| c.rect).collect();
+    let (beside, over) = neighbor_directions(&boxes, d);
+    if beside + over == 0 {
+        return OrientationEvidence::default();
+    }
+    let line_ratio = (beside as f64 + 1.0) / (over as f64 + 1.0);
+    let columns = line_ratio < 1.0;
+
+    // Punctuation, accents and the dots of i and j are short across the lines: without them,
+    // lines in capitals or digits have as little ink above as below their middle band.
+    let mut across: Vec<i32> = boxes
+        .iter()
+        .map(|r| if columns { r.w } else { r.h })
+        .collect();
+    across.sort_unstable();
+    let short = 6 * across[across.len() / 2] / 10;
+    let mut keep = vec![false; map.count as usize + 1];
+    for c in &letters {
+        keep[c.label as usize] = (if columns { c.rect.w } else { c.rect.h }) >= short;
+    }
+    let mut letters = BinaryImage::new(bw.width(), bw.height());
+    let w = bw.width() as usize;
+    for (i, &label) in map.labels.iter().enumerate() {
+        if keep[label as usize] {
+            letters.set((i % w) as u32, (i / w) as u32, true);
+        }
+    }
+
+    let (w, h) = (letters.width() as usize, letters.height() as usize);
+    let tile = (TILE * d as usize / DPI as usize).max(16);
+    let (mut above, mut below, mut lines) = (0.0, 0.0, 0);
+    for ty in (0..h).step_by(tile) {
+        for tx in (0..w).step_by(tile) {
+            let pixels = black_pixels(&letters, tx, ty, tile.min(w - tx), tile.min(h - ty));
+            if pixels.len() < MIN_TILE_INK as usize {
+                continue;
+            }
+            for (a, b) in line_extents(&sharpest_profile(&pixels, tile, columns), d) {
+                above += a;
+                below += b;
+                lines += 1;
+            }
+        }
+    }
+    let asymmetry = if above + below > 0.0 {
+        (above - below) / (above + below)
+    } else {
+        0.0
+    };
+    OrientationEvidence {
+        line_ratio,
+        asymmetry,
+        lines,
+    }
+}
+
+/// The components the size of letters (at `dpi`): no pictures, rules, borders or specks.
+fn letter_sized(comps: &[Component], dpi: u32) -> Vec<Component> {
+    let scale = |v: i32| (v * dpi as i32 / DPI as i32).max(1);
+    let (min, max) = (scale(MIN_LETTER), scale(MAX_LETTER));
+    comps
+        .iter()
+        .filter(|c| {
+            let (w, h) = (c.rect.w, c.rect.h);
+            w <= max && h <= max && w.max(h) >= min && w.max(h) <= 8 * w.min(h).max(1)
+        })
+        .copied()
+        .collect()
+}
+
+/// Counts the boxes whose nearest neighbor (by the gap between the boxes, at most [`MAX_GAP`])
+/// is beside them, and the ones whose nearest neighbor is above or below them. Neighbors on a
+/// diagonal count for neither.
+fn neighbor_directions(boxes: &[Rect], dpi: u32) -> (usize, usize) {
+    let max_gap = (MAX_GAP * dpi as i32 / DPI as i32).max(2);
+    let cell = max_gap.max(8);
+    let (mut gw, mut gh) = (0, 0);
+    for b in boxes {
+        gw = gw.max((b.x + b.w) / cell + 1);
+        gh = gh.max((b.y + b.h) / cell + 1);
+    }
+    let mut grid: Vec<Vec<u32>> = vec![Vec::new(); (gw * gh) as usize];
+    for (i, b) in boxes.iter().enumerate() {
+        for cy in b.y / cell..=(b.y + b.h - 1) / cell {
+            for cx in b.x / cell..=(b.x + b.w - 1) / cell {
+                grid[(cy * gw + cx) as usize].push(i as u32);
+            }
+        }
+    }
+    // The gap between two boxes on each axis, 0 when their extents overlap.
+    let gap = |a0: i32, a1: i32, b0: i32, b1: i32| (b0 - a1).max(a0 - b1).max(0);
+    let (mut beside, mut over) = (0, 0);
+    for (i, a) in boxes.iter().enumerate() {
+        let (x1, y1) = (a.x + a.w, a.y + a.h);
+        let mut best: Option<(i32, i32, i32)> = None;
+        let cy0 = ((a.y - max_gap) / cell).max(0);
+        let cy1 = ((y1 + max_gap) / cell).min(gh - 1);
+        let cx0 = ((a.x - max_gap) / cell).max(0);
+        let cx1 = ((x1 + max_gap) / cell).min(gw - 1);
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                for &j in &grid[(cy * gw + cx) as usize] {
+                    if j as usize == i {
+                        continue;
+                    }
+                    let b = &boxes[j as usize];
+                    let dx = gap(a.x, x1, b.x, b.x + b.w);
+                    let dy = gap(a.y, y1, b.y, b.y + b.h);
+                    // Overlapping boxes are parts of one letter.
+                    if dx == 0 && dy == 0 {
+                        continue;
+                    }
+                    let d = dx * dx + dy * dy;
+                    if d <= max_gap * max_gap && best.is_none_or(|(bd, _, _)| d < bd) {
+                        best = Some((d, dx, dy));
+                    }
+                }
+            }
+        }
+        match best {
+            Some((_, dx, 0)) if dx > 0 => beside += 1,
+            Some((_, 0, dy)) if dy > 0 => over += 1,
+            _ => {}
+        }
+    }
+    (beside, over)
+}
+
+/// The black pixels of a tile, relative to it.
+fn black_pixels(img: &BinaryImage, x0: usize, y0: usize, w: usize, h: usize) -> Vec<(u16, u16)> {
+    let mut out = Vec::new();
+    for y in 0..h {
+        let line = img.line((y0 + y) as u32);
+        for x in 0..w {
+            let ax = x0 + x;
+            if line[ax >> 5] & ((1u32 << 31) >> (ax & 31)) != 0 {
+                out.push((x as u16, y as u16));
+            }
+        }
+    }
+    out
+}
+
+/// The profile of the pixels of a tile across rows (or across columns, `columns`) under the
+/// shear that makes it sharpest (the largest sum of the squared differences of neighboring
+/// counts).
+fn sharpest_profile(pixels: &[(u16, u16)], tile: usize, columns: bool) -> Vec<u32> {
+    let pad = (MAX_SHEAR * tile as f64).ceil() as usize + 1;
+    let half = tile as f64 / 2.0;
+    let mut best = (0.0, Vec::new());
+    let steps = (MAX_SHEAR / SHEAR_STEP).round() as i32;
+    for k in -steps..=steps {
+        let t = k as f64 * SHEAR_STEP;
+        let len = tile + 2 * pad;
+        let mut p = vec![0u32; len];
+        for &(x, y) in pixels {
+            let (along, across) = if columns {
+                (y as f64, x as f64)
+            } else {
+                (x as f64, y as f64)
+            };
+            let i = (across + t * (along - half)).round() as isize + pad as isize;
+            p[i.clamp(0, len as isize - 1) as usize] += 1;
+        }
+        let s: f64 = p
+            .windows(2)
+            .map(|w| {
+                let d = w[1] as f64 - w[0] as f64;
+                d * d
+            })
+            .sum();
+        if s > best.0 {
+            best = (s, p);
+        }
+    }
+    best.1
+}
+
+/// For each line of text in a profile (a run of non-empty entries) with ascenders or
+/// descenders, the ink before its middle band and after it. The middle band holds the entries
+/// with at least half the ink of the fullest one.
+fn line_extents(p: &[u32], dpi: u32) -> Vec<(f64, f64)> {
+    let scale = |v: usize| (v * dpi as usize / DPI as usize).max(1);
+    let (min, max) = (scale(MIN_LINE), scale(MAX_LINE));
+    let min_band = scale(MIN_BAND);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < p.len() {
+        if p[i] == 0 {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < p.len() && p[i] != 0 {
+            i += 1;
+        }
+        let run = &p[start..i];
+        if run.len() < min || run.len() > max {
+            continue;
+        }
+        let peak = *run.iter().max().unwrap_or(&0);
+        let first = run.iter().position(|&v| 2 * v >= peak).unwrap_or(0);
+        let last = run
+            .iter()
+            .rposition(|&v| 2 * v >= peak)
+            .unwrap_or(run.len() - 1);
+        let before: u32 = run[..first].iter().sum();
+        let after: u32 = run[last + 1..].iter().sum();
+        if last + 1 - first < min_band {
+            continue;
+        }
+        if before + after > 0 {
+            out.push((before as f64, after as f64));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scantailor_imageproc::transform::rotate_orthogonal_gray;
+
+    /// A page at 150 DPI with lines of "letters": a middle band, with stems rising above it
+    /// more often than hanging below it, like Latin text.
+    fn latin_page() -> GrayImage {
+        let (w, h) = (1200u32, 1600u32);
+        let mut g = GrayImage::filled(w, h, 240);
+        let mut put = |x0: u32, y0: u32, x1: u32, y1: u32| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    g.set(x, y, 20);
+                }
+            }
+        };
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 16) % 100
+        };
+        for line in 0..45 {
+            // Baseline, with a gap of 12 pixels between lines.
+            let base = 120 + line * 30;
+            let mut x = 100;
+            while x + 8 < w - 100 {
+                if next() < 15 {
+                    x += 8; // a space between words
+                    continue;
+                }
+                // The middle band: 8 pixels tall.
+                put(x, base - 8, x + 6, base);
+                match next() {
+                    0..=34 => put(x, base - 14, x + 2, base - 8), // ascender
+                    35..=44 => put(x + 4, base, x + 6, base + 5), // descender
+                    _ => {}
+                }
+                x += 8;
+            }
+        }
+        g
+    }
+
+    #[test]
+    fn finds_which_way_is_up() {
+        let page = latin_page();
+        let cases = [
+            (0, Orientation::None),
+            // Turned clockwise: put back counter-clockwise.
+            (1, Orientation::Left),
+            (2, Orientation::UpsideDown),
+            (3, Orientation::Right),
+        ];
+        for (turns, expected) in cases {
+            let g = rotate_orthogonal_gray(&page, turns);
+            let e = measure(&g, 150, 128);
+            assert_eq!(
+                e.orientation(),
+                Some(expected),
+                "{turns} quarter turns: {e:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_answer_without_text() {
+        let blank = GrayImage::filled(1200, 1600, 240);
+        assert_eq!(detect_orientation(&blank, 150, 128), None);
+        // Lines without ascenders or descenders tell the direction but not which way is up.
+        let mut g = GrayImage::filled(1200, 1600, 240);
+        for line in 0..45 {
+            let base = 120 + line * 30;
+            for y in base - 8..base {
+                for x in 100..1100 {
+                    if x % 8 < 6 {
+                        g.set(x, y, 20);
+                    }
+                }
+            }
+        }
+        let e = measure(&g, 150, 128);
+        assert!(e.line_ratio > MIN_LINE_RATIO, "{e:?}");
+        assert_eq!(e.orientation(), None, "{e:?}");
+    }
+}

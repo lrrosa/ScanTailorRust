@@ -348,20 +348,42 @@ impl AccelMode {
 }
 
 /// Everything that controls processing.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProcessingOptions {
     /// Resolution to assume when a file has none (`--dpi`, default 600 like the original CLI).
     pub default_input_dpi: Dpi,
     /// Overrides the resolution of every input, even if the file has one.
     pub force_input_dpi: Option<Dpi>,
+    /// The orientation of the images whose text does not tell theirs (with
+    /// [`detect_orientation`](Self::detect_orientation)), or of all of them.
     pub orientation: Orientation,
+    /// Turn the images whose text shows that they lie on their side, or upside down
+    /// ([`crate::stages::orientation`]). On by default.
+    pub detect_orientation: bool,
     pub layout: LayoutType,
     pub layout_direction: LayoutDirection,
     pub deskew: DeskewOptions,
     pub content: ContentOptions,
     pub page_layout: LayoutOptions,
     pub output: OutputOptions,
+}
+
+impl Default for ProcessingOptions {
+    fn default() -> Self {
+        Self {
+            default_input_dpi: Dpi::default(),
+            force_input_dpi: None,
+            orientation: Orientation::default(),
+            detect_orientation: true,
+            layout: LayoutType::default(),
+            layout_direction: LayoutDirection::default(),
+            deskew: DeskewOptions::default(),
+            content: ContentOptions::default(),
+            page_layout: LayoutOptions::default(),
+            output: OutputOptions::default(),
+        }
+    }
 }
 
 impl Default for Dpi {
@@ -383,6 +405,7 @@ impl ProcessingOptions {
         self.default_input_dpi != other.default_input_dpi
             || self.force_input_dpi != other.force_input_dpi
             || self.orientation != other.orientation
+            || self.detect_orientation != other.detect_orientation
             || self.layout != other.layout
             || self.layout_direction != other.layout_direction
             || self.deskew != other.deskew

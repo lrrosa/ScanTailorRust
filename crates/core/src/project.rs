@@ -23,7 +23,7 @@ use crate::io::{self, Dpi, OutputImage, SourceImage};
 use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
 use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
-use crate::stages::{content, deskew, layout, output, split};
+use crate::stages::{content, deskew, layout, orientation, output, split};
 
 pub const PROJECT_VERSION: u32 = 1;
 
@@ -223,6 +223,19 @@ pub enum DpiSource {
     Override,
 }
 
+/// Where the orientation of an image comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrientationSource {
+    /// The orientation of the settings ([`ProcessingOptions::orientation`]).
+    #[default]
+    Settings,
+    /// Found in the text of the image ([`ProcessingOptions::detect_orientation`]).
+    Detected,
+    /// Set for the image by hand ([`ImageOverrides::orientation`]).
+    Override,
+}
+
 /// Below this length (millimeters) the longer side of an image is too short for a page.
 const MIN_PAGE_MM: f64 = 90.0;
 
@@ -283,6 +296,11 @@ pub struct ImageAnalysis {
     pub dpi_source: DpiSource,
     pub color: bool,
     pub orientation: Orientation,
+    #[serde(default)]
+    pub orientation_source: OrientationSource,
+    /// What the orientation detection found, if it ran and the text told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_orientation: Option<Orientation>,
     /// Resolution of the work space (`min(dpi.x, dpi.y)`).
     pub work_dpi: u32,
     /// Size of the oriented image at the work resolution.
@@ -321,6 +339,19 @@ pub struct ProjectImage {
     /// ([`Project::output_stamp`]).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub written: BTreeMap<SubPage, String>,
+    /// The orientation detected by the last analysis, kept when the analysis is dropped (it
+    /// depends on the image alone), so that the image keeps it until the next one.
+    #[serde(skip)]
+    pub detected_orientation: Option<Orientation>,
+}
+
+impl ProjectImage {
+    /// Drops the analysis results, keeping the detected orientation.
+    pub fn drop_analysis(&mut self) {
+        if let Some(a) = self.analysis.take() {
+            self.detected_orientation = a.detected_orientation;
+        }
+    }
 }
 
 /// Whether the output file of a page is the one its current settings give.
@@ -598,7 +629,7 @@ impl Project {
 
     pub fn invalidate(&mut self, idx: usize) {
         if let Some(img) = self.images.get_mut(idx) {
-            img.analysis = None;
+            img.drop_analysis();
         }
     }
 
@@ -606,7 +637,7 @@ impl Project {
     pub fn set_options(&mut self, options: ProcessingOptions) {
         if self.options.analysis_differs(&options) {
             for img in &mut self.images {
-                img.analysis = None;
+                img.drop_analysis();
             }
         }
         self.options = options;
@@ -617,9 +648,34 @@ impl Project {
         let img = &mut self.images[idx];
         if img.overrides != overrides {
             img.overrides = overrides;
-            img.analysis = None;
+            img.drop_analysis();
         }
         Ok(())
+    }
+
+    /// The orientation image `idx` gets without one of its own: the detected one (by its last
+    /// analysis, with [`ProcessingOptions::detect_orientation`]), or else that of the settings.
+    pub fn automatic_orientation(&self, idx: usize) -> (Orientation, OrientationSource) {
+        let detected = self.images.get(idx).and_then(|img| match &img.analysis {
+            Some(a) => a.detected_orientation,
+            None => img.detected_orientation,
+        });
+        match detected.filter(|_| self.options.detect_orientation) {
+            Some(o) => (o, OrientationSource::Detected),
+            None => (self.options.orientation, OrientationSource::Settings),
+        }
+    }
+
+    /// The orientation of image `idx`: its own, or else the automatic one.
+    pub fn orientation_of(&self, idx: usize) -> (Orientation, OrientationSource) {
+        match self
+            .images
+            .get(idx)
+            .and_then(|img| img.overrides.orientation)
+        {
+            Some(o) => (o, OrientationSource::Override),
+            None => self.automatic_orientation(idx),
+        }
     }
 
     pub fn page_overrides(&self, id: PageId) -> PageOverrides {
@@ -639,14 +695,14 @@ impl Project {
         let img = &mut self.images[id.image];
         let old = img.pages.get(&id.sub).cloned().unwrap_or_default();
         if old.rotation != overrides.rotation {
-            img.analysis = None;
+            img.drop_analysis();
         } else if old.content_box != overrides.content_box || old.blank != overrides.blank {
             let page = img
                 .analysis
                 .as_mut()
                 .and_then(|a| a.pages.iter_mut().find(|p| p.sub == id.sub));
             if !page.is_some_and(|p| apply_manual_content(p, &overrides)) {
-                img.analysis = None;
+                img.drop_analysis();
             }
         }
         if overrides == PageOverrides::default() {
@@ -671,11 +727,7 @@ impl Project {
             orig_width: size.0,
             orig_height: size.1,
             dpi,
-            quarter_turns: img
-                .overrides
-                .orientation
-                .unwrap_or(self.options.orientation)
-                .quarter_turns(),
+            quarter_turns: self.orientation_of(idx).0.quarter_turns(),
         })
     }
 
@@ -803,7 +855,29 @@ impl Project {
                 );
             }
         }
-        let orientation = pimg.overrides.orientation.unwrap_or(opts.orientation);
+        let detected_orientation =
+            if opts.detect_orientation && pimg.overrides.orientation.is_none() {
+                let found = orientation::detect_orientation(
+                    &src.gray,
+                    dpi.x.min(dpi.y),
+                    otsu_threshold_of(&src.gray),
+                );
+                if let Some(o) = found.filter(|&o| o != opts.orientation) {
+                    log::info!(
+                        "{}: the text shows the image needs the orientation {o:?}",
+                        pimg.path.display()
+                    );
+                }
+                found
+            } else {
+                None
+            };
+        let (orientation, orientation_source) =
+            match (pimg.overrides.orientation, detected_orientation) {
+                (Some(o), _) => (o, OrientationSource::Override),
+                (None, Some(o)) => (o, OrientationSource::Detected),
+                (None, None) => (opts.orientation, OrientationSource::Settings),
+            };
         let geom = ImageGeometry {
             orig_width: src.width(),
             orig_height: src.height(),
@@ -932,6 +1006,8 @@ impl Project {
             dpi_source,
             color: src.color.is_some(),
             orientation,
+            orientation_source,
+            detected_orientation,
             work_dpi,
             work_size: [work.size.0, work.size.1],
             split,
@@ -948,7 +1024,7 @@ impl Project {
             Some((
                 i,
                 a.geometry().aspect(),
-                img.overrides.orientation.is_some(),
+                a.orientation_source != OrientationSource::Settings,
             ))
         }))
     }
@@ -1444,8 +1520,9 @@ pub const ASPECT_TOLERANCE: f64 = 1.2;
 
 /// The images whose width / height differs from the median of all by more than
 /// [`ASPECT_TOLERANCE`]. `aspects`: image index, width / height of the oriented image, and
-/// whether the image has an orientation of its own, set by hand: those are not reported. With
-/// fewer than three images there is no majority, and nothing is reported.
+/// whether the orientation of the image is known (set by hand, or detected in its text): those
+/// are not reported. With fewer than three images there is no majority, and nothing is
+/// reported.
 pub fn aspect_outliers(
     aspects: impl IntoIterator<Item = (usize, f64, bool)>,
 ) -> Vec<AspectOutlier> {

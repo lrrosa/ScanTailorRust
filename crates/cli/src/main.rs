@@ -38,9 +38,15 @@ struct Cli {
     output_project: Option<PathBuf>,
 
     // ---- Stage 1: fix orientation
-    /// left | right | upsidedown | none
+    /// left | right | upsidedown | none: the orientation of the images whose text does not show
+    /// theirs (or of all images, with --detect-orientation=false)
     #[arg(long, value_parser = parse_with(Orientation::parse))]
     orientation: Option<Orientation>,
+
+    /// Turn the images whose lines of text run up or down, or that are upside down: true |
+    /// false (default true)
+    #[arg(long, value_parser = parse_with(parse_bool))]
+    detect_orientation: Option<bool>,
 
     // ---- Stage 2: split pages
     /// 0 (auto) | 1 (one page) | 1.5 (one page with offcut) | 2 (two pages)
@@ -311,6 +317,9 @@ impl Cli {
     fn apply(&self, o: &mut ProcessingOptions) {
         if let Some(v) = self.orientation {
             o.orientation = v;
+        }
+        if let Some(v) = self.detect_orientation {
+            o.detect_orientation = v;
         }
         if let Some(v) = self.layout {
             o.layout = v;
@@ -617,7 +626,8 @@ fn warn_aspects(project: &Project) -> Vec<AspectOutlier> {
     let odd = project.aspect_outliers();
     for o in &odd {
         log::warn!(
-            "{}: {} (--rotate, or the orientation of the image in a project)",
+            "{}: {} (set the orientation of the image in a project, or --orientation for all \
+             images)",
             project.images[o.image].path.display(),
             o.message()
         );

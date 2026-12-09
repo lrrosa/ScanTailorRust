@@ -12,8 +12,8 @@ use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
-    Accelerator, AspectOutlier, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan,
-    ProcessingOptions, Project, SplitLayout, preview,
+    Accelerator, AspectOutlier, ImageOverrides, OrientationSource, PageAnalysis, PageId,
+    PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -313,6 +313,28 @@ impl Server {
         if !warnings.is_empty() {
             v["warnings"] = json!(warnings);
         }
+        let turned: Vec<Value> = targets
+            .iter()
+            .filter_map(|&i| {
+                let a = p.images[i].analysis.as_ref()?;
+                (a.orientation_source == OrientationSource::Detected
+                    && a.orientation != p.options.orientation)
+                    .then(|| {
+                        json!({
+                            "image": i,
+                            "file": file_name(&p.images[i].path),
+                            "orientation": a.orientation,
+                        })
+                    })
+            })
+            .collect();
+        if !turned.is_empty() {
+            v["turned"] = json!(turned);
+            v["turned_note"] = json!(
+                "the text of these images showed another orientation than that of the options; \
+                 set_image with an orientation overrides it"
+            );
+        }
         Ok(v)
     }
 
@@ -372,6 +394,7 @@ impl Server {
                 "dpi_source": a.dpi_source,
                 "color": a.color,
                 "orientation": a.orientation,
+                "orientation_source": a.orientation_source,
                 "work_dpi": a.work_dpi,
                 "work_size": a.work_size,
                 "split": a.split,
@@ -1078,6 +1101,7 @@ fn image_brief(p: &Project, i: usize) -> Value {
         "dpi_source": a.dpi_source,
         "color": a.color,
         "orientation": a.orientation,
+        "orientation_source": a.orientation_source,
         "split": a.split,
         "split_detected": a.split_detected,
         "pages": a.pages.iter().map(|pa| page_brief(i, pa)).collect::<Vec<_>>(),

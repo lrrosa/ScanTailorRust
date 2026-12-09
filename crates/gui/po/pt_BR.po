@@ -578,14 +578,26 @@ msgstr "Girar à direita"
 msgid "Reset"
 msgstr "Redefinir"
 
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "Volta à orientação encontrada no texto ou, sem ela, à de todas as imagens"
+
 msgid "Rotation: {angle}"
 msgstr "Rotação: {angle}"
+
+msgid "Found in the text of the image."
+msgstr "Encontrada no texto da imagem."
 
 msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
 msgstr "A proporção largura/altura ({aspect}) é diferente da maioria das imagens ({median}): confira a orientação."
 
 msgid "Apply to all images"
 msgstr "Aplicar a todas as imagens"
+
+msgid "Find the orientation in the text"
+msgstr "Encontrar a orientação pelo texto"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "Gira as imagens cujas linhas de texto correm para cima ou para baixo, ou que estão de cabeça para baixo. Imagens com pouco texto ficam com a orientação aplicada a todas as imagens."
 
 msgctxt "layout"
 msgid "Automatic"

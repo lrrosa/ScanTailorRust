@@ -748,7 +748,15 @@ msgid "Reset"
 msgstr ""
 
 #: panels.rs
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr ""
+
+#: panels.rs
 msgid "Rotation: {angle}"
+msgstr ""
+
+#: panels.rs
+msgid "Found in the text of the image."
 msgstr ""
 
 #: panels.rs
@@ -757,6 +765,18 @@ msgstr ""
 
 #: panels.rs
 msgid "Apply to all images"
+msgstr ""
+
+#: panels.rs
+msgid "All images"
+msgstr ""
+
+#: panels.rs
+msgid "Find the orientation in the text"
+msgstr ""
+
+#: panels.rs
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
 msgstr ""
 
 #: panels.rs
@@ -806,10 +826,6 @@ msgstr ""
 
 #: panels.rs
 msgid "For scans taken with the same setup."
-msgstr ""
-
-#: panels.rs
-msgid "All images"
 msgstr ""
 
 #: panels.rs

@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use scantailor_core::project::DpiSource;
 use scantailor_core::{
-    AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OutputStatus, PageAnalysis,
-    PageId, PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, SubPage,
+    AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OrientationSource,
+    OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, ProcessingOptions, Project,
+    SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -421,8 +422,8 @@ impl Doc {
                 .project
                 .image_geometry(i, info.size, info.dpi_from_file)
                 .ok()?;
-            let own = self.project.images[i].overrides.orientation.is_some();
-            Some((i, g.aspect(), own))
+            let known = self.project.orientation_of(i).1 != OrientationSource::Settings;
+            Some((i, g.aspect(), known))
         }))
     }
 
@@ -459,11 +460,7 @@ impl Doc {
         }
         let a = self.images[idx].display.as_ref()?;
         // After a change of orientation the old split means nothing.
-        let orientation = img
-            .overrides
-            .orientation
-            .unwrap_or(self.project.options.orientation);
-        (a.orientation == orientation).then_some(a.split)
+        (a.orientation == self.project.orientation_of(idx).0).then_some(a.split)
     }
 
     pub fn is_analyzed(&self, idx: usize) -> bool {

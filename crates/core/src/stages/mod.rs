@@ -4,5 +4,6 @@
 pub mod content;
 pub mod deskew;
 pub mod layout;
+pub mod orientation;
 pub mod output;
 pub mod split;

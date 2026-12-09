@@ -146,8 +146,9 @@ static TOOLS: &[Tool] = &[
         title: "Set project options",
         description: "Changes the options of the whole project with a partial object: omitted \
             fields keep their value, null resets a field to its default. Changing the \
-            resolution, orientation, layout, deskew or content options discards the analysis \
-            (analyze or process redo it). Can also change the output directory.",
+            resolution, orientation (or its detection), layout, deskew or content options \
+            discards the analysis (analyze or process redo it). Can also change the output \
+            directory.",
         read_only: false,
         destructive: false,
         schema: || {
@@ -166,9 +167,12 @@ static TOOLS: &[Tool] = &[
         description: "Runs the analysis stages (orientation, split, deskew, content detection) \
             on the images that need it, or on the given images. Returns the rotation, skew \
             confidence and content box of each page (a detected skew is not applied to a page \
-            without content: skew.applied tells), and warnings: images whose proportions \
-            differ from those of most images, often a scan in the wrong orientation (check \
-            them with preview_analysis, fix them with set_image). Reports progress.",
+            without content: skew.applied tells); turned: the images whose text showed that \
+            they lie on their side or upside down, turned upright (orientation_source \
+            \"detected\"); and warnings: images whose proportions differ from those of most \
+            images and whose orientation is neither detected nor set, often a scan in the \
+            wrong orientation (check them with preview_analysis, fix them with set_image). \
+            Reports progress.",
         read_only: true,
         destructive: false,
         schema: || {
@@ -269,7 +273,7 @@ static TOOLS: &[Tool] = &[
                     "dpi": nullable(dpi_schema("Resolution of the scan.")),
                     "orientation": {
                         "enum": ["none", "right", "upside_down", "left", null],
-                        "description": "Rotation by quarter turns (right = 90 degrees clockwise)."
+                        "description": "Rotation by quarter turns (right = 90 degrees clockwise). null: the orientation found in the text of the image, or else that of the options."
                     },
                     "layout": {
                         "enum": ["auto", "single_page_uncut", "page_plus_offcut", "two_pages", null],
@@ -597,7 +601,11 @@ fn options_schema() -> Value {
             "force_input_dpi": nullable(dpi_schema("Resolution that replaces the one of every input file (default null).")),
             "orientation": {
                 "enum": ["none", "right", "upside_down", "left"],
-                "description": "Stage 1: rotation of every image by quarter turns (right = 90 degrees clockwise)."
+                "description": "Stage 1: rotation by quarter turns (right = 90 degrees clockwise) of the images whose text does not show their orientation, or of all images when detect_orientation is false."
+            },
+            "detect_orientation": {
+                "type": "boolean",
+                "description": "Stage 1: turn the images whose lines of text run up or down (Latin script), or that are clearly upside down (default true). Images with too little text keep the orientation option."
             },
             "layout": {
                 "enum": ["auto", "single_page_uncut", "page_plus_offcut", "two_pages"],

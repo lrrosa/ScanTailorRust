@@ -4,8 +4,8 @@ use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, U
 use scantailor_core::imageproc::RectF;
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
-    OutputFormat, OutputStatus, PageId, PageOverrides, SplitLayout, ThresholdMethod,
-    TiffCompression, VAlign,
+    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, SplitLayout,
+    ThresholdMethod, TiffCompression, VAlign,
 };
 
 use crate::doc::Doc;
@@ -111,11 +111,8 @@ fn orientation_name(o: Orientation) -> &'static str {
 
 fn orientation(ui: &mut Ui, doc: &mut Doc) {
     let idx = doc.current.image;
-    let global = doc.project.options.orientation;
-    let current = doc.project.images[idx]
-        .overrides
-        .orientation
-        .unwrap_or(global);
+    let (automatic, _) = doc.project.automatic_orientation(idx);
+    let (current, source) = doc.project.orientation_of(idx);
     section(ui, tr!("This image"));
     let mut new = None;
     // Wrapped, as the texts of other languages may be longer.
@@ -126,11 +123,20 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
         if ui.button(tr!("Rotate right")).clicked() {
             new = Some(turns(current, 1));
         }
-        if ui.button(tr!("Reset")).clicked() {
-            new = Some(Orientation::None);
+        if ui
+            .button(tr!("Reset"))
+            .on_hover_text(tr!(
+                "Back to the orientation found in the text, or else to that of all images"
+            ))
+            .clicked()
+        {
+            new = Some(automatic);
         }
     });
     ui.label(tr!("Rotation: {angle}", angle = orientation_name(current)));
+    if source == OrientationSource::Detected {
+        hint(ui, tr!("Found in the text of the image."));
+    }
     if let Some(odd) = doc.aspect_outliers().into_iter().find(|o| o.image == idx) {
         ui.colored_label(
             WARNING,
@@ -143,7 +149,7 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
         );
     }
     if let Some(o) = new {
-        doc.update_image(idx, |ov| ov.orientation = (o != global).then_some(o));
+        doc.update_image(idx, |ov| ov.orientation = (o != automatic).then_some(o));
     }
     let (all, selected) = apply_buttons(ui, doc, Stage::Orientation, tr!("Apply to all images"));
     if all {
@@ -153,10 +159,27 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
         }
     }
     for p in selected {
+        let (automatic, _) = doc.project.automatic_orientation(p.image);
         doc.update_image(p.image, |ov| {
-            ov.orientation = (current != global).then_some(current)
+            ov.orientation = (current != automatic).then_some(current)
         });
     }
+
+    section(ui, tr!("All images"));
+    let mut detect = doc.project.options.detect_orientation;
+    if ui
+        .checkbox(&mut detect, tr!("Find the orientation in the text"))
+        .changed()
+    {
+        doc.set_options(|o| o.detect_orientation = detect);
+    }
+    hint(
+        ui,
+        tr!(
+            "Turns the images whose lines of text run up or down, or that are upside down. \
+             Images without enough text keep the orientation applied to all images."
+        ),
+    );
 }
 
 // ---- stage 2 ---------------------------------------------------------------------------------

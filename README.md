@@ -50,7 +50,12 @@ From then on, the application offers the new versions and installs them itself: 
 
 The stages are the ones of ScanTailor:
 
-1. **Fix orientation**: rotation by quarter turns.
+1. **Fix orientation**: rotation by quarter turns. The orientation of each image is found in
+   its text (an addition; upstream has none): the direction of the lines from the nearest
+   neighbor of every letter, and which way is up from the ascenders, more frequent than the
+   descenders in Latin scripts. An image whose text does not tell (little text, pictures, other
+   scripts) gets the orientation of the settings. Turning a page upside down needs much stronger
+   evidence than turning one lying on its side.
 2. **Split pages**: one page, one page with an offcut, or two pages, detected from the
    whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A page scanned on a
    dark background (an open lid), which often makes the image wider than tall, is cut at the
@@ -230,7 +235,8 @@ the progress and the GPU in use at the bottom.
   offer to apply a setting to the selected pages, besides the current one or all. The list can
   be sorted by deskew angle, skew confidence, or content width or height, to find the pages that
   need a look. In Fix Orientation, a question mark marks the images whose proportions differ
-  from those of most images: often a scan in the wrong orientation.
+  from those of most images and whose orientation was neither found in their text nor set by
+  hand: often a scan in the wrong orientation.
 - **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
   pages (stage 6), in the background, with progress and a Cancel button. Tools > Write Changed
   Pages writes only the pages never written, or changed since.
@@ -315,6 +321,7 @@ Additions:
 | `-j, --jobs <n>` | Images processed at the same time (each is also processed in parallel) |
 | `--project <file>`, `--output-project <file>` | Load and save a project: images, options, per-image and per-page settings, analysis results |
 | `--analyze-only` | Run stages 1 to 5 and print what was found, with a warning for the images whose proportions differ from those of most (often a scan in the wrong orientation) |
+| `--detect-orientation true\|false` | Turn the images whose text shows they lie on their side or upside down (default true); `--orientation` applies to the others |
 | `--json` | Machine-readable results |
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
@@ -368,7 +375,7 @@ one project open and offers these tools:
 | `server_info` | Version, GPU in use (or why none), operation counters, project state |
 | `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files and directories, or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
-| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; warnings for the images whose proportions differ from those of most |
+| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation; warnings for the images whose proportions differ from those of most |
 | `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others) |
 | `set_page`, `set_image` | Per-page rotation, content box or blank, margins, color mode, threshold, fill zones; per-image resolution, orientation, layout, manual split |
 | `set_pages` | `set_page` for a list of pages in one call: all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
@@ -503,9 +510,10 @@ Differences:
   and specks far from the text are left out.
 - The output files record what they were made from, so that only the pages changed since can be
   written again.
-- The images whose width/height differs by more than 20% from the median of all are reported
-  (CLI, MCP, and in the GUI's Fix Orientation stage): often a scan in the wrong orientation.
-  Upstream detects no orientation either.
+- The orientation of each image is found in its text (see [Pipeline](#pipeline)); upstream
+  detects none. The images whose width/height differs by more than 20% from the median of all,
+  and whose orientation was neither found nor set by hand, are reported (CLI, MCP, and in the
+  GUI's Fix Orientation stage): often a scan in the wrong orientation.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.
 - Cutter lines that reach the edge of the image map exactly to the image edge.
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or

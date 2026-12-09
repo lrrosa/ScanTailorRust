@@ -435,6 +435,116 @@ fn images_in_another_orientation_are_reported() {
     assert!(project.aspect_outliers().is_empty());
 }
 
+/// A page at 150 DPI with lines of "letters": a middle band, with stems rising above it more
+/// often than hanging below it, like Latin text.
+fn latin_page() -> scantailor_core::imageproc::GrayImage {
+    let mut g = scantailor_core::imageproc::GrayImage::filled(1200, 1600, 235);
+    let mut put = |x0: u32, y0: u32, x1: u32, y1: u32| {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                g.set(x, y, 25);
+            }
+        }
+    };
+    let mut seed = 11u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 16) % 100
+    };
+    for line in 0..45 {
+        let base = 120 + line * 30;
+        let mut x = 100;
+        while x + 8 < 1100 {
+            if next() < 15 {
+                x += 8;
+                continue;
+            }
+            put(x, base - 8, x + 6, base);
+            match next() {
+                0..=34 => put(x, base - 14, x + 2, base - 8),
+                35..=44 => put(x + 4, base, x + 6, base + 5),
+                _ => {}
+            }
+            x += 8;
+        }
+    }
+    g
+}
+
+/// A page scanned lying on its side is turned upright, unless its orientation is set by hand or
+/// the detection is off; it keeps the detected orientation while it waits for a new analysis.
+#[test]
+fn pages_lying_on_their_side_are_turned() {
+    let tmp = TempDir::new("orientation");
+    let path = tmp.0.join("lying.png");
+    // Scanned turned clockwise: it needs a turn counter-clockwise.
+    let lying = scantailor_core::imageproc::transform::rotate_orthogonal_gray(&latin_page(), 1);
+    save_image(
+        &OutputImage::Gray(lying),
+        &path,
+        OutputFormat::Png,
+        Dpi::square(150),
+        TiffCompression::Lzw,
+    )
+    .unwrap();
+    let options = ProcessingOptions {
+        layout: LayoutType::SinglePageUncut,
+        ..Default::default()
+    };
+    let mut project = Project::new(&[path], &tmp.0.join("out"), options);
+    let accel = Accelerator::cpu();
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    let a = project.images[0].analysis.as_ref().unwrap();
+    assert_eq!(
+        (a.orientation, a.orientation_source),
+        (Orientation::Left, OrientationSource::Detected)
+    );
+    assert_eq!(a.work_size, [1200, 1600]);
+
+    // Another layout drops the analysis, not the orientation.
+    let mut o = project.options.clone();
+    o.layout = LayoutType::Auto;
+    project.set_options(o);
+    assert!(project.images[0].analysis.is_none());
+    assert_eq!(
+        project.orientation_of(0),
+        (Orientation::Left, OrientationSource::Detected)
+    );
+    let g = project
+        .image_geometry(0, (1600, 1200), Some(Dpi::square(150)))
+        .unwrap();
+    assert_eq!(g.work().size, (1200, 1600));
+
+    // Set by hand.
+    let mut io = project.images[0].overrides.clone();
+    io.orientation = Some(Orientation::None);
+    project.set_image_overrides(0, io).unwrap();
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    let a = project.images[0].analysis.as_ref().unwrap();
+    assert_eq!(
+        (a.orientation, a.orientation_source),
+        (Orientation::None, OrientationSource::Override)
+    );
+
+    // Detection off.
+    project
+        .set_image_overrides(0, ImageOverrides::default())
+        .unwrap();
+    let mut o = project.options.clone();
+    o.detect_orientation = false;
+    project.set_options(o);
+    assert_eq!(
+        project.orientation_of(0),
+        (Orientation::None, OrientationSource::Settings)
+    );
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    let a = project.images[0].analysis.as_ref().unwrap();
+    assert_eq!(
+        (a.orientation, a.orientation_source),
+        (Orientation::None, OrientationSource::Settings)
+    );
+}
+
 /// Ink just outside a content box that cuts the text is reported when the page is written, and
 /// in contact sheets; a padding keeps it, and needs no new analysis.
 #[test]
