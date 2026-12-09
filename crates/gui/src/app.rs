@@ -1,6 +1,7 @@
 //! The main window: the menus, the stages with their options, the page list, the main view,
 //! the status bar and the dialogs.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,6 +40,7 @@ const SHOT_TIMEOUT: Duration = Duration::from_secs(120);
 
 const ERROR: Color32 = Color32::from_rgb(220, 60, 50);
 const DONE: Color32 = Color32::from_rgb(60, 170, 90);
+const WARNING: Color32 = Color32::from_rgb(230, 160, 40);
 
 /// What the application remembers between runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1919,6 +1921,12 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
     ui.separator();
     let list = doc.list(stage);
     let current = doc.current_in(&list, stage);
+    // Images that may be in the wrong orientation.
+    let odd: HashSet<usize> = if stage == Stage::Orientation {
+        doc.aspect_outliers().iter().map(|o| o.image).collect()
+    } else {
+        HashSet::new()
+    };
     let pitch = ROW_HEIGHT + ui.spacing().item_spacing.y;
     let mut area = ScrollArea::vertical()
         .id_salt("page list")
@@ -1950,6 +1958,7 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
                     rect,
                     Some(i) == current,
                     selected,
+                    odd.contains(&entry.image),
                     &resp,
                 );
             }
@@ -2000,6 +2009,7 @@ fn paint_row(
     rect: Rect,
     current: bool,
     selected: bool,
+    odd_aspect: bool,
     resp: &Response,
 ) {
     let painter = ui.painter_at(rect);
@@ -2085,6 +2095,16 @@ fn paint_row(
     } else if stage == Stage::Output && doc.written.contains(&entry) {
         painter.circle_filled(mark, 8.0, DONE);
         paint_check(&painter, mark, 10.0, Stroke::new(2.0, Color32::WHITE));
+    } else if odd_aspect {
+        // Its proportions differ from those of most images: the panel tells.
+        painter.circle_filled(mark, 8.0, WARNING);
+        painter.text(
+            mark,
+            Align2::CENTER_CENTER,
+            "?",
+            FontId::proportional(12.0),
+            Color32::WHITE,
+        );
     }
 }
 

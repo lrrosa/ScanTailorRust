@@ -72,6 +72,20 @@ impl ImageGeometry {
     pub fn work(&self) -> Oriented {
         self.oriented(self.work_dpi() as f64)
     }
+
+    /// Width / height of the oriented image, in physical units.
+    pub fn aspect(&self) -> f64 {
+        let w = self.orig_width as f64 / self.dpi.x.max(1) as f64;
+        let h = self.orig_height as f64 / self.dpi.y.max(1) as f64;
+        if h <= 0.0 || w <= 0.0 {
+            return 1.0;
+        }
+        if self.quarter_turns % 2 == 1 {
+            h / w
+        } else {
+            w / h
+        }
+    }
 }
 
 /// A page: its outline in W pixels and its deskew rotation.

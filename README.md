@@ -53,8 +53,9 @@ The stages are the ones of ScanTailor:
 1. **Fix orientation**: rotation by quarter turns.
 2. **Split pages**: one page, one page with an offcut, or two pages, detected from the
    whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand.
-3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle.
-4. **Select content**: detection of the content box, or a manual box.
+3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
+   angle is not applied to a page without content.
+4. **Select content**: detection of the content box, a manual box, or a page marked blank.
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
    (`--match-layout`).
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
@@ -198,7 +199,8 @@ the progress and the GPU in use at the bottom.
 
 - **Editing in the view.** Split Pages: drag a cutter line or one of its ends. Deskew: turn the
   page with the round handles, against a grid. Select Content: drag the edges, the corners or
-  the inside of the box. Margins: the page with its margins (green) around the content (red).
+  the inside of the box, or mark the page Blank in the panel (it is written white, with the size
+  of the others). Margins: the page with its margins (green) around the content (red).
   Output: the page as it will be written, rendered at the resolution of the screen. The mouse
   wheel zooms, dragging the background pans, a double click fits the page.
 - **Background analysis.** The analysis (orientation, split, deskew, content) runs on worker
@@ -208,7 +210,8 @@ the progress and the GPU in use at the bottom.
 - **Many pages at once.** Ctrl+click and Shift+click select pages in the list; the panels then
   offer to apply a setting to the selected pages, besides the current one or all. The list can
   be sorted by deskew angle, skew confidence, or content width or height, to find the pages that
-  need a look.
+  need a look. In Fix Orientation, a question mark marks the images whose proportions differ
+  from those of most images: often a scan in the wrong orientation.
 - **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
   pages (stage 6), in the background, with progress and a Cancel button.
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
@@ -291,7 +294,7 @@ Additions:
 | `--accel auto\|cpu\|gpu` | Where image processing runs (see [GPU](#gpu)) |
 | `-j, --jobs <n>` | Images processed at the same time (each is also processed in parallel) |
 | `--project <file>`, `--output-project <file>` | Load and save a project: images, options, per-image and per-page settings, analysis results |
-| `--analyze-only` | Run stages 1 to 5 and print what was found |
+| `--analyze-only` | Run stages 1 to 5 and print what was found, with a warning for the images whose proportions differ from those of most (often a scan in the wrong orientation) |
 | `--json` | Machine-readable results |
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), content boxes (red), pages with margins (green) |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
@@ -313,11 +316,14 @@ paths and the output directory are relative to the project file:
     {
       "path": "scans/002.tif",
       "overrides": { "split": { "type": "two_pages", "split": { "top": 0.5, "bottom": 0.5 } } },
-      "pages": { "left": { "rotation": 0.5, "color_mode": "color_grayscale" } }
+      "pages": { "left": { "rotation": 0.5, "color_mode": "color_grayscale" }, "right": { "blank": true } }
     }
   ]
 }
 ```
+
+The settings of a page are `rotation`, `content_box`, `blank` (no content, whatever the
+detection finds), `margins`, `color_mode` and `threshold_adjustment`.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line.
@@ -336,9 +342,10 @@ one project open and offers these tools:
 | `server_info` | Version, GPU in use (or why none), operation counters, project state |
 | `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files and directories, or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
-| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence, content box |
-| `list_pages`, `get_page` | Pages with their geometry, layout, settings and output file |
-| `set_page`, `set_image` | Per-page rotation, content box, margins, color mode, threshold; per-image resolution, orientation, layout, manual split |
+| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; warnings for the images whose proportions differ from those of most |
+| `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings |
+| `set_page`, `set_image` | Per-page rotation, content box or blank, margins, color mode, threshold; per-image resolution, orientation, layout, manual split |
+| `set_pages` | `set_page` for a list of pages in one call: all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
 | `preview_page` | The page as it will be written, as an image, optionally zoomed into a region |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
 | `process` | Write the output files |
@@ -347,10 +354,12 @@ Long operations (`analyze`, `process`) report progress notifications when the cl
 them and stop when the request is cancelled. Tool calls run one at a time; pings are answered
 while they run. Errors are tool results with `isError`, so that the agent can correct itself.
 
-Register it as a stdio server. In Claude Code:
+Register it as a stdio server. `scantailor-mcp --print-config` prints the command for Claude
+Code, with the path of the program and the other options given (`scantailor-mcp --print-config
+--allow-dir D:/scans`), and the entry for the configuration file of other clients:
 
 ```sh
-claude mcp add scantailor -- C:/path/to/scantailor-mcp.exe --allow-dir D:/scans
+claude mcp add --scope user scantailor -- C:/path/to/scantailor-mcp.exe --allow-dir D:/scans
 ```
 
 In Claude Desktop (`claude_desktop_config.json`) or other clients:
@@ -367,7 +376,7 @@ In Claude Desktop (`claude_desktop_config.json`) or other clients:
 ```
 
 Server options: `--accel auto|cpu|gpu`, `-j/--jobs`, `--project <file>` (open at startup),
-`--allow-dir <dir>` (repeatable) and `-v`. Logs go to stderr.
+`--allow-dir <dir>` (repeatable), `-v` and `--print-config`. Logs go to stderr.
 
 **`--allow-dir` is recommended**: the tools read images and project files and write output
 files and projects at paths chosen by the agent. With `--allow-dir`, only paths inside the
@@ -375,8 +384,8 @@ given directories are accepted. The check is on the path as written (`.` and `..
 not on where symbolic links point.
 
 A typical session: `new_project` → `analyze` → `list_pages`, `preview_analysis` and
-`preview_page` to check → `set_page` / `set_image` / `set_options` to correct → `process` →
-`save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
+`preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
+correct → `process` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
 (`0`, `3L`, `3R`).
 
 ## GPU
@@ -430,6 +439,12 @@ Differences:
   resolution at which the image would be larger than 500 mm is used, with a warning.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
 - When several skew angles score the same, the middle one is taken.
+- A detected skew is not applied to a page without content (found blank, or marked blank): there
+  the detection measures the texture and the edges of the paper. Upstream rotates such pages.
+- A page can be marked blank, whatever the content detection finds.
+- The images whose width/height differs by more than 20% from the median of all are reported
+  (CLI, MCP, and in the GUI's Fix Orientation stage): often a scan in the wrong orientation.
+  Upstream detects no orientation either.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.
 - Cutter lines that reach the edge of the image map exactly to the image edge.
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or

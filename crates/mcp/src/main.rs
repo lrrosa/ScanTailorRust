@@ -8,7 +8,7 @@ mod tools;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -41,11 +41,14 @@ Options:
   --allow-dir <dir>       Only read and write files inside this directory (repeatable;
                           default: no restriction)
   -v, --verbose           More log output on stderr (-vv for even more)
+  --print-config          Print the command that registers this server, with the other
+                          options given, in Claude Code, and its entry for the
+                          configuration file of Claude Desktop and other clients
   -h, --help              Print this help
   -V, --version           Print the version
 
-Register it in an MCP client as a stdio server, e.g. in Claude Code:
-  claude mcp add scantailor -- scantailor-mcp --allow-dir D:\\scans
+Register it in an MCP client as a stdio server; to get the command for Claude Code:
+  scantailor-mcp --print-config --allow-dir D:\\scans
 ";
 
 struct Config {
@@ -54,6 +57,8 @@ struct Config {
     project: Option<PathBuf>,
     allow: Vec<PathBuf>,
     verbose: u8,
+    /// The options to give the server when it is registered (`--print-config`).
+    server_args: Vec<String>,
 }
 
 fn default_jobs() -> usize {
@@ -70,7 +75,9 @@ fn parse_args() -> Result<Option<Config>> {
         project: None,
         allow: Vec::new(),
         verbose: 0,
+        server_args: Vec::new(),
     };
+    let mut print_config = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let (key, inline) = match arg.split_once('=') {
@@ -93,23 +100,100 @@ fn parse_args() -> Result<Option<Config>> {
                 return Ok(None);
             }
             "--accel" => {
-                cfg.accel =
-                    AccelMode::parse(&value()?).context("--accel must be auto, cpu or gpu")?
+                let v = value()?;
+                cfg.accel = AccelMode::parse(&v).context("--accel must be auto, cpu or gpu")?;
+                cfg.server_args.extend(["--accel".into(), v]);
             }
             "-j" | "--jobs" => {
                 cfg.jobs = value()?
                     .parse::<usize>()
                     .context("--jobs must be a number")?
-                    .max(1)
+                    .max(1);
+                cfg.server_args
+                    .extend(["--jobs".into(), cfg.jobs.to_string()]);
             }
-            "--project" => cfg.project = Some(PathBuf::from(value()?)),
-            "--allow-dir" => cfg.allow.push(PathBuf::from(value()?)),
+            "--project" => {
+                let p = PathBuf::from(value()?);
+                cfg.server_args
+                    .extend(["--project".into(), absolute_arg(&p)]);
+                cfg.project = Some(p);
+            }
+            "--allow-dir" => {
+                let p = PathBuf::from(value()?);
+                cfg.server_args
+                    .extend(["--allow-dir".into(), absolute_arg(&p)]);
+                cfg.allow.push(p);
+            }
+            "--print-config" => print_config = true,
             "-v" | "--verbose" => cfg.verbose += 1,
             "-vv" => cfg.verbose += 2,
             other => bail!("unknown argument {other:?} (see --help)"),
         }
     }
+    if print_config {
+        print!("{}", client_config(&cfg.server_args)?);
+        return Ok(None);
+    }
     Ok(Some(cfg))
+}
+
+/// A path given on the command line, made absolute: the MCP client starts the server in a
+/// folder of its own.
+fn absolute_arg(p: &Path) -> String {
+    std::path::absolute(p)
+        .unwrap_or_else(|_| p.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// `--print-config`: how to register this program, with `args`, in MCP clients.
+fn client_config(args: &[String]) -> Result<String> {
+    let exe = std::env::current_exe().context("cannot find the path of this program")?;
+    let exe = exe.to_string_lossy().into_owned();
+    let mut command = [
+        "claude",
+        "mcp",
+        "add",
+        "--scope",
+        "user",
+        "scantailor",
+        "--",
+    ]
+    .map(String::from)
+    .to_vec();
+    command.push(exe.clone());
+    command.extend(args.iter().cloned());
+    let line: Vec<String> = command.iter().map(|a| shell_quote(a)).collect();
+    let entry = json!({"mcpServers": {"scantailor": {"command": exe, "args": args}}});
+    let mut out = format!(
+        "Claude Code (--scope user: in all your projects; local: only in the current folder):\n  \
+         {}\n\nClaude Desktop (claude_desktop_config.json) and other MCP clients:\n{}\n",
+        line.join(" "),
+        serde_json::to_string_pretty(&entry)?
+    );
+    if !args.iter().any(|a| a == "--allow-dir") {
+        out.push_str(
+            "\nWith --allow-dir <folder> (repeatable) the server only reads and writes files in \
+             the folders given: add it to --print-config.\n",
+        );
+    }
+    Ok(out)
+}
+
+/// `arg` as written in a shell: quoted when it has spaces or other special characters.
+fn shell_quote(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:\\=+,@".contains(c));
+    if plain {
+        arg.to_string()
+    } else if cfg!(windows) {
+        // PowerShell and cmd; a Windows path cannot hold a double quote.
+        format!("\"{arg}\"")
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
 }
 
 fn init_logging(verbose: u8) {

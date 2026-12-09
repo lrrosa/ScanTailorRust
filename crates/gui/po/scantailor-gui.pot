@@ -726,6 +726,10 @@ msgid "Rotation: {angle}"
 msgstr ""
 
 #: panels.rs
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr ""
+
+#: panels.rs
 msgid "Apply to all images"
 msgstr ""
 
@@ -815,6 +819,10 @@ msgid "Detected: {angle}° (confidence {confidence})"
 msgstr ""
 
 #: panels.rs
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr ""
+
+#: panels.rs
 msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
 msgstr ""
 
@@ -852,6 +860,14 @@ msgstr ""
 
 #: panels.rs
 msgid "Aggressive"
+msgstr ""
+
+#: panels.rs
+msgid "Blank"
+msgstr ""
+
+#: panels.rs
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
 msgstr ""
 
 #: panels.rs

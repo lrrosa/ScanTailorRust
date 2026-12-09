@@ -127,7 +127,7 @@ fn session() {
 
     let (list, _) = s.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 14);
+    assert_eq!(tools.len(), 15);
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
     }
@@ -158,6 +158,7 @@ fn session() {
     let pages = &analysis["images"][0]["pages"];
     assert_eq!(pages.as_array().unwrap().len(), 2);
     assert!((pages[0]["rotation"].as_f64().unwrap() + 1.0).abs() < 0.2);
+    assert_eq!(pages[0]["skew"]["applied"], true);
 
     let (content, is_error) = s.call("preview_page", json!({"page": "0R", "max_size": 300}));
     assert!(!is_error);
@@ -175,6 +176,47 @@ fn session() {
     assert_eq!(page["reanalyzed"], true);
     assert_eq!(page["analysis"]["rotation"], 0.0);
     assert_eq!(page["effective"]["color_mode"], "color_grayscale");
+
+    // Many pages at once. Every change is checked first: an error changes nothing.
+    let (content, is_error) = s.call(
+        "set_pages",
+        json!({"pages": [
+            {"page": "0R", "blank": true},
+            {"page": "0L", "blank": true, "content_box": [10, 10, 100, 100]}
+        ]}),
+    );
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(is_error && text.contains("pages[1]"), "{text}");
+    let (content, is_error) = s.call("set_pages", json!({"pages": [{"page": "0R", "nope": 1}]}));
+    assert!(is_error && content[0]["text"].as_str().unwrap().contains("nope"));
+    let listed = s.call_json("list_pages", json!({}));
+    assert_eq!(listed["pages"][1]["blank"], false);
+
+    let changed = s.call_json(
+        "set_pages",
+        json!({"pages": [
+            {"page": "0R", "blank": true},
+            {"page": "0L", "content_box": [10, 10, 100, 100]},
+            {"page": "0L", "content_box": [20, 20, 200, 300]}
+        ]}),
+    );
+    assert_eq!(changed["changed"], 2, "{changed}");
+    // 0R loses its deskew, so the image is analyzed again; 0L has a manual rotation.
+    assert_eq!(changed["reanalyzed_images"], json!([0]));
+    let pages = changed["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0]["page"], "0L");
+    assert_eq!(pages[0]["content_box"], json!([20.0, 20.0, 200.0, 300.0]));
+    assert_eq!(pages[1]["blank"], true);
+    assert_eq!(pages[1]["rotation"], 0.0);
+    assert_eq!(pages[1]["overrides"], json!({"blank": true}));
+    let right = s.call_json("get_page", json!({"page": "0R"}));
+    assert_eq!(right["analysis"]["skew"]["applied"], false);
+    assert_eq!(right["analysis"]["skew"]["reliable"], true);
+    // A content box removes the blank mark, and the other way round.
+    let right = s.call_json("set_page", json!({"page": "0R", "blank": null}));
+    assert_eq!(right["overrides"], json!({}));
+    assert_eq!(right["analysis"]["skew"]["applied"], true);
 
     let (resp, notes) = s.request(
         "tools/call",
@@ -202,4 +244,41 @@ fn session() {
     drop(s.stdin);
     let status = s.child.wait().unwrap();
     assert!(status.success());
+}
+
+#[test]
+fn print_config() {
+    let dir = std::env::temp_dir().join("my scans");
+    let out = Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"))
+        .args(["--print-config", "--allow-dir"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let exe = std::fs::canonicalize(env!("CARGO_BIN_EXE_scantailor-mcp")).unwrap();
+    let name = exe.file_name().unwrap().to_str().unwrap();
+    let line = text
+        .lines()
+        .find(|l| {
+            l.trim_start()
+                .starts_with("claude mcp add --scope user scantailor -- ")
+        })
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains(name), "{line}");
+    // The folder has a space: it is quoted.
+    assert!(
+        line.contains("--allow-dir \"") || line.contains("--allow-dir '"),
+        "{line}"
+    );
+    let json_start = text.find('{').unwrap();
+    let json_end = text.rfind('}').unwrap();
+    let entry: Value = serde_json::from_str(&text[json_start..=json_end]).unwrap();
+    let server = &entry["mcpServers"]["scantailor"];
+    assert!(server["command"].as_str().unwrap().ends_with(name));
+    assert_eq!(server["args"][0], "--allow-dir");
+    assert_eq!(
+        server["args"][1].as_str().unwrap(),
+        std::path::absolute(&dir).unwrap().to_str().unwrap()
+    );
 }

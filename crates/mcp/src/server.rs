@@ -1,6 +1,6 @@
 //! The server state (open project, accelerator, last loaded source image) and the tools.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
@@ -9,9 +9,10 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use scantailor_core::imageproc::{Rect, RectF};
 use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
+use scantailor_core::project::BatchError;
 use scantailor_core::{
-    Accelerator, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan, ProcessingOptions,
-    Project, SplitLayout, preview,
+    Accelerator, AspectOutlier, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan,
+    ProcessingOptions, Project, SplitLayout, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -79,6 +80,7 @@ impl Server {
                 self.page_details(id).map(text)
             }
             "set_page" => self.set_page(&a).map(text),
+            "set_pages" => self.set_pages(&a, ctx).map(text),
             "set_image" => self.set_image(&a).map(text),
             "preview_page" => self.preview_page(&a),
             "preview_analysis" => self.preview_analysis(&a),
@@ -240,26 +242,15 @@ impl Server {
         Ok(true)
     }
 
-    fn analyze(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
-        let force = a.get::<bool>("force")?.unwrap_or(false);
-        let images: Option<Vec<usize>> = a.get("images")?;
+    /// Analyzes the images `todo`, `jobs` at a time, with progress; returns the errors.
+    fn analyze_images(
+        &mut self,
+        todo: &[usize],
+        force: bool,
+        ctx: &Ctx,
+    ) -> Result<Vec<BatchError>> {
         let jobs = self.jobs;
         let p = project_mut(&mut self.project)?;
-        let targets: Vec<usize> = match images {
-            Some(list) => {
-                for &i in &list {
-                    p.image(i)?;
-                }
-                list
-            }
-            None => (0..p.images.len()).collect(),
-        };
-        let todo: Vec<usize> = targets
-            .iter()
-            .copied()
-            .filter(|&i| force || p.images[i].analysis.is_none())
-            .collect();
-        let started = Instant::now();
         let mut errors = Vec::new();
         let mut done = 0;
         for chunk in todo.chunks(jobs) {
@@ -275,13 +266,52 @@ impl Server {
         if !todo.is_empty() {
             self.dirty = true;
         }
-        Ok(json!({
+        Ok(errors)
+    }
+
+    fn analyze(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
+        let force = a.get::<bool>("force")?.unwrap_or(false);
+        let images: Option<Vec<usize>> = a.get("images")?;
+        let p = project(&self.project)?;
+        let targets: Vec<usize> = match images {
+            Some(list) => {
+                for &i in &list {
+                    p.image(i)?;
+                }
+                list
+            }
+            None => (0..p.images.len()).collect(),
+        };
+        let todo: Vec<usize> = targets
+            .iter()
+            .copied()
+            .filter(|&i| force || p.images[i].analysis.is_none())
+            .collect();
+        let started = Instant::now();
+        let errors = self.analyze_images(&todo, force, ctx)?;
+        let p = project(&self.project)?;
+        let mut v = json!({
             "analyzed": todo.len() - errors.len(),
             "already_analyzed": targets.len() - todo.len(),
             "seconds": started.elapsed().as_secs_f64(),
             "errors": errors,
             "images": targets.iter().map(|&i| image_brief(p, i)).collect::<Vec<_>>(),
-        }))
+        });
+        let warnings: Vec<Value> = p
+            .aspect_outliers()
+            .iter()
+            .map(|o| {
+                json!({
+                    "image": o.image,
+                    "file": file_name(&p.images[o.image].path),
+                    "warning": o.message(),
+                })
+            })
+            .collect();
+        if !warnings.is_empty() {
+            v["warnings"] = json!(warnings);
+        }
+        Ok(v)
     }
 
     // ---- pages ------------------------------------------------------------------------------
@@ -296,28 +326,12 @@ impl Server {
         let (offset, limit) = paging(a)?;
         let p = project(&self.project)?;
         let plans = p.plan();
+        let odd = p.aspect_outliers();
         let pages: Vec<Value> = plans
             .iter()
             .skip(offset)
             .take(limit)
-            .map(|plan| {
-                let pa = p.page_analysis(plan.id).ok();
-                let mut v = json!({
-                    "page": plan.id,
-                    "file": file_name(&p.images[plan.id.image].path),
-                    "rotation": pa.map(|x| x.rotation),
-                    "content_box": pa.and_then(|x| x.content_box).map(rect4),
-                    "blank": !plan.has_content,
-                    "size_mm": plan.size_mm,
-                    "output_size": plan.output_size,
-                    "output": file_name(&p.output_path(plan.id)),
-                });
-                let o = p.page_overrides(plan.id);
-                if o != PageOverrides::default() {
-                    v["overrides"] = json!(o);
-                }
-                v
-            })
+            .map(|plan| page_entry(p, plan, &odd))
             .collect();
         Ok(json!({
             "output_dir": p.output_dir,
@@ -357,7 +371,7 @@ impl Server {
                 "split_detected": a.split_detected,
                 "overrides": img.overrides,
             },
-            "analysis": pa,
+            "analysis": analysis_value(pa),
             "layout": plan,
             "overrides": o,
             "effective": {
@@ -381,46 +395,7 @@ impl Server {
         self.ensure_analyzed(id.image)?;
         let p = project_mut(&mut self.project)?;
         p.page_analysis(id)?;
-        let mut o = if a.get::<bool>("reset")?.unwrap_or(false) {
-            PageOverrides::default()
-        } else {
-            p.page_overrides(id)
-        };
-        if a.has("rotation") {
-            o.rotation = a.get("rotation")?;
-            if let Some(r) = o.rotation {
-                ensure!(
-                    r.is_finite() && r.abs() <= 45.0,
-                    "rotation must be within -45..45 degrees"
-                );
-            }
-        }
-        if a.has("content_box") {
-            o.content_box = a.get("content_box")?;
-            if let Some(b) = o.content_box {
-                ensure!(
-                    b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
-                    "content_box is [x, y, width, height] with a positive width and height"
-                );
-            }
-        }
-        if a.has("margins") {
-            o.margins = a.get("margins")?;
-            if let Some(m) = o.margins {
-                ensure!(
-                    [m.left, m.top, m.right, m.bottom]
-                        .iter()
-                        .all(|v| v.is_finite() && *v >= 0.0),
-                    "margins cannot be negative"
-                );
-            }
-        }
-        if a.has("color_mode") {
-            o.color_mode = a.get("color_mode")?;
-        }
-        if a.has("threshold_adjustment") {
-            o.threshold_adjustment = a.get("threshold_adjustment")?;
-        }
+        let o = page_settings(a, p.page_overrides(id))?;
         p.set_page_overrides(id, o)?;
         let reanalyzed = p.images[id.image].analysis.is_none();
         self.dirty = true;
@@ -428,6 +403,90 @@ impl Server {
         let mut v = self.page_details(id)?;
         v["reanalyzed"] = json!(reanalyzed);
         Ok(v)
+    }
+
+    fn set_pages(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
+        let items: Vec<Value> = a.req("pages")?;
+        ensure!(!items.is_empty(), "pages is empty");
+        let tool = tools::find("set_page").context("no set_page tool")?;
+        let where_ = |n: usize, id: Option<PageId>| match id {
+            Some(id) => format!("pages[{n}] (page {id})"),
+            None => format!("pages[{n}]"),
+        };
+        let mut ids = Vec::with_capacity(items.len());
+        {
+            let p = project(&self.project)?;
+            for (n, item) in items.iter().enumerate() {
+                let args = Args::new(item, tool).with_context(|| where_(n, None))?;
+                let id: PageId = args
+                    .req::<String>("page")
+                    .and_then(|s| s.parse())
+                    .with_context(|| where_(n, None))?;
+                p.image(id.image).with_context(|| where_(n, Some(id)))?;
+                ids.push(id);
+            }
+        }
+        // The pages of an image are known once it is analyzed.
+        let p = project(&self.project)?;
+        let todo: Vec<usize> = ids
+            .iter()
+            .map(|id| id.image)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|&i| p.images[i].analysis.is_none())
+            .collect();
+        let errors = self.analyze_images(&todo, false, ctx)?;
+        if let Some(e) = errors.first() {
+            bail!(
+                "nothing was changed: cannot analyze image {} ({}): {}",
+                e.image,
+                e.path.display(),
+                e.error
+            );
+        }
+
+        // Every change is checked before any is applied.
+        let p = project_mut(&mut self.project)?;
+        let mut changes: BTreeMap<PageId, PageOverrides> = BTreeMap::new();
+        for (n, (item, &id)) in items.iter().zip(&ids).enumerate() {
+            let args = Args::new(item, tool)?;
+            let current = match changes.get(&id) {
+                Some(o) => o.clone(),
+                None => p.page_overrides(id),
+            };
+            let o = p
+                .page_analysis(id)
+                .and_then(|_| page_settings(&args, current))
+                .with_context(|| format!("nothing was changed: {}", where_(n, Some(id))))?;
+            changes.insert(id, o);
+        }
+        for (&id, o) in &changes {
+            p.set_page_overrides(id, o.clone())?;
+        }
+        self.dirty = true;
+        let dropped: Vec<usize> = changes
+            .keys()
+            .map(|id| id.image)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|&i| p.images[i].analysis.is_none())
+            .collect();
+        let errors = self.analyze_images(&dropped, false, ctx)?;
+
+        let p = project(&self.project)?;
+        let odd = p.aspect_outliers();
+        let pages: Vec<Value> = p
+            .plan()
+            .iter()
+            .filter(|plan| changes.contains_key(&plan.id))
+            .map(|plan| page_entry(p, plan, &odd))
+            .collect();
+        Ok(json!({
+            "changed": changes.len(),
+            "reanalyzed_images": dropped,
+            "errors": errors,
+            "pages": pages,
+        }))
     }
 
     fn set_image(&mut self, a: &Args) -> Result<Value> {
@@ -664,6 +723,110 @@ impl Server {
 
 // ---- summaries ------------------------------------------------------------------------------
 
+/// The overrides of a page after the arguments of `set_page` are applied to `current`.
+fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
+    let mut o = if a.get::<bool>("reset")?.unwrap_or(false) {
+        PageOverrides::default()
+    } else {
+        current
+    };
+    if a.has("rotation") {
+        o.rotation = a.get("rotation")?;
+        if let Some(r) = o.rotation {
+            ensure!(
+                r.is_finite() && r.abs() <= 45.0,
+                "rotation must be within -45..45 degrees"
+            );
+        }
+    }
+    let blank = a.get::<bool>("blank")?;
+    if a.has("content_box") {
+        o.content_box = a.get("content_box")?;
+        if let Some(b) = o.content_box {
+            ensure!(
+                b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
+                "content_box is [x, y, width, height] with a positive width and height"
+            );
+            ensure!(
+                blank != Some(true),
+                "a blank page has no content box: give blank or content_box"
+            );
+            o.blank = false;
+        }
+    }
+    if a.has("blank") {
+        o.blank = blank.unwrap_or(false);
+        if o.blank {
+            o.content_box = None;
+        }
+    }
+    if a.has("margins") {
+        o.margins = a.get("margins")?;
+        if let Some(m) = o.margins {
+            ensure!(
+                [m.left, m.top, m.right, m.bottom]
+                    .iter()
+                    .all(|v| v.is_finite() && *v >= 0.0),
+                "margins cannot be negative"
+            );
+        }
+    }
+    if a.has("color_mode") {
+        o.color_mode = a.get("color_mode")?;
+    }
+    if a.has("threshold_adjustment") {
+        o.threshold_adjustment = a.get("threshold_adjustment")?;
+    }
+    Ok(o)
+}
+
+/// A page in `list_pages` and `set_pages`.
+fn page_entry(p: &Project, plan: &PagePlan, odd: &[AspectOutlier]) -> Value {
+    let pa = p.page_analysis(plan.id).ok();
+    let mut v = json!({
+        "page": plan.id,
+        "file": file_name(&p.images[plan.id.image].path),
+        "rotation": pa.map(|x| x.rotation),
+        "content_box": pa.and_then(|x| x.content_box).map(rect4),
+        "blank": !plan.has_content,
+        "size_mm": plan.size_mm,
+        "output_size": plan.output_size,
+        "output": file_name(&p.output_path(plan.id)),
+    });
+    let o = p.page_overrides(plan.id);
+    if o != PageOverrides::default() {
+        v["overrides"] = json!(o);
+    }
+    let warnings: Vec<String> = odd
+        .iter()
+        .filter(|w| w.image == plan.id.image)
+        .map(|w| w.message())
+        .collect();
+    if !warnings.is_empty() {
+        v["warnings"] = json!(warnings);
+    }
+    v
+}
+
+/// The skew of a page, with whether it was applied.
+fn skew_value(pa: &PageAnalysis) -> Value {
+    match pa.skew {
+        Some(s) => {
+            let mut v = json!(s);
+            v["applied"] = json!(pa.skew_applied());
+            v
+        }
+        None => Value::Null,
+    }
+}
+
+/// The analysis of a page, as in `get_page`.
+fn analysis_value(pa: &PageAnalysis) -> Value {
+    let mut v = json!(pa);
+    v["skew"] = skew_value(pa);
+    v
+}
+
 /// An image in `get_project`.
 fn image_entry(p: &Project, i: usize) -> Value {
     let img = &p.images[i];
@@ -729,7 +892,7 @@ fn page_brief(i: usize, pa: &PageAnalysis) -> Value {
     json!({
         "page": PageId { image: i, sub: pa.sub },
         "rotation": pa.rotation,
-        "skew": pa.skew,
+        "skew": skew_value(pa),
         "content_box": pa.content_box.map(rect4),
         "content_detected": pa.content_detected,
     })

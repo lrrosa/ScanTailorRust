@@ -267,3 +267,170 @@ fn blank_page_gets_the_size_of_the_others() {
     .unwrap();
     assert!(out.gray.data().iter().all(|&v| v == 255));
 }
+
+/// Paper whose only marks are slanted stripes reaching its left edge, like the texture at the
+/// edge of a sheet: the deskew finds an angle in them, the content detection drops them.
+fn striped_paper(path: &Path) {
+    let mut paper = scantailor_core::imageproc::GrayImage::filled(825, 1275, 230);
+    let slope = 3f64.to_radians().tan();
+    for k in 0..28 {
+        let y0 = 100 + k * 40;
+        for x in 0..150u32 {
+            let y = y0 + (x as f64 * slope) as u32;
+            // Soft edges, so that a global threshold falls between paper and stripes.
+            for (dy, v) in [60, 15, 15, 15, 15, 60].into_iter().enumerate() {
+                paper.set(x, y + dy as u32, v);
+            }
+        }
+    }
+    save_image(
+        &OutputImage::Gray(paper),
+        path,
+        OutputFormat::Png,
+        Dpi::square(150),
+        TiffCompression::Lzw,
+    )
+    .unwrap();
+}
+
+/// A detected skew is not applied to a page without content, whether it was found blank or
+/// marked blank.
+#[test]
+fn blank_pages_are_not_deskewed() {
+    let tmp = TempDir::new("blank-deskew");
+    let text = write_spread(&tmp.0, "a.png", 150, 1.5, false);
+    let striped = tmp.0.join("b.png");
+    striped_paper(&striped);
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(150);
+    let mut project = Project::new(&[text, striped], &tmp.0.join("out"), options);
+    // Not split: the stripes at the edge would make an offcut.
+    project.images[1].overrides.layout = Some(LayoutType::SinglePageUncut);
+    let accel = Accelerator::cpu();
+    assert!(project.analyze(&accel, None, false, 2).is_empty());
+
+    let found_blank = project
+        .page_analysis(PageId {
+            image: 1,
+            sub: SubPage::Single,
+        })
+        .unwrap();
+    let skew = found_blank.skew.expect("a detected skew");
+    assert!(skew.reliable && skew.angle.abs() > 2.0, "{skew:?}");
+    assert!(found_blank.content_box.is_none(), "{found_blank:?}");
+    assert_eq!(found_blank.rotation, 0.0);
+    assert!(!found_blank.skew_applied());
+
+    let left = PageId {
+        image: 0,
+        sub: SubPage::Left,
+    };
+    let right = PageId {
+        image: 0,
+        sub: SubPage::Right,
+    };
+    let p = project.page_analysis(left).unwrap();
+    assert!(p.skew_applied() && (p.rotation + 1.5).abs() < 0.2, "{p:?}");
+
+    // Marked blank: the rotation changes, so the image is analyzed again.
+    let blank = PageOverrides {
+        blank: true,
+        ..Default::default()
+    };
+    project.set_page_overrides(left, blank.clone()).unwrap();
+    assert!(project.analysis(0).is_err());
+    assert!(project.analyze(&accel, None, false, 2).is_empty());
+    let p = project.page_analysis(left).unwrap();
+    assert!(p.content_box.is_none() && p.rotation == 0.0, "{p:?}");
+    assert!(p.skew.is_some_and(|s| s.reliable) && !p.skew_applied());
+    let plan = project.plan_for(left).unwrap();
+    assert!(!plan.has_content);
+    let r = project.page_analysis(right).unwrap();
+    assert!((r.rotation + 1.5).abs() < 0.2 && r.content_box.is_some());
+
+    // A content box brings the detected deskew back: analyzed again.
+    let boxed = PageOverrides {
+        content_box: Some([100.0, 100.0, 300.0, 400.0]),
+        ..Default::default()
+    };
+    project.set_page_overrides(left, boxed).unwrap();
+    assert!(project.analysis(0).is_err());
+    assert!(project.analyze(&accel, None, false, 2).is_empty());
+    let p = project.page_analysis(left).unwrap();
+    assert!(p.skew_applied() && (p.rotation + 1.5).abs() < 0.2, "{p:?}");
+    assert_eq!(
+        p.content_box,
+        Some(scantailor_core::imageproc::RectF::new(
+            100.0, 100.0, 300.0, 400.0
+        ))
+    );
+
+    // With a manual rotation, blank or not is applied in place.
+    let manual = PageOverrides {
+        rotation: Some(1.0),
+        ..Default::default()
+    };
+    project.set_page_overrides(left, manual.clone()).unwrap();
+    assert!(project.analyze(&accel, None, false, 2).is_empty());
+    project
+        .set_page_overrides(
+            left,
+            PageOverrides {
+                blank: true,
+                ..manual
+            },
+        )
+        .unwrap();
+    let p = project.page_analysis(left).expect("still analyzed");
+    assert!(p.content_box.is_none() && p.rotation == 1.0, "{p:?}");
+
+    // The page is written blank.
+    let report = project.process(&accel, None, 2);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let out = report.outputs.iter().find(|o| o.page == left).unwrap();
+    let out = load_image(&out.output).unwrap();
+    assert!(out.gray.data().iter().all(|&v| v == 255));
+}
+
+#[test]
+fn images_in_another_orientation_are_reported() {
+    let tmp = TempDir::new("aspect");
+    let mut inputs = Vec::new();
+    for (i, (w, h)) in [(300, 420), (310, 425), (420, 300), (298, 421)]
+        .into_iter()
+        .enumerate()
+    {
+        let path = tmp.0.join(format!("{i}.png"));
+        let paper = scantailor_core::imageproc::GrayImage::filled(w, h, 230);
+        save_image(
+            &OutputImage::Gray(paper),
+            &path,
+            OutputFormat::Png,
+            Dpi::square(100),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        inputs.push(path);
+    }
+    let options = ProcessingOptions {
+        layout: LayoutType::SinglePageUncut,
+        ..Default::default()
+    };
+    let mut project = Project::new(&inputs, &tmp.0.join("out"), options);
+    let accel = Accelerator::cpu();
+    assert!(project.analyze(&accel, None, false, 2).is_empty());
+    let odd = project.aspect_outliers();
+    assert_eq!(odd.len(), 1, "{odd:?}");
+    assert_eq!(odd[0].image, 2);
+    assert!(
+        (odd[0].aspect - 1.4).abs() < 0.01 && odd[0].median < 0.75,
+        "{odd:?}"
+    );
+
+    // Turned by hand, it is no longer reported, whatever its orientation.
+    let mut o = project.images[2].overrides.clone();
+    o.orientation = Some(Orientation::Right);
+    project.set_image_overrides(2, o).unwrap();
+    assert!(project.analyze(&accel, None, false, 2).is_empty());
+    assert!(project.aspect_outliers().is_empty());
+}

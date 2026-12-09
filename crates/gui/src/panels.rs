@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, U
 use scantailor_core::imageproc::RectF;
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
-    OutputFormat, PageId, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    OutputFormat, PageId, PageOverrides, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
 };
 
 use crate::doc::Doc;
@@ -19,6 +19,9 @@ pub enum Action {
 }
 
 const MM_PER_INCH: f64 = 25.4;
+
+/// The color of texts that ask for a look.
+const WARNING: Color32 = Color32::from_rgb(230, 160, 40);
 
 fn section(ui: &mut Ui, title: &str) {
     ui.add_space(6.0);
@@ -125,6 +128,17 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
         }
     });
     ui.label(tr!("Rotation: {angle}", angle = orientation_name(current)));
+    if let Some(odd) = doc.aspect_outliers().into_iter().find(|o| o.image == idx) {
+        ui.colored_label(
+            WARNING,
+            tr!(
+                "Its width/height ({aspect}) differs from that of most images ({median}): \
+                 check its orientation.",
+                aspect = i18n::decimal(odd.aspect, 2),
+                median = i18n::decimal(odd.median, 2)
+            ),
+        );
+    }
     if let Some(o) = new {
         doc.update_image(idx, |ov| ov.orientation = (o != global).then_some(o));
     }
@@ -265,13 +279,23 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
         let a = (angle * 100.0).round() / 100.0;
         doc.update_page(id, |o| o.rotation = manual.then_some(a));
     }
-    match page.and_then(|p| p.skew) {
-        Some(s) => {
+    match page
+        .as_ref()
+        .and_then(|p| Some((p.skew?, p.skew_applied())))
+    {
+        Some((s, applied)) => {
             let angle = i18n::signed(-s.angle, 2);
             let confidence = i18n::decimal(s.confidence, 2);
-            let text = if s.reliable {
+            let text = if applied {
                 tr!(
                     "Detected: {angle}° (confidence {confidence})",
+                    angle = angle,
+                    confidence = confidence
+                )
+            } else if s.reliable {
+                tr!(
+                    "Detected: {angle}° (confidence {confidence}), not applied to a page \
+                     without content",
                     angle = angle,
                     confidence = confidence
                 )
@@ -282,10 +306,10 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
                     confidence = confidence
                 )
             };
-            if s.reliable {
+            if applied {
                 ui.label(text);
             } else {
-                ui.colored_label(Color32::from_rgb(230, 160, 40), text);
+                ui.colored_label(WARNING, text);
             }
         }
         None if manual => {}
@@ -343,6 +367,26 @@ fn level_name(l: Option<DespeckleLevel>) -> &'static str {
     }
 }
 
+/// How the content of a page is found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ContentMode {
+    Automatic,
+    Manual,
+    Blank,
+}
+
+impl ContentMode {
+    fn of(o: &PageOverrides) -> Self {
+        if o.blank {
+            ContentMode::Blank
+        } else if o.content_box.is_some() {
+            ContentMode::Manual
+        } else {
+            ContentMode::Automatic
+        }
+    }
+}
+
 const LEVELS: [Option<DespeckleLevel>; 4] = [
     None,
     Some(DespeckleLevel::Cautious),
@@ -359,13 +403,15 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         .as_ref()
         .map_or(300.0, |a| a.work_dpi as f64);
     section(ui, tr!("This page"));
-    let mut manual = po.content_box.is_some();
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut manual, false, tr!("Automatic"));
-        ui.radio_value(&mut manual, true, tr!("Manual"));
+    let before = ContentMode::of(&po);
+    let mut mode = before;
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(&mut mode, ContentMode::Automatic, tr!("Automatic"));
+        ui.radio_value(&mut mode, ContentMode::Manual, tr!("Manual"));
+        ui.radio_value(&mut mode, ContentMode::Blank, tr!("Blank"));
     });
-    if manual != po.content_box.is_some() {
-        let b = if manual {
+    if mode != before {
+        let b = if mode == ContentMode::Manual {
             let whole = page
                 .as_ref()
                 .map(|p| RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]));
@@ -376,10 +422,19 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         } else {
             None
         };
-        doc.update_page(id, |o| o.content_box = b);
+        doc.update_page(id, |o| {
+            o.content_box = b;
+            o.blank = mode == ContentMode::Blank;
+        });
     }
     let mm = |px: f64| i18n::decimal(px * MM_PER_INCH / dpi, 1);
     match crate::scene::content_box_of(doc, id) {
+        _ if mode == ContentMode::Blank => {
+            ui.label(tr!(
+                "A blank page: written white, with the size of the other pages, and not \
+                 deskewed."
+            ));
+        }
         Some(r) => {
             ui.label(tr!(
                 "Content: {width} × {height} mm, at {x}, {y} mm",
@@ -396,10 +451,12 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
             ui.label(tr!("Not analyzed yet."));
         }
     }
-    hint(
-        ui,
-        tr!("Drag the edges, the corners or the inside of the box in the view."),
-    );
+    if mode != ContentMode::Blank {
+        hint(
+            ui,
+            tr!("Drag the edges, the corners or the inside of the box in the view."),
+        );
+    }
 
     section(ui, tr!("All pages"));
     let opts = doc.project.options.content;

@@ -576,6 +576,9 @@ msgstr "Redefinir"
 msgid "Rotation: {angle}"
 msgstr "Rotação: {angle}"
 
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "A proporção largura/altura ({aspect}) é diferente da maioria das imagens ({median}): confira a orientação."
+
 msgid "Apply to all images"
 msgstr "Aplicar a todas as imagens"
 
@@ -637,6 +640,9 @@ msgstr "Automática"
 msgid "Manual"
 msgstr "Manual"
 
+msgid "Blank"
+msgstr "Em branco"
+
 msgid "Rotation:"
 msgstr "Rotação:"
 
@@ -645,6 +651,9 @@ msgstr "Detectado: {angle}° (confiança {confidence})"
 
 msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
 msgstr "Detectado: {angle}° (confiança {confidence}, baixa demais para aplicar)"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "Detectado: {angle}° (confiança {confidence}), não aplicado a uma página sem conteúdo"
 
 msgid "Detected: not yet."
 msgstr "Detectado: ainda não."
@@ -678,6 +687,9 @@ msgstr "Conteúdo: {width} × {height} mm, na posição {x}; {y} mm"
 
 msgid "No content found: a blank page."
 msgstr "Nenhum conteúdo encontrado: página em branco."
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "Página em branco: gravada toda branca, com o tamanho das outras páginas, e sem correção de inclinação."
 
 msgid "Not analyzed yet."
 msgstr "Ainda não analisada."

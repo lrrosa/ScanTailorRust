@@ -60,8 +60,8 @@ Cleans up scanned book pages with the ScanTailor Universal pipeline (Rust port):
 orientation, split two-page spreads, deskew, find the content, add margins, then write \
 black-and-white or color TIFF/PNG files.
 Typical session: new_project (or open_project) -> analyze -> list_pages, preview_analysis and \
-preview_page to check the results -> correct them with set_page, set_image or set_options -> \
-process -> save_project to keep the settings.
+preview_page to check the results -> correct them with set_page (set_pages for many pages at \
+once), set_image or set_options -> process -> save_project to keep the settings.
 Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
 Rotations are degrees clockwise, margins millimeters, content boxes [x, y, width, height] in \
 pixels of the deskewed page at the image's work_dpi.";
@@ -165,7 +165,10 @@ static TOOLS: &[Tool] = &[
         title: "Analyze images",
         description: "Runs the analysis stages (orientation, split, deskew, content detection) \
             on the images that need it, or on the given images. Returns the rotation, skew \
-            confidence and content box of each page. Reports progress.",
+            confidence and content box of each page (a detected skew is not applied to a page \
+            without content: skew.applied tells), and warnings: images whose proportions \
+            differ from those of most images, often a scan in the wrong orientation (check \
+            them with preview_analysis, fix them with set_image). Reports progress.",
         read_only: true,
         destructive: false,
         schema: || {
@@ -185,7 +188,7 @@ static TOOLS: &[Tool] = &[
         name: "list_pages",
         title: "List pages",
         description: "Pages of the analyzed images: rotation, content box, blank flag, output \
-            size (pixels and millimeters), output file and settings of each.",
+            size (pixels and millimeters), output file, settings and warnings of each.",
         read_only: true,
         destructive: false,
         schema: || json!({"type": "object", "properties": paging_properties("pages")}),
@@ -205,40 +208,43 @@ static TOOLS: &[Tool] = &[
         title: "Set page settings",
         description: "Overrides settings of one page. null removes an override (back to the \
             project option or the automatic result); reset=true removes all of them first. \
-            rotation and content_box replace the automatic deskew and content detection. A new \
-            rotation, or removing a content box, analyzes the image again at once; a new \
-            content box is applied as is (reanalyzed in the result tells). Returns the page \
-            like get_page.",
+            rotation and content_box replace the automatic deskew and content detection; \
+            blank=true marks a page without content. A new rotation, or removing a content \
+            box, analyzes the image again at once; a new content box or blank is applied as \
+            is, unless it changes the deskew (reanalyzed in the result tells). Returns the page \
+            like get_page. To change many pages, set_pages takes a list.",
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": page_settings(), "required": ["page"]}),
+    },
+    Tool {
+        name: "set_pages",
+        title: "Set settings of many pages",
+        description: "set_page for many pages in one call: pages is a list of objects with the \
+            arguments of set_page. All of them are checked before any is applied, so an error \
+            changes nothing; the same page may come more than once (applied in order). The \
+            images whose analysis a change drops are analyzed again, several at a time, with \
+            progress. Returns the changed pages like list_pages.",
         read_only: false,
         destructive: false,
         schema: || {
             json!({
                 "type": "object",
                 "properties": {
-                    "page": page_schema(),
-                    "rotation": {
-                        "type": ["number", "null"], "minimum": -45, "maximum": 45,
-                        "description": "Deskew rotation, degrees clockwise."
-                    },
-                    "content_box": {
-                        "type": ["array", "null"], "items": {"type": "number"},
-                        "minItems": 4, "maxItems": 4,
-                        "description": "[x, y, width, height] in pixels of the deskewed page \
-                            (at the image's work_dpi; see get_page for the page size)."
-                    },
-                    "margins": nullable(margins_schema("Margins around the content, millimeters.")),
-                    "color_mode": {
-                        "enum": ["black_and_white", "color_grayscale", "mixed", null],
-                        "description": "Output mode of this page."
-                    },
-                    "threshold_adjustment": {
-                        "type": ["integer", "null"],
-                        "description": "Black-and-white threshold of this page: negative = \
-                            thinner strokes, positive = thicker."
-                    },
-                    "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
+                    "pages": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": page_settings(),
+                            "required": ["page"],
+                            "additionalProperties": false
+                        },
+                        "description": "The changes, e.g. [{\"page\": \"12\", \"content_box\": \
+                            [310, 420, 2900, 4400]}, {\"page\": \"13L\", \"blank\": true}]."
+                    }
                 },
-                "required": ["page"]
+                "required": ["pages"]
             })
         },
     },
@@ -368,6 +374,41 @@ static TOOLS: &[Tool] = &[
         },
     },
 ];
+
+/// The arguments of `set_page`, also those of each item of `set_pages`.
+fn page_settings() -> Value {
+    json!({
+        "page": page_schema(),
+        "rotation": {
+            "type": ["number", "null"], "minimum": -45, "maximum": 45,
+            "description": "Deskew rotation, degrees clockwise."
+        },
+        "content_box": {
+            "type": ["array", "null"], "items": {"type": "number"},
+            "minItems": 4, "maxItems": 4,
+            "description": "[x, y, width, height] in pixels of the deskewed page \
+                (at the image's work_dpi; see get_page for the page size). Removes blank."
+        },
+        "blank": {
+            "type": ["boolean", "null"],
+            "description": "true: the page has no content, whatever the detection finds, \
+                and it is not deskewed by a detected angle (it is written blank, with the size \
+                of the others). Removes a content box. false or null: back to content_box or \
+                the detection."
+        },
+        "margins": nullable(margins_schema("Margins around the content, millimeters.")),
+        "color_mode": {
+            "enum": ["black_and_white", "color_grayscale", "mixed", null],
+            "description": "Output mode of this page."
+        },
+        "threshold_adjustment": {
+            "type": ["integer", "null"],
+            "description": "Black-and-white threshold of this page: negative = \
+                thinner strokes, positive = thicker."
+        },
+        "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
+    })
+}
 
 fn page_schema() -> Value {
     json!({

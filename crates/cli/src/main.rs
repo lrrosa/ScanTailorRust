@@ -508,6 +508,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     let code = if cli.analyze_only {
         let errors = project.analyze(&accel, None, false, jobs);
         let plans = project.plan();
+        let odd = warn_aspects(&project);
         if cli.json {
             let pages: Vec<serde_json::Value> = plans
                 .iter()
@@ -523,9 +524,18 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .collect();
             println!(
                 "{}",
-                serde_json::to_string_pretty(
-                    &serde_json::json!({ "pages": pages, "errors": errors })
-                )?
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "pages": pages,
+                    "errors": errors,
+                    "warnings": odd
+                        .iter()
+                        .map(|o| serde_json::json!({
+                            "image": o.image,
+                            "input": project.images[o.image].path,
+                            "warning": o.message(),
+                        }))
+                        .collect::<Vec<_>>(),
+                }))?
             );
         } else {
             print_analysis(&project, &plans);
@@ -537,6 +547,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
     } else {
         let report = project.process(&accel, None, jobs);
+        warn_aspects(&project);
         let stats = accel.stats();
         if cli.json {
             println!(
@@ -576,6 +587,19 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         log::info!("project saved to {}", file.display());
     }
     Ok(code)
+}
+
+/// Warns about the images whose proportions differ from those of most images.
+fn warn_aspects(project: &Project) -> Vec<AspectOutlier> {
+    let odd = project.aspect_outliers();
+    for o in &odd {
+        log::warn!(
+            "{}: {} (--rotate, or the orientation of the image in a project)",
+            project.images[o.image].path.display(),
+            o.message()
+        );
+    }
+    odd
 }
 
 fn print_analysis(project: &Project, plans: &[PagePlan]) {

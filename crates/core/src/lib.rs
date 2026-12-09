@@ -20,8 +20,9 @@ pub use params::{
     VAlign,
 };
 pub use project::{
-    BatchError, BatchReport, ImageAnalysis, ImageOverrides, OutputRecord, PageAnalysis, PageId,
-    PageOverrides, PagePlan, Project, ProjectImage, SkewInfo,
+    AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, OutputRecord,
+    PageAnalysis, PageId, PageOverrides, PagePlan, Project, ProjectImage, SkewInfo,
+    aspect_outliers,
 };
 pub use stages::split::{CutLine, SplitLayout, SubPage};
 

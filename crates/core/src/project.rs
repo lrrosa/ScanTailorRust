@@ -98,6 +98,10 @@ pub struct PageOverrides {
     /// Content box `[x, y, width, height]` in deskewed page pixels at the work resolution.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_box: Option<[f64; 4]>,
+    /// The page is blank: it has no content, whatever the detection would find, and it is not
+    /// deskewed by a detected angle. Takes precedence over `content_box`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blank: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margins: Option<Margins>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -113,12 +117,46 @@ fn manual_content_box(b: [f64; 4], page_size: [f64; 2]) -> Option<RectF> {
     Some(RectF::new(b[0], b[1], b[2], b[3]).intersect(&page)).filter(|r| !r.is_empty())
 }
 
+/// Applies the manual content of `o` (blank, or a content box) to an analyzed page; false if
+/// that needs a new analysis: `o` leaves the content to the detection, or the deskew rotation
+/// changes with it.
+fn apply_manual_content(p: &mut PageAnalysis, o: &PageOverrides) -> bool {
+    let content = if o.blank {
+        None
+    } else if let Some(b) = o.content_box {
+        manual_content_box(b, p.page_size)
+    } else {
+        return false;
+    };
+    if p.skew
+        .is_some_and(|s| s.rotation(content.is_some()) != p.rotation)
+    {
+        return false;
+    }
+    p.content_box = content;
+    p.content_detected = false;
+    true
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SkewInfo {
     /// Degrees; positive = the content is rotated clockwise.
     pub angle: f64,
     pub confidence: f64,
+    /// The confidence is high enough to apply the angle (`Skew::GOOD_CONFIDENCE`).
     pub reliable: bool,
+}
+
+impl SkewInfo {
+    /// The deskew rotation for this skew: none when it is not reliable, or when the page has no
+    /// content (on a blank page the detection measures the paper's texture and edges).
+    pub fn rotation(&self, has_content: bool) -> f64 {
+        if self.reliable && has_content {
+            -self.angle
+        } else {
+            0.0
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +184,14 @@ pub struct PageAnalysis {
     pub content_box: Option<RectF>,
     /// Whether the content box was detected (rather than set manually or disabled).
     pub content_detected: bool,
+}
+
+impl PageAnalysis {
+    /// Whether the page is rotated by the detected skew: it is reliable and the page has
+    /// content.
+    pub fn skew_applied(&self) -> bool {
+        self.skew.is_some_and(|s| s.reliable) && self.content_box.is_some()
+    }
 }
 
 /// Results of the analysis stages for one image.
@@ -417,24 +463,22 @@ impl Project {
     }
 
     /// Replaces the overrides of a page. A new rotation drops the analysis of the image; a new
-    /// manual content box is applied to it in place, as it needs no detection.
+    /// manual content box, or marking the page blank, is applied to it in place, as it needs no
+    /// detection, unless it changes the deskew rotation (a detected skew is not applied to a
+    /// page without content).
     pub fn set_page_overrides(&mut self, id: PageId, overrides: PageOverrides) -> Result<()> {
         self.image(id.image)?;
         let img = &mut self.images[id.image];
         let old = img.pages.get(&id.sub).cloned().unwrap_or_default();
         if old.rotation != overrides.rotation {
             img.analysis = None;
-        } else if old.content_box != overrides.content_box {
+        } else if old.content_box != overrides.content_box || old.blank != overrides.blank {
             let page = img
                 .analysis
                 .as_mut()
                 .and_then(|a| a.pages.iter_mut().find(|p| p.sub == id.sub));
-            match (overrides.content_box, page) {
-                (Some(b), Some(p)) => {
-                    p.content_box = manual_content_box(b, p.page_size);
-                    p.content_detected = false;
-                }
-                _ => img.analysis = None,
+            if !page.is_some_and(|p| apply_manual_content(p, &overrides)) {
+                img.analysis = None;
             }
         }
         if overrides == PageOverrides::default() {
@@ -630,43 +674,49 @@ impl Project {
                     confidence: s.confidence,
                     reliable: s.confidence >= Skew::GOOD_CONFIDENCE,
                 };
-                (Some(info), deskew::rotation_for(&s))
+                (Some(info), info.rotation(!po.blank))
             };
-            let frame = PageFrame { outline, rotation };
+            let mut frame = PageFrame { outline, rotation };
             let (pw, ph) = frame.page_size();
             let whole_page = RectF::new(0.0, 0.0, pw, ph);
 
-            let (content_box, content_detected) =
-                if let Some(b) = po.content_box.or(opts.content.manual_box) {
-                    (manual_content_box(b, [pw, ph]), false)
-                } else if !opts.content.enabled {
-                    (Some(whole_page), false)
-                } else {
-                    let c = content::CONTENT_DPI as f64 / work_dpi as f64;
-                    let to150 = a_to_w
-                        .then(&frame.work_to_page())
-                        .then(&Affine2::scale(c, c));
-                    let inv = to150.inverse().context("degenerate page transform")?;
-                    let (w150, h150) = (
-                        (pw * c).ceil().max(1.0) as u32,
-                        (ph * c).ceil().max(1.0) as u32,
-                    );
-                    let gray150 = accel.warp_gray(&gray, &inv, w150, h150, darkest);
-                    let outline150 = map_points(&Affine2::scale(c, c), &frame.outline_in_page());
-                    let found =
-                        content::find_content_box(&gray150, &outline150, opts.content.detection);
-                    let found = found.map(|r| {
-                        let r = r.to_f();
-                        RectF::new(r.x / c, r.y / c, r.w / c, r.h / c).intersect(&whole_page)
-                    });
-                    (found, true)
-                };
+            let (content_box, content_detected) = if po.blank {
+                (None, false)
+            } else if let Some(b) = po.content_box.or(opts.content.manual_box) {
+                (manual_content_box(b, [pw, ph]), false)
+            } else if !opts.content.enabled {
+                (Some(whole_page), false)
+            } else {
+                let c = content::CONTENT_DPI as f64 / work_dpi as f64;
+                let to150 = a_to_w
+                    .then(&frame.work_to_page())
+                    .then(&Affine2::scale(c, c));
+                let inv = to150.inverse().context("degenerate page transform")?;
+                let (w150, h150) = (
+                    (pw * c).ceil().max(1.0) as u32,
+                    (ph * c).ceil().max(1.0) as u32,
+                );
+                let gray150 = accel.warp_gray(&gray, &inv, w150, h150, darkest);
+                let outline150 = map_points(&Affine2::scale(c, c), &frame.outline_in_page());
+                let found =
+                    content::find_content_box(&gray150, &outline150, opts.content.detection);
+                let found = found.map(|r| {
+                    let r = r.to_f();
+                    RectF::new(r.x / c, r.y / c, r.w / c, r.h / c).intersect(&whole_page)
+                });
+                (found, true)
+            };
+            // No deskew for a page found blank: the detection measured the paper, not text.
+            if let Some(s) = skew {
+                frame.rotation = s.rotation(content_box.is_some());
+            }
+            let (pw, ph) = frame.page_size();
             pages.push(PageAnalysis {
                 sub,
-                outline: frame.outline,
                 skew,
-                rotation,
+                rotation: frame.rotation,
                 page_size: [pw, ph],
+                outline: frame.outline,
                 content_box,
                 content_detected,
             });
@@ -685,6 +735,19 @@ impl Project {
             split_detected,
             pages,
         })
+    }
+
+    /// Analyzed images whose proportions differ from those of most images: see
+    /// [`aspect_outliers`].
+    pub fn aspect_outliers(&self) -> Vec<AspectOutlier> {
+        aspect_outliers(self.images.iter().enumerate().filter_map(|(i, img)| {
+            let a = img.analysis.as_ref()?;
+            Some((
+                i,
+                a.geometry().aspect(),
+                img.overrides.orientation.is_some(),
+            ))
+        }))
     }
 
     // ---- stage 5 ------------------------------------------------------------------------
@@ -991,6 +1054,65 @@ fn same_file(a: &Path, b: &Path) -> bool {
         (std::fs::canonicalize(a), std::fs::canonicalize(b)),
         (Ok(x), Ok(y)) if x == y
     )
+}
+
+/// An image whose width / height differs from that of most images, by more than
+/// [`ASPECT_TOLERANCE`]: often a scan in the wrong orientation.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct AspectOutlier {
+    pub image: usize,
+    /// Width / height of the oriented image, in physical units.
+    pub aspect: f64,
+    /// The median of the images.
+    pub median: f64,
+}
+
+impl AspectOutlier {
+    pub fn message(&self) -> String {
+        format!(
+            "width/height is {:.2} where most images have {:.2}: check its orientation",
+            self.aspect, self.median
+        )
+    }
+}
+
+/// How much the width / height of an image may differ from the median (as a factor) before
+/// it is reported.
+pub const ASPECT_TOLERANCE: f64 = 1.2;
+
+/// The images whose width / height differs from the median of all by more than
+/// [`ASPECT_TOLERANCE`]. `aspects`: image index, width / height of the oriented image, and
+/// whether the image has an orientation of its own, set by hand: those are not reported. With
+/// fewer than three images there is no majority, and nothing is reported.
+pub fn aspect_outliers(
+    aspects: impl IntoIterator<Item = (usize, f64, bool)>,
+) -> Vec<AspectOutlier> {
+    let all: Vec<(usize, f64, bool)> = aspects
+        .into_iter()
+        .filter(|a| a.1.is_finite() && a.1 > 0.0)
+        .collect();
+    if all.len() < 3 {
+        return Vec::new();
+    }
+    let mut sorted: Vec<f64> = all.iter().map(|a| a.1).collect();
+    sorted.sort_by(f64::total_cmp);
+    let n = sorted.len();
+    let median = if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        (sorted[n / 2 - 1] * sorted[n / 2]).sqrt()
+    };
+    all.into_iter()
+        .filter(|&(_, aspect, own)| {
+            let ratio = aspect / median;
+            !own && !(1.0 / ASPECT_TOLERANCE..=ASPECT_TOLERANCE).contains(&ratio)
+        })
+        .map(|(image, aspect, _)| AspectOutlier {
+            image,
+            aspect,
+            median,
+        })
+        .collect()
 }
 
 /// The oriented image (W space scaled to `dpi`), grayscale.

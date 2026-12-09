@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use scantailor_core::project::DpiSource;
 use scantailor_core::{
-    BatchReport, Dpi, ImageAnalysis, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan,
-    ProcessingOptions, Project, SplitLayout, SubPage,
+    AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, PageAnalysis, PageId,
+    PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -289,7 +289,7 @@ impl Doc {
             return;
         }
         let _ = self.project.set_page_overrides(id, o.clone());
-        if old.rotation != o.rotation || old.content_box != o.content_box {
+        if old.rotation != o.rotation || old.content_box != o.content_box || old.blank != o.blank {
             self.bump(id.image);
             // A manual content box is applied in place: show it at once.
             if let Some(a) = &self.project.images[id.image].analysis {
@@ -397,6 +397,20 @@ impl Doc {
         let j = (i + delta).clamp(0, list.len() as isize - 1) as usize;
         self.select(list[j], stage);
         self.selection.clear();
+    }
+
+    /// The images whose proportions differ from those of most images, among those whose size
+    /// is known, with their current orientation.
+    pub fn aspect_outliers(&self) -> Vec<AspectOutlier> {
+        scantailor_core::aspect_outliers(self.images.iter().enumerate().filter_map(|(i, st)| {
+            let info = st.info.as_ref()?;
+            let g = self
+                .project
+                .image_geometry(i, info.size, info.dpi_from_file)
+                .ok()?;
+            let own = self.project.images[i].overrides.orientation.is_some();
+            Some((i, g.aspect(), own))
+        }))
     }
 
     pub fn display_page(&self, id: PageId) -> Option<&PageAnalysis> {

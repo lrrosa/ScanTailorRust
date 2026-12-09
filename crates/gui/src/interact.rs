@@ -439,7 +439,10 @@ fn content_handles(ui: &Ui, doc: &mut Doc, id: PageId, scene: &Scene, xf: &Xf) {
         if let Some((p, b)) = doc.live.content.take()
             && p == id
         {
-            doc.update_page(id, |o| o.content_box = Some([b.x, b.y, b.w, b.h]));
+            doc.update_page(id, |o| {
+                o.content_box = Some([b.x, b.y, b.w, b.h]);
+                o.blank = false;
+            });
         }
     }
 }
