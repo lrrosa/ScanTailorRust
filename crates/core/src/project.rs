@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::time::Instant;
+use std::time::{Instant, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -108,6 +108,58 @@ pub struct PageOverrides {
     pub color_mode: Option<ColorMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub threshold_adjustment: Option<i32>,
+    /// Areas filled with a color in the output, such as stains, punch holes or a library stamp
+    /// (the fill zones of the output stage).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fill_zones: Vec<FillZone>,
+}
+
+/// An area of a page filled with a color in the output.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FillZone {
+    /// The corners `[x, y]` of the area in deskewed page pixels at the work resolution (like
+    /// `content_box`); at least three.
+    pub polygon: Vec<[f64; 2]>,
+    /// The color it is filled with (RGB), white by default.
+    #[serde(
+        default = "FillZone::white",
+        skip_serializing_if = "FillZone::is_white"
+    )]
+    pub color: [u8; 3],
+}
+
+impl FillZone {
+    pub const WHITE: [u8; 3] = [255; 3];
+
+    fn white() -> [u8; 3] {
+        Self::WHITE
+    }
+
+    fn is_white(c: &[u8; 3]) -> bool {
+        *c == Self::WHITE
+    }
+
+    /// A rectangle `[x, y, width, height]`.
+    pub fn rect(r: [f64; 4], color: [u8; 3]) -> Self {
+        let [x, y, w, h] = r;
+        Self {
+            polygon: vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+            color,
+        }
+    }
+
+    /// The corners as points.
+    pub fn points(&self) -> Vec<PointF> {
+        self.polygon
+            .iter()
+            .map(|&[x, y]| PointF::new(x, y))
+            .collect()
+    }
+
+    /// Whether the polygon has at least three corners, all finite.
+    pub fn is_valid(&self) -> bool {
+        self.polygon.len() >= 3 && self.polygon.iter().flatten().all(|v| v.is_finite())
+    }
 }
 
 /// A manual content box `[x, y, w, h]` clipped to a page of `page_size`; `None` if nothing is
@@ -164,8 +216,32 @@ impl SkewInfo {
 pub enum DpiSource {
     File,
     Default,
+    /// The file has none, and at the default one the image would be smaller than a page: the
+    /// resolution at which it would be a page ([`estimate_dpi`]).
+    Estimated,
     Forced,
     Override,
+}
+
+/// Below this length (millimeters) the longer side of an image is too short for a page.
+const MIN_PAGE_MM: f64 = 90.0;
+
+/// The resolution at which an image of `size` pixels is a page about 280 mm tall (or a spread
+/// of two such pages, when it is wider than tall), rounded to a usual scanning resolution.
+pub fn estimate_dpi(size: (u32, u32)) -> Dpi {
+    let (w, h) = (size.0 as f64, size.1 as f64);
+    let page_height = if w > 1.2 * h { h } else { w.max(h) };
+    let dpi = page_height / (280.0 / crate::geometry::MM_PER_INCH);
+    let usual = [75u32, 100, 150, 200, 300, 400, 600, 1200];
+    let best = usual
+        .into_iter()
+        .min_by(|&a, &b| {
+            let da = (dpi / a as f64).ln().abs();
+            let db = (dpi / b as f64).ln().abs();
+            da.total_cmp(&db)
+        })
+        .unwrap_or(300);
+    Dpi::square(best)
 }
 
 /// Results of the analysis stages for one page.
@@ -184,6 +260,10 @@ pub struct PageAnalysis {
     pub content_box: Option<RectF>,
     /// Whether the content box was detected (rather than set manually or disabled).
     pub content_detected: bool,
+    /// The paper in deskewed page pixels, when dark borders (the scanner background) were
+    /// found around it (`PageFinder`); otherwise the paper is the whole page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_box: Option<RectF>,
 }
 
 impl PageAnalysis {
@@ -237,6 +317,39 @@ pub struct ProjectImage {
     pub pages: BTreeMap<SubPage, PageOverrides>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub analysis: Option<ImageAnalysis>,
+    /// Fingerprints of what the output files of the pages were last written from
+    /// ([`Project::output_stamp`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub written: BTreeMap<SubPage, String>,
+}
+
+/// Whether the output file of a page is the one its current settings give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputStatus {
+    /// Never written from this project.
+    NotWritten,
+    /// Written, but its settings, its analysis, the layout of the book or its input file
+    /// changed since.
+    Outdated,
+    /// Written from the current settings, but the file is gone.
+    Missing,
+    /// Written from the current settings.
+    UpToDate,
+}
+
+impl OutputStatus {
+    /// Whether the page needs writing.
+    pub fn changed(self) -> bool {
+        self != OutputStatus::UpToDate
+    }
+}
+
+/// FNV-1a: a hash that stays the same across builds and platforms.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -274,12 +387,15 @@ pub struct OutputRecord {
     /// The ink found just outside the content box (in `warnings` too).
     #[serde(skip)]
     pub ink_outside: InkOutside,
+    /// What the file was written from ([`Project::output_stamp`]).
+    #[serde(skip)]
+    pub stamp: String,
 }
 
 /// How far outside the content box ink is looked for, millimeters.
 pub const INK_NEAR_MM: f64 = 1.5;
 /// Ink outside a side of the content box over less than this length (millimeters) is ignored.
-pub const INK_MIN_MM: f64 = 0.5;
+pub const INK_MIN_MM: f64 = 1.0;
 
 /// Ink just outside the content box of a page: for each side, the length (millimeters) along
 /// it over which there is ink within [`INK_NEAR_MM`] outside it. The box may cut or leave out
@@ -331,6 +447,9 @@ pub struct BatchError {
 pub struct BatchReport {
     pub outputs: Vec<OutputRecord>,
     pub errors: Vec<BatchError>,
+    /// Pages left alone because their output files were up to date.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub up_to_date: Vec<PageId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -547,7 +666,7 @@ impl Project {
         dpi_from_file: Option<Dpi>,
     ) -> Result<ImageGeometry> {
         let img = self.image(idx)?;
-        let (dpi, _) = self.effective_dpi(img, dpi_from_file);
+        let (dpi, _) = self.effective_dpi(img, dpi_from_file, size);
         Ok(ImageGeometry {
             orig_width: size.0,
             orig_height: size.1,
@@ -560,7 +679,12 @@ impl Project {
         })
     }
 
-    fn effective_dpi(&self, img: &ProjectImage, from_file: Option<Dpi>) -> (Dpi, DpiSource) {
+    fn effective_dpi(
+        &self,
+        img: &ProjectImage,
+        from_file: Option<Dpi>,
+        size: (u32, u32),
+    ) -> (Dpi, DpiSource) {
         if let Some(d) = img.overrides.dpi {
             (d, DpiSource::Override)
         } else if let Some(d) = self.options.force_input_dpi {
@@ -568,7 +692,13 @@ impl Project {
         } else if let Some(d) = from_file {
             (d, DpiSource::File)
         } else {
-            (self.options.default_input_dpi, DpiSource::Default)
+            let d = self.options.default_input_dpi;
+            let (w_mm, h_mm) = d.size_mm(size.0, size.1);
+            if w_mm.max(h_mm) < MIN_PAGE_MM {
+                (estimate_dpi(size), DpiSource::Estimated)
+            } else {
+                (d, DpiSource::Default)
+            }
         }
     }
 
@@ -634,8 +764,19 @@ impl Project {
     ) -> Result<ImageAnalysis> {
         let pimg = self.image(idx)?;
         let opts = &self.options;
-        let (dpi, dpi_source) = self.effective_dpi(pimg, src.dpi_from_file);
-        if dpi_source == DpiSource::Default
+        let (dpi, dpi_source) =
+            self.effective_dpi(pimg, src.dpi_from_file, (src.width(), src.height()));
+        if dpi_source == DpiSource::Estimated {
+            let d = self.options.default_input_dpi;
+            log::warn!(
+                "{}: the file gives no usable resolution, and at the default {}x{} DPI the image                  would be smaller than a page; assuming {}x{} DPI instead (set the image's                  resolution if it is another one)",
+                pimg.path.display(),
+                d.x,
+                d.y,
+                dpi.x,
+                dpi.y
+            );
+        } else if dpi_source == DpiSource::Default
             && let Some(d) = src.ignored_file_dpi
         {
             log::warn!(
@@ -729,12 +870,8 @@ impl Project {
             let (pw, ph) = frame.page_size();
             let whole_page = RectF::new(0.0, 0.0, pw, ph);
 
-            let (content_box, content_detected) = if po.blank {
-                (None, false)
-            } else if let Some(b) = po.content_box.or(opts.content.manual_box) {
-                (manual_content_box(b, [pw, ph]), false)
-            } else if !opts.content.enabled {
-                (Some(whole_page), false)
+            let (content_box, content_detected, paper_box) = if po.blank {
+                (None, false, None)
             } else {
                 let c = content::CONTENT_DPI as f64 / work_dpi as f64;
                 let to150 = a_to_w
@@ -746,18 +883,34 @@ impl Project {
                     (ph * c).ceil().max(1.0) as u32,
                 );
                 let gray150 = accel.warp_gray(&gray, &inv, w150, h150, darkest);
-                let outline150 = map_points(&Affine2::scale(c, c), &frame.outline_in_page());
-                let found =
-                    content::find_content_box(&gray150, &outline150, opts.content.detection);
-                let found = found.map(|r| {
+                let from150 = |r: scantailor_imageproc::Rect| {
                     let r = r.to_f();
                     RectF::new(r.x / c, r.y / c, r.w / c, r.h / c).intersect(&whole_page)
-                });
-                (found, true)
+                };
+                let paper = content::find_paper_box(&gray150, threshold).map(from150);
+                let (content_box, detected) = if let Some(b) =
+                    po.content_box.or(opts.content.manual_box)
+                {
+                    (manual_content_box(b, [pw, ph]), false)
+                } else if !opts.content.enabled {
+                    (Some(paper.unwrap_or(whole_page)), false)
+                } else {
+                    let outline150 = map_points(&Affine2::scale(c, c), &frame.outline_in_page());
+                    let found =
+                        content::find_content_box(&gray150, &outline150, opts.content.detection);
+                    (found.map(from150), true)
+                };
+                let paper = paper.and_then(|r| content::paper_around(r, content_box, whole_page));
+                (content_box, detected, paper)
             };
             // No deskew for a page found blank: the detection measured the paper, not text.
+            let mut paper_box = paper_box;
             if let Some(s) = skew {
-                frame.rotation = s.rotation(content_box.is_some());
+                let rotation = s.rotation(content_box.is_some());
+                if rotation != frame.rotation {
+                    paper_box = None;
+                }
+                frame.rotation = rotation;
             }
             let (pw, ph) = frame.page_size();
             pages.push(PageAnalysis {
@@ -768,6 +921,7 @@ impl Project {
                 outline: frame.outline,
                 content_box,
                 content_detected,
+                paper_box,
             });
         }
 
@@ -807,6 +961,7 @@ impl Project {
         struct Item {
             id: PageId,
             content: RectF,
+            paper: RectF,
             has_content: bool,
             margins: Margins,
             dpi: f64,
@@ -836,6 +991,7 @@ impl Project {
                         sub: p.sub,
                     },
                     content,
+                    paper: p.paper_box.unwrap_or(RectF::new(0.0, 0.0, size.0, size.1)),
                     has_content,
                     margins,
                     dpi,
@@ -851,7 +1007,14 @@ impl Project {
             .into_iter()
             .map(|it| {
                 let soft = if lo.match_layout {
-                    layout::soft_margins_mm(it.hard, aggregate, lo.horizontal, lo.vertical)
+                    layout::soft_margins_mm(
+                        it.hard,
+                        aggregate,
+                        lo.horizontal,
+                        lo.vertical,
+                        &it.content,
+                        &it.paper,
+                    )
                 } else {
                     Margins::default()
                 };
@@ -918,6 +1081,12 @@ impl Project {
         if let Some(adj) = po.threshold_adjustment {
             threshold.adjustment = adj;
         }
+        let fill_zones = po
+            .fill_zones
+            .iter()
+            .filter(|z| z.is_valid())
+            .map(|z| (map_points(&page_to_out, &z.points()), z.color))
+            .collect();
         Ok(RenderJob {
             orig_to_out,
             size,
@@ -929,6 +1098,7 @@ impl Project {
             despeckle: oo.despeckle,
             white_margins: oo.white_margins,
             normalize_illumination: oo.normalize_illumination,
+            fill_zones,
         })
     }
 
@@ -983,7 +1153,16 @@ impl Project {
         }
         let dpi = content::CONTENT_DPI as f64;
         let (gray, outline, c) = self.page_gray(accel, src, plan.id, dpi)?;
-        let bw = content::binarize_page(&gray, &outline, BWColor::White);
+        // What touches the page edges is the shadow or the texture of the paper edge, or the
+        // background of the scanner: not ink the box would cut.
+        let mut bw = content::binarize_page(&gray, &outline, BWColor::Black);
+        content::remove_what_touches_the_edges(&mut bw);
+        // Specks far from the text are not either.
+        scantailor_imageproc::despeckle::despeckle_in_place(
+            &mut bw,
+            (content::CONTENT_DPI, content::CONTENT_DPI),
+            self.options.content.detection,
+        );
         let r = &plan.content;
         let boxed = RectF::new(r.x * c, r.y * c, r.w * c, r.h * c).to_rect_outer();
         let px_per_mm = dpi / crate::geometry::MM_PER_INCH;
@@ -1036,22 +1215,75 @@ impl Project {
         ))
     }
 
+    /// A fingerprint of what the output file of `plan` is made of: everything its rendering
+    /// depends on (the analysis, the settings of the page, the layout of the book, the output
+    /// options), the output file name, and the size and time of the input file.
+    pub fn output_stamp(&self, plan: &PagePlan) -> Result<String> {
+        let job = self.render_job(plan, None)?;
+        let img = self.image(plan.id.image)?;
+        let input = std::fs::metadata(&img.path).ok().map(|m| {
+            let time = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos());
+            (m.len(), time)
+        });
+        let text = format!(
+            "{job:?}|{:?}|{}|{input:?}",
+            self.options.output,
+            self.output_path(plan.id).display()
+        );
+        Ok(format!("{:016x}", fnv1a(text.as_bytes())))
+    }
+
+    /// Whether the output file of `plan` is the one its current settings give.
+    pub fn output_status(&self, plan: &PagePlan) -> OutputStatus {
+        let Some(old) = self
+            .images
+            .get(plan.id.image)
+            .and_then(|i| i.written.get(&plan.id.sub))
+        else {
+            return OutputStatus::NotWritten;
+        };
+        match self.output_stamp(plan) {
+            Ok(s) if s == *old => match self.output_path(plan.id).exists() {
+                true => OutputStatus::UpToDate,
+                false => OutputStatus::Missing,
+            },
+            _ => OutputStatus::Outdated,
+        }
+    }
+
+    /// Remembers what the files of `outputs` were written from, for [`Project::output_status`].
+    pub fn record_outputs(&mut self, outputs: &[OutputRecord]) {
+        for o in outputs {
+            if let Some(img) = self.images.get_mut(o.page.image) {
+                img.written.insert(o.page.sub, o.stamp.clone());
+            }
+        }
+    }
+
     /// The whole batch: analysis where missing, layout, then rendering and saving of `pages`
-    /// (all when `None`), `jobs` images at a time.
+    /// (all when `None`), `jobs` images at a time; with `only_changed`, only of those whose
+    /// output files are not up to date ([`Project::output_status`]).
     pub fn process(
         &mut self,
         accel: &Accelerator,
         pages: Option<&[PageId]>,
+        only_changed: bool,
         jobs: usize,
     ) -> BatchReport {
         let errors = self.analyze(accel, None, false, jobs);
-        let plans: Vec<PagePlan> = self
+        let (plans, up_to_date): (Vec<PagePlan>, Vec<PagePlan>) = self
             .plan()
             .into_iter()
             .filter(|plan| pages.is_none_or(|ps| ps.contains(&plan.id)))
-            .collect();
+            .partition(|plan| !only_changed || self.output_status(plan).changed());
         let mut report = self.render_pages(accel, &plans, jobs);
+        self.record_outputs(&report.outputs);
         report.errors = errors.into_iter().chain(report.errors).collect();
+        report.up_to_date = up_to_date.iter().map(|p| p.id).collect();
         report
     }
 
@@ -1130,6 +1362,7 @@ impl Project {
                     path.display()
                 );
             }
+            let stamp = self.output_stamp(plan)?;
             let job = self.render_job(plan, None)?;
             let rendered = output::render(accel, &src, &job);
             io::save_image(
@@ -1162,6 +1395,7 @@ impl Project {
                 millis,
                 warnings,
                 ink_outside,
+                stamp,
             });
         }
         Ok(records)
@@ -1259,6 +1493,16 @@ pub fn oriented_gray(src: &SourceImage, geom: &ImageGeometry, dpi: f64) -> GrayI
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dpi_is_estimated_for_images_smaller_than_a_page() {
+        // A magazine page of 840 x 1200 pixels: about 100 DPI.
+        assert_eq!(estimate_dpi((840, 1200)), Dpi::square(100));
+        // A spread of two such pages.
+        assert_eq!(estimate_dpi((1680, 1200)), Dpi::square(100));
+        // An A4 page at 300 DPI.
+        assert_eq!(estimate_dpi((2480, 3508)), Dpi::square(300));
+    }
 
     #[test]
     fn page_ids_round_trip() {

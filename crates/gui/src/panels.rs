@@ -4,7 +4,8 @@ use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, U
 use scantailor_core::imageproc::RectF;
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
-    OutputFormat, PageId, PageOverrides, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    OutputFormat, OutputStatus, PageId, PageOverrides, SplitLayout, ThresholdMethod,
+    TiffCompression, VAlign,
 };
 
 use crate::doc::Doc;
@@ -14,6 +15,8 @@ use crate::stage::Stage;
 /// What a panel asks the application to do.
 pub enum Action {
     WriteAll,
+    /// The pages whose output files are not up to date.
+    WriteChanged,
     WritePages(Vec<PageId>),
     ChooseOutputDir,
 }
@@ -587,7 +590,9 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
         Grid::new("alignment").show(ui, |ui| {
             for va in [VAlign::Top, VAlign::Center, VAlign::Bottom] {
                 for ha in [HAlign::Left, HAlign::Center, HAlign::Right] {
-                    if align_cell(ui, v == va && h == ha).clicked() {
+                    let on =
+                        (v == va || v == VAlign::Original) && (h == ha || h == HAlign::Original);
+                    if align_cell(ui, on).clicked() {
                         v = va;
                         h = ha;
                     }
@@ -595,6 +600,42 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
                 ui.end_row();
             }
         });
+        let mut original_h = h == HAlign::Original;
+        if ui
+            .checkbox(
+                &mut original_h,
+                tr!("Keep the horizontal position on the paper"),
+            )
+            .on_hover_text(tr!(
+                "The extra width goes left and right of the content in the proportion of the \
+                 paper left and right of it in the scan"
+            ))
+            .changed()
+        {
+            h = if original_h {
+                HAlign::Original
+            } else {
+                HAlign::Center
+            };
+        }
+        let mut original_v = v == VAlign::Original;
+        if ui
+            .checkbox(
+                &mut original_v,
+                tr!("Keep the vertical position on the paper"),
+            )
+            .on_hover_text(tr!(
+                "The extra height goes above and below the content in the proportion of the \
+                 paper above and below it in the scan"
+            ))
+            .changed()
+        {
+            v = if original_v {
+                VAlign::Original
+            } else {
+                VAlign::Top
+            };
+        }
     });
     doc.set_options(|o| {
         o.page_layout.vertical = v;
@@ -733,8 +774,17 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         .unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         ui.label(tr!("File: {name}", name = name));
-        if doc.written.contains(&id) {
-            ui.colored_label(Color32::from_rgb(60, 180, 90), tr!("written"));
+        match doc.output_status(id) {
+            OutputStatus::UpToDate => {
+                ui.colored_label(Color32::from_rgb(60, 180, 90), tr!("written"));
+            }
+            OutputStatus::Outdated => {
+                ui.colored_label(WARNING, tr!("written, before the last changes"));
+            }
+            OutputStatus::Missing => {
+                ui.colored_label(WARNING, tr!("written, but the file is gone"));
+            }
+            OutputStatus::NotWritten => {}
         }
     });
     if ui
@@ -745,6 +795,17 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         .clicked()
     {
         action = Some(Action::WritePages(vec![id]));
+    }
+    ui.add_space(6.0);
+    ui.label(tr!(
+        "Areas filled with white (stains, holes, stamps): {count}",
+        count = po.fill_zones.len()
+    ));
+    ui.small(tr!(
+        "Hold Ctrl and drag on the page to add one; right click one to remove it."
+    ));
+    if !po.fill_zones.is_empty() && ui.button(tr!("Remove the areas of this page")).clicked() {
+        doc.update_page(id, |o| o.fill_zones.clear());
     }
 
     section(ui, tr!("All pages"));

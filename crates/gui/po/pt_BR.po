@@ -851,3 +851,45 @@ msgstr "Cancelando"
 
 msgid "internal error (see the log)"
 msgstr "erro interno (veja o registro)"
+
+msgid "All pages are up to date."
+msgstr "Todas as páginas estão atualizadas."
+
+msgid "Write Changed Pages"
+msgstr "Gravar páginas alteradas"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "As páginas nunca gravadas, ou cujas configurações, análise, layout ou entrada mudaram desde que foram gravadas"
+
+msgid "Right click to remove this area"
+msgstr "Clique com o botão direito para remover esta área"
+
+msgid "Remove this area"
+msgstr "Remover esta área"
+
+msgid "Keep the horizontal position on the paper"
+msgstr "Manter a posição horizontal no papel"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "A largura extra fica à esquerda e à direita do conteúdo na proporção do papel à esquerda e à direita dele no scan"
+
+msgid "Keep the vertical position on the paper"
+msgstr "Manter a posição vertical no papel"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "A altura extra fica acima e abaixo do conteúdo na proporção do papel acima e abaixo dele no scan"
+
+msgid "written, before the last changes"
+msgstr "gravada, antes das últimas alterações"
+
+msgid "written, but the file is gone"
+msgstr "gravada, mas o arquivo sumiu"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "Áreas preenchidas de branco (manchas, furos, carimbos): {count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "Segure Ctrl e arraste sobre a página para adicionar uma; clique com o botão direito numa área para removê-la."
+
+msgid "Remove the areas of this page"
+msgstr "Remover as áreas desta página"

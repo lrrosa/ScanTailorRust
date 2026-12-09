@@ -13,7 +13,8 @@ use eframe::egui::{
 };
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
 use scantailor_core::{
-    AccelMode, Accelerator, BatchReport, Dpi, PageId, ProcessingOptions, Project, SubPage,
+    AccelMode, Accelerator, BatchReport, Dpi, OutputStatus, PageId, ProcessingOptions, Project,
+    SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -576,6 +577,14 @@ impl App {
         };
         match action {
             Action::WriteAll => doc.start_batch(&self.workers, None, self.jobs),
+            Action::WriteChanged => {
+                let pages = doc.changed_pages();
+                if pages.is_empty() {
+                    self.message(tr!("All pages are up to date."));
+                } else {
+                    doc.start_batch(&self.workers, Some(pages), self.jobs);
+                }
+            }
             Action::WritePages(pages) => doc.start_batch(&self.workers, Some(pages), self.jobs),
             Action::ChooseOutputDir => {
                 let dir = rfd::FileDialog::new()
@@ -587,7 +596,6 @@ impl App {
                 {
                     doc.project.output_dir = dir;
                     doc.dirty = true;
-                    doc.written.clear();
                 }
             }
         }
@@ -966,6 +974,17 @@ impl App {
                         .clicked()
                     {
                         self.run_all(Stage::Output);
+                    }
+                    if ui
+                        .add_enabled(idle, Button::new(tr!("Write Changed Pages")))
+                        .on_hover_text(tr!(
+                            "The pages never written, or whose settings, analysis, layout or \
+                             input changed since they were written"
+                        ))
+                        .clicked()
+                    {
+                        self.set_stage(Stage::Output);
+                        self.on_action(Action::WriteChanged);
                     }
                     ui.separator();
                     if ui.button(tr!("Settings…")).clicked() {
@@ -2125,9 +2144,23 @@ fn paint_row(
             FontId::proportional(12.0),
             Color32::WHITE,
         );
-    } else if stage == Stage::Output && doc.written.contains(&entry) {
+    } else if stage == Stage::Output && doc.output_status(entry) == OutputStatus::UpToDate {
         painter.circle_filled(mark, 8.0, DONE);
         paint_check(&painter, mark, 10.0, Stroke::new(2.0, Color32::WHITE));
+    } else if stage == Stage::Output
+        && matches!(
+            doc.output_status(entry),
+            OutputStatus::Outdated | OutputStatus::Missing
+        )
+    {
+        // Written, but no longer what the settings give.
+        painter.circle_filled(mark, 8.0, Color32::from_black_alpha(140));
+        paint_check(
+            &painter,
+            mark,
+            10.0,
+            Stroke::new(2.0, Color32::from_gray(150)),
+        );
     } else if odd_aspect {
         // Its proportions differ from those of most images: the panel tells.
         painter.circle_filled(mark, 8.0, WARNING);

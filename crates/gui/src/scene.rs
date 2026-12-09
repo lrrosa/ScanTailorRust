@@ -17,6 +17,7 @@ use crate::worker::Tex;
 pub const CONTENT: Color32 = Color32::from_rgb(230, 40, 40);
 pub const PAGE_RECT: Color32 = Color32::from_rgb(20, 170, 60);
 pub const SPLIT: Color32 = Color32::from_rgb(30, 110, 255);
+pub const FILL_ZONE: Color32 = Color32::from_rgb(0, 160, 220);
 
 pub struct Scene {
     /// Bounds of what is shown, in scene coordinates.

@@ -3,7 +3,8 @@
 
 use anyhow::{Context, Result};
 use rayon::prelude::*;
-use scantailor_imageproc::{Affine2, PointF, RectF, RgbImage};
+use scantailor_imageproc::rasterize::fill_except;
+use scantailor_imageproc::{Affine2, BWColor, BinaryImage, PointF, RectF, RgbImage};
 use serde::Serialize;
 
 use crate::accel::Accelerator;
@@ -14,6 +15,8 @@ use crate::project::{InkOutside, PageId, PagePlan, Project};
 pub const OUTLINE_COLOR: [u8; 3] = [0, 90, 255];
 pub const CONTENT_COLOR: [u8; 3] = [230, 30, 30];
 pub const PAGE_RECT_COLOR: [u8; 3] = [0, 160, 0];
+/// The paper, where dark borders were found around it.
+pub const PAPER_COLOR: [u8; 3] = [210, 0, 210];
 
 /// The oriented input image of `idx`, at most `max_size` pixels on its longer side, with the
 /// page outlines (blue), content boxes (red) and page rects with margins (green).
@@ -57,6 +60,9 @@ pub fn analysis_overlay(
                 })
         }) {
             draw_polygon(&mut rgb, &rect_poly(&plan.page_rect), PAGE_RECT_COLOR, 1);
+        }
+        if let Some(r) = &p.paper_box {
+            draw_polygon(&mut rgb, &rect_poly(r), PAPER_COLOR, 1);
         }
         if let Some(c) = &p.content_box {
             draw_polygon(&mut rgb, &rect_poly(c), CONTENT_COLOR, 2);
@@ -128,9 +134,10 @@ pub fn draw_line(img: &mut RgbImage, a: PointF, b: PointF, color: [u8; 3], thick
 /// The color of the sides of a content box with ink just outside them.
 pub const INK_OUTSIDE_COLOR: [u8; 3] = [255, 140, 0];
 
-/// A deskewed page with its layout drawn over it, at most `max_size` pixels on its longer side:
-/// the page outline (blue), the content box with its padding (red), the page rect with the
-/// margins (green), and in orange the sides of the content box with ink just outside them.
+/// A deskewed page with its layout drawn over it, at most `max_size` pixels on its longer side,
+/// gray outside the page: the page outline (blue), the paper where dark borders were found
+/// around it (magenta), the content box with its padding (red), the page rect with the margins
+/// (green), and in orange the sides of the content box with ink just outside them.
 pub fn page_overlay(
     project: &Project,
     accel: &Accelerator,
@@ -159,12 +166,24 @@ pub fn page_overlay(
         None => gray_to_rgb(&accel.warp_gray(&src.gray, &inv, w, h, 150)),
     };
     let poly = |r: &RectF| map_points(&to_thumb, &r.corners());
-    draw_polygon(
-        &mut rgb,
-        &map_points(&to_thumb, &frame.outline_in_page()),
-        OUTLINE_COLOR,
-        1,
-    );
+    let outline = map_points(&to_thumb, &frame.outline_in_page());
+    // What lies outside the page is not part of it: gray, like what lies outside the scan.
+    let mut inside = BinaryImage::filled(w, h, BWColor::Black);
+    fill_except(&mut inside, BWColor::White, &outline);
+    let row = w as usize * 3;
+    let data = rgb.data_mut();
+    for y in 0..h {
+        for x in 0..w {
+            if !inside.get(x, y) {
+                let i = y as usize * row + x as usize * 3;
+                data[i..i + 3].copy_from_slice(&[150; 3]);
+            }
+        }
+    }
+    draw_polygon(&mut rgb, &outline, OUTLINE_COLOR, 1);
+    if let Some(r) = &p.paper_box {
+        draw_polygon(&mut rgb, &poly(r), PAPER_COLOR, 1);
+    }
     draw_polygon(&mut rgb, &poly(&plan.page_rect), PAGE_RECT_COLOR, 1);
     if plan.has_content {
         let c = poly(&plan.content);

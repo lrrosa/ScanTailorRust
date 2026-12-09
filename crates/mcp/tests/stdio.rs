@@ -238,12 +238,51 @@ fn session() {
     assert_eq!(content[1]["mimeType"], "image/jpeg");
     let (content, is_error) = s.call("preview_sheet", json!({"offset": 5}));
     assert!(is_error && content[0]["text"].as_str().unwrap().contains("no pages"));
+
+    // Nothing changed since: nothing to write.
+    let (content, _) = s.call("list_pages", json!({}));
+    let list: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(list["changed_pages"], 0, "{list}");
+    assert_eq!(list["pages"][0]["output_status"], "up_to_date");
+    let (content, _) = s.call(
+        "set_page",
+        json!({"page": "0R", "threshold_adjustment": 10}),
+    );
+    let page: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(page["output_status"], "outdated", "{page}");
+    let (content, _) = s.call("process", json!({"only_changed": true}));
+    let report: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(report["written"], 1, "{report}");
+    assert_eq!(report["up_to_date"], json!(["0L"]));
     assert!(
         notes
             .iter()
             .any(|n| n["method"] == "notifications/progress" && n["params"]["progressToken"] == 7)
     );
     assert!(out_dir.join("scan_1L.tif").exists() && out_dir.join("scan_2R.tif").exists());
+
+    // Fill zones: replaced, added to, checked, and the page is to be written again.
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": [{"rect": [10, 10, 40, 20]}],
+               "add_fill_zones": [{"polygon": [[0, 0], [30, 0], [0, 30]], "color": "#000000"}]}),
+    );
+    let zones = &page["overrides"]["fill_zones"];
+    assert_eq!(zones.as_array().map(Vec::len), Some(2), "{page}");
+    assert_eq!(zones[0]["polygon"][2], json!([50.0, 30.0]));
+    assert!(
+        zones[0].get("color").is_none(),
+        "white is the default: {zones}"
+    );
+    assert_eq!(zones[1]["color"], json!([0, 0, 0]));
+    assert_eq!(page["output_status"], "outdated", "{page}");
+    let (content, is_error) = s.call(
+        "set_page",
+        json!({"page": "0L", "add_fill_zones": [{"polygon": [[0, 0], [1, 1]]}]}),
+    );
+    assert!(is_error, "{content:?}");
+    let page = s.call_json("set_page", json!({"page": "0L", "fill_zones": null}));
+    assert!(page["overrides"].get("fill_zones").is_none(), "{page}");
 
     let file = tmp.0.join("project.json");
     s.call_json("save_project", json!({"path": file}));
@@ -284,6 +323,10 @@ fn print_config() {
         line.contains("--allow-dir \"") || line.contains("--allow-dir '"),
         "{line}"
     );
+    assert!(
+        text.contains("codex mcp add scantailor -- ") && text.contains("[mcp_servers.scantailor]"),
+        "{text}"
+    );
     let json_start = text.find('{').unwrap();
     let json_end = text.rfind('}').unwrap();
     let entry: Value = serde_json::from_str(&text[json_start..=json_end]).unwrap();
@@ -294,4 +337,76 @@ fn print_config() {
         server["args"][1].as_str().unwrap(),
         std::path::absolute(&dir).unwrap().to_str().unwrap()
     );
+}
+
+/// `--register` runs the command line of the client: here a stand-in that writes down what it
+/// is asked.
+#[test]
+fn register_runs_the_client() {
+    let dir = std::env::temp_dir().join(format!("st-register-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let calls = dir.join("calls.txt");
+    let _ = std::fs::remove_file(&calls);
+    if cfg!(windows) {
+        let script = "@echo off\r\necho %*>> \"%~dp0calls.txt\"\r\n";
+        std::fs::write(dir.join("claude.cmd"), script).unwrap();
+    } else {
+        let path = dir.join("claude");
+        let script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/calls.txt\"\n";
+        std::fs::write(&path, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let scans = dir.join("my scans");
+    // Only the stand-in can be found: not a real client of this computer.
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"))
+            .args(args)
+            .env("PATH", &dir)
+            .env("PATHEXT", ".EXE;.CMD")
+            .env("HOME", &dir)
+            .env("USERPROFILE", &dir)
+            .env("APPDATA", &dir)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[
+        "--register",
+        "claude",
+        "--allow-dir",
+        scans.to_str().unwrap(),
+    ]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout} {stderr}");
+    assert!(stdout.contains("Registered in Claude Code"), "{stdout}");
+    let log = std::fs::read_to_string(&calls).unwrap();
+    let lines: Vec<&str> = log.lines().map(str::trim).collect();
+    assert_eq!(lines[0], "mcp remove --scope user scantailor", "{log}");
+    assert!(
+        lines[1].starts_with("mcp add --scope user scantailor -- "),
+        "{log}"
+    );
+    assert!(
+        lines[1].contains("--allow-dir") && lines[1].contains("my scans"),
+        "{log}"
+    );
+
+    // Codex is not there: registering fails and tells how to do it by hand; unregistering
+    // has nothing to do.
+    let out = run(&["--register", "codex"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("codex mcp add scantailor -- "), "{stderr}");
+    let out = run(&["--unregister", "codex", "--unregister", "claude"]);
+    assert!(out.status.success());
+    let log = std::fs::read_to_string(&calls).unwrap();
+    assert_eq!(
+        log.lines().last().unwrap().trim(),
+        "mcp remove --scope user scantailor"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -94,11 +94,11 @@ struct Cli {
     #[arg(long, value_name = "MM")]
     margins_bottom: Option<f64>,
 
-    /// top | center | bottom
+    /// top | center | bottom | original (where the content is on the paper)
     #[arg(long, value_parser = parse_with(parse_valign))]
     alignment_vertical: Option<VAlign>,
 
-    /// left | center | right
+    /// left | center | right | original (where the content is on the paper)
     #[arg(long, value_parser = parse_with(parse_halign))]
     alignment_horizontal: Option<HAlign>,
 
@@ -107,7 +107,9 @@ struct Cli {
     match_layout: Option<bool>,
 
     // ---- Stage 6: output
-    /// Input resolution for files that store none, or one below 150 (default 600).
+    /// Input resolution for files that store none, or one below 150 (default 600). When an
+    /// image would be smaller than 90 mm at it, the resolution is estimated from its pixel size
+    /// instead (a page about 280 mm tall).
     #[arg(long)]
     dpi: Option<u32>,
     #[arg(long)]
@@ -184,8 +186,15 @@ struct Cli {
     #[arg(long)]
     analyze_only: bool,
 
+    /// Write only the pages whose output files are not up to date: never written from the
+    /// project, gone, or with settings, analysis, layout or input changed since (needs a
+    /// --project saved after the last run, with --output-project).
+    #[arg(long)]
+    only_changed: bool,
+
     /// Write, for each input, a PNG of the oriented image with the detected page outlines
-    /// (blue), content boxes (red) and page rects with margins (green).
+    /// (blue), the paper where dark borders were found around it (magenta), content boxes (red)
+    /// and page rects with margins (green).
     #[arg(long, value_name = "DIR")]
     overlay_dir: Option<PathBuf>,
 
@@ -240,6 +249,7 @@ fn parse_valign(s: &str) -> Option<VAlign> {
         "top" => Some(VAlign::Top),
         "center" | "vcenter" => Some(VAlign::Center),
         "bottom" => Some(VAlign::Bottom),
+        "original" | "voriginal" => Some(VAlign::Original),
         _ => None,
     }
 }
@@ -249,6 +259,7 @@ fn parse_halign(s: &str) -> Option<HAlign> {
         "left" => Some(HAlign::Left),
         "center" | "hcenter" => Some(HAlign::Center),
         "right" => Some(HAlign::Right),
+        "original" | "horiginal" => Some(HAlign::Original),
         _ => None,
     }
 }
@@ -526,6 +537,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         "analysis": project.page_analysis(plan.id).ok(),
                         "plan": plan,
                         "output": project.output_path(plan.id),
+                        "output_status": project.output_status(plan),
                     })
                 })
                 .collect();
@@ -553,8 +565,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             ExitCode::FAILURE
         }
     } else {
-        let report = project.process(&accel, None, jobs);
+        let report = project.process(&accel, None, cli.only_changed, jobs);
         warn_aspects(&project);
+        if cli.only_changed {
+            log::info!("{} page(s) up to date, left alone", report.up_to_date.len());
+        }
         let stats = accel.stats();
         if cli.json {
             println!(
@@ -562,6 +577,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 serde_json::to_string_pretty(&serde_json::json!({
                     "outputs": report.outputs,
                     "errors": report.errors,
+                    "up_to_date": report.up_to_date,
                     "seconds": started.elapsed().as_secs_f64(),
                     "accel": stats,
                 }))?

@@ -57,6 +57,10 @@ msgid "Cannot install the update: {error}"
 msgstr ""
 
 #: app.rs
+msgid "All pages are up to date."
+msgstr ""
+
+#: app.rs
 msgid "Output Folder"
 msgstr ""
 
@@ -150,6 +154,14 @@ msgstr ""
 
 #: app.rs
 msgid "Write All Pages"
+msgstr ""
+
+#: app.rs
+msgid "Write Changed Pages"
+msgstr ""
+
+#: app.rs
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
 msgstr ""
 
 #: app.rs
@@ -652,6 +664,14 @@ msgstr ""
 msgid "Rendering…"
 msgstr ""
 
+#: interact.rs
+msgid "Right click to remove this area"
+msgstr ""
+
+#: interact.rs
+msgid "Remove this area"
+msgstr ""
+
 #: main.rs
 msgid ""
 "Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
@@ -945,6 +965,22 @@ msgid "Alignment of the content on larger pages:"
 msgstr ""
 
 #: panels.rs
+msgid "Keep the horizontal position on the paper"
+msgstr ""
+
+#: panels.rs
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr ""
+
+#: panels.rs
+msgid "Keep the vertical position on the paper"
+msgstr ""
+
+#: panels.rs
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr ""
+
+#: panels.rs
 msgid "Black and white"
 msgstr ""
 
@@ -973,7 +1009,27 @@ msgid "written"
 msgstr ""
 
 #: panels.rs
+msgid "written, before the last changes"
+msgstr ""
+
+#: panels.rs
+msgid "written, but the file is gone"
+msgstr ""
+
+#: panels.rs
 msgid "Write this page"
+msgstr ""
+
+#: panels.rs
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr ""
+
+#: panels.rs
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr ""
+
+#: panels.rs
+msgid "Remove the areas of this page"
 msgstr ""
 
 #: panels.rs

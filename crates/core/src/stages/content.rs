@@ -1,17 +1,24 @@
-//! Stage 4, "Select Content". Simplified port of `ContentBoxFinder`: binarization, shadow and
-//! garbage removal and despeckling follow the original, but the text block analysis
-//! (`MaxWhitespaceFinder` and the trimming of peripheral blocks) is not ported yet; instead,
-//! black areas reachable from the page border are dropped, like `inPlaceRemoveAreasTouchingBorders`.
+//! Stage 4, "Select Content". Port of `ContentBoxFinder`: binarization, shadow and garbage
+//! removal, despeckling, blocks of content between the biggest white rectangles
+//! (`MaxWhitespaceFinder`), then the trimming of the blocks along the sides that are closer to
+//! the garbage (shadows, the texture of the paper edge, specks) than to the rest of the
+//! content.
 
 use std::collections::VecDeque;
 
 use scantailor_imageproc::binarize::binarize_wolf;
+use scantailor_imageproc::conncomp::find_components;
 use scantailor_imageproc::despeckle::despeckle_in_place;
+use scantailor_imageproc::influence::spread_labels;
 use scantailor_imageproc::morphology::{dilate_brick, open_brick};
 use scantailor_imageproc::rasterize::fill_except;
+use scantailor_imageproc::sedm::{Borders, DistType, Sedm};
 use scantailor_imageproc::seedfill::seed_fill;
+use scantailor_imageproc::whitespace::{
+    MaxWhitespaceFinder, ObstacleMode, by_area, prefer_horizontal, prefer_vertical,
+};
 use scantailor_imageproc::{
-    BWColor, BinaryImage, Connectivity, DespeckleLevel, GrayImage, PointF, Rect,
+    BWColor, BinaryImage, Connectivity, DespeckleLevel, GrayImage, PointF, Rect, RectF,
 };
 
 /// Resolution the detection works at.
@@ -19,7 +26,7 @@ pub const CONTENT_DPI: u32 = 150;
 
 /// `gray150`: the deskewed page (K space) at 150 DPI, where areas outside the image are dark;
 /// `outline150`: the page outline in it. Returns the content box in `gray150` pixels, or `None`
-/// if the page looks blank.
+/// if the page looks blank (`ContentBoxFinder::findContentBox`).
 pub fn find_content_box(
     gray150: &GrayImage,
     outline150: &[PointF],
@@ -37,28 +44,655 @@ pub fn find_content_box(
     let mut shadows_seed = open_brick(&bw, (200, 14), BWColor::Black);
     shadows_seed.or_assign(&open_brick(&bw, (14, 300), BWColor::Black));
     let dilated = dilate_brick(&bw, (3, 3), BWColor::White);
-    crate::debug::binary("content_shadows_seed", &shadows_seed);
-    crate::debug::binary("content_dilated", &dilated);
     let mut garbage = seed_fill(&shadows_seed, &dilated, Connectivity::Conn8);
+    drop(dilated);
     garbage.and_assign(&bw);
+    crate::debug::binary("content_shadows", &garbage);
+    filter_shadows(&mut garbage);
+    crate::debug::binary("content_filtered_shadows", &garbage);
+
     let mut content = bw;
     content.subtract_assign(&garbage);
-    crate::debug::binary("content_garbage", &garbage);
+    let mut despeckled = content.clone();
+    despeckle_in_place(&mut despeckled, (CONTENT_DPI, CONTENT_DPI), level);
+    crate::debug::binary("content_despeckled", &despeckled);
 
-    despeckle_in_place(&mut content, (CONTENT_DPI, CONTENT_DPI), level);
-    crate::debug::binary("content_despeckled", &content);
-    remove_areas_touching_borders(&mut content);
-    crate::debug::binary("content_final", &content);
+    // Blocks of content, between the biggest white rectangles.
+    let mut blocks = BinaryImage::filled(w, h, BWColor::Black);
+    let area_threshold = w.min(h) as i64;
+    let mut hor = MaxWhitespaceFinder::new(&despeckled, prefer_horizontal, (1, 1));
+    for _ in 0..80 {
+        let Some(mut ws) = hor.next(ObstacleMode::Manual, 1000) else {
+            break;
+        };
+        if ws.area() < area_threshold {
+            break;
+        }
+        blocks.fill_rect(ws, BWColor::White);
+        let fraction = ws.h / 5;
+        ws = Rect::new(ws.x, ws.y + fraction, ws.w, ws.h - 2 * fraction);
+        hor.add_obstacle(ws);
+    }
+    let mut vert = MaxWhitespaceFinder::new(&despeckled, prefer_vertical, (1, 1));
+    for _ in 0..40 {
+        let Some(mut ws) = vert.next(ObstacleMode::Manual, 1000) else {
+            break;
+        };
+        if ws.area() < area_threshold {
+            break;
+        }
+        blocks.fill_rect(ws, BWColor::White);
+        let fraction = ws.w / 5;
+        ws = Rect::new(ws.x + fraction, ws.y, ws.w - 2 * fraction, ws.h);
+        vert.add_obstacle(ws);
+    }
+    crate::debug::binary("content_blocks", &blocks);
+    trim_content_blocks(&despeckled, &mut blocks);
 
-    let r = content.content_bounding_box(BWColor::Black)?;
-    if r.w < 8 || r.h < 8 {
-        return None;
+    // Some more white rectangles, to separate blocks that do not belong together.
+    let mut tmp = blocks.inverted();
+    tmp.or_assign(&content);
+    let mut more = MaxWhitespaceFinder::new(&tmp, by_area, (4, 4));
+    drop(tmp);
+    for _ in 0..10 {
+        let Some(ws) = more.next(ObstacleMode::Auto, 1000) else {
+            break;
+        };
+        if ws.area() < area_threshold {
+            break;
+        }
+        blocks.fill_rect(ws, BWColor::White);
     }
-    // A thin vertical line is not content.
-    if r.w < 30 && r.h > r.w * 20 {
-        return None;
+    trim_content_blocks(&despeckled, &mut blocks);
+    drop(despeckled);
+    remove_areas_touching_borders(&mut blocks);
+    crate::debug::binary("content_blocks_final", &blocks);
+
+    // The content pixels that are text: those of the blocks (the original estimates a text
+    // mask here only when asked on its command line).
+    let mut text = blocks.clone();
+    text.and_assign(&content);
+
+    let mut rect = blocks.content_bounding_box(BWColor::Black)?;
+    let (hor_garbage, vert_garbage) = segment_garbage(&garbage);
+    drop(garbage);
+    let mut hor_garbage = Garbage::new(hor_garbage, Borders::HORIZONTAL);
+    let mut vert_garbage = Garbage::new(vert_garbage, Borders::VERTICAL);
+    let finder = Trimmer {
+        content: &content,
+        blocks: &blocks,
+        text: &text,
+    };
+
+    const LEFT: u8 = 1;
+    const RIGHT: u8 = 2;
+    const TOP: u8 = 4;
+    const BOTTOM: u8 = 8;
+    let mut sides = LEFT | RIGHT | TOP | BOTTOM;
+    while sides != 0 && !rect.is_empty() {
+        for (side, others) in [
+            (LEFT, TOP | BOTTOM),
+            (RIGHT, TOP | BOTTOM),
+            (TOP, LEFT | RIGHT),
+            (BOTTOM, LEFT | RIGHT),
+        ] {
+            if sides & side == 0 {
+                continue;
+            }
+            sides &= !side;
+            let old = rect;
+            let garbage = if side & (LEFT | RIGHT) != 0 {
+                &mut vert_garbage
+            } else {
+                &mut hor_garbage
+            };
+            rect = finder.trim_side(side_of(side), rect, garbage);
+            if rect.is_empty() {
+                return None;
+            }
+            if rect != old {
+                sides |= side | others;
+            }
+        }
+        if rect.w < 8 || rect.h < 8 {
+            return None;
+        }
+        // A thin vertical line is not content.
+        if rect.w < 30 && rect.h > rect.w * 20 {
+            return None;
+        }
     }
-    Some(r)
+    (!rect.is_empty()).then_some(rect)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+fn side_of(bit: u8) -> Side {
+    match bit {
+        1 => Side::Left,
+        2 => Side::Right,
+        4 => Side::Top,
+        _ => Side::Bottom,
+    }
+}
+
+/// What was found to be garbage along the sides, with a cached distance map to it
+/// (`ContentBoxFinder::Garbage`).
+struct Garbage {
+    image: BinaryImage,
+    borders: Borders,
+    sedm: Option<Sedm>,
+}
+
+impl Garbage {
+    fn new(image: BinaryImage, borders: Borders) -> Self {
+        Self {
+            image,
+            borders,
+            sedm: None,
+        }
+    }
+
+    fn add(&mut self, src: &BinaryImage, rect: Rect) {
+        or_rect(&mut self.image, src, rect);
+        self.sedm = None;
+    }
+
+    fn sedm(&mut self) -> &Sedm {
+        let (image, borders) = (&self.image, self.borders);
+        self.sedm
+            .get_or_insert_with(|| Sedm::new(image, DistType::ToBlack, borders))
+    }
+}
+
+/// The images that `trim` decides on.
+struct Trimmer<'a> {
+    content: &'a BinaryImage,
+    blocks: &'a BinaryImage,
+    text: &'a BinaryImage,
+}
+
+impl Trimmer<'_> {
+    /// `trimLeft`, `trimRight`, `trimTop`, `trimBottom`: tries to cut the outermost block on
+    /// `side` off `area`, then the next ones together with it while they may be garbage.
+    fn trim_side(&self, side: Side, area: Rect, garbage: &mut Garbage) -> Rect {
+        let vertical = matches!(side, Side::Left | Side::Right);
+        let hist = sliced_histogram(self.blocks, area, vertical);
+        let n = hist.len() as i32;
+        let origin = if vertical { area.x } else { area.y };
+        let forward = matches!(side, Side::Left | Side::Top);
+        let mut start = if forward { 0 } else { n - 1 };
+        while (0..n).contains(&start) {
+            let step = if forward { 1 } else { -1 };
+            let mut first_ws = start;
+            while (0..n).contains(&first_ws) && hist[first_ws as usize] != 0 {
+                first_ws += step;
+            }
+            let mut first_non_ws = first_ws;
+            while (0..n).contains(&first_non_ws) && hist[first_non_ws as usize] == 0 {
+                first_non_ws += step;
+            }
+            let (ws, non_ws) = (first_ws + origin, first_non_ws + origin);
+            let (new_area, removed) = match side {
+                Side::Left => (
+                    Rect::from_ltrb(non_ws, area.y, area.right(), area.bottom()),
+                    Rect::from_ltrb(area.x, area.y, ws, area.bottom()),
+                ),
+                Side::Right => (
+                    Rect::from_ltrb(area.x, area.y, non_ws + 1, area.bottom()),
+                    Rect::from_ltrb(ws + 1, area.y, area.right(), area.bottom()),
+                ),
+                Side::Top => (
+                    Rect::from_ltrb(area.x, non_ws, area.right(), area.bottom()),
+                    Rect::from_ltrb(area.x, area.y, area.right(), ws),
+                ),
+                Side::Bottom => (
+                    Rect::from_ltrb(area.x, area.y, area.right(), non_ws + 1),
+                    Rect::from_ltrb(area.x, ws + 1, area.right(), area.bottom()),
+                ),
+            };
+            if new_area.is_empty() {
+                return area;
+            }
+            if removed.is_empty() {
+                return new_area;
+            }
+            let (result, retry) = self.trim(area, new_area, removed, garbage);
+            if !retry {
+                return result;
+            }
+            start = first_non_ws;
+        }
+        area
+    }
+
+    /// `ContentBoxFinder::trim`: whether what lies in `removed` is closer to the garbage than
+    /// to the rest of the content (`new_area`). Returns the area to keep, and whether the next
+    /// block may be tried together with this one.
+    fn trim(
+        &self,
+        area: Rect,
+        new_area: Rect,
+        removed: Rect,
+        garbage: &mut Garbage,
+    ) -> (Rect, bool) {
+        // Don't trim too much, unless there is nothing but garbage on the page.
+        if removed.area() as f64 > 0.3 * new_area.area() as f64 && removed.w >= 6 && removed.h >= 6
+        {
+            return (area, false);
+        }
+        let content_pixels = self.content.count_black_in(removed);
+        let vertical_cut = new_area.y == area.y && new_area.bottom() == area.bottom();
+        // From 0 to 1: below 0.5 objects are more likely garbage, above less likely.
+        let mut bias = if vertical_cut { 0.5 } else { 0.65 };
+        let text_pixels = self.text.count_black_in(removed);
+        if text_pixels == 0 {
+            bias = if vertical_cut { 0.4 } else { 0.5 };
+        } else {
+            let total = content_pixels + garbage.image.count_black_in(removed) + 1;
+            let (min_influence, max_influence, upper) = (0.2, 1.0, 5000.0);
+            let influence = if (text_pixels as f64) < upper {
+                min_influence
+                    + (max_influence - min_influence) * (text_pixels as f64).ln() / f64::ln(upper)
+            } else {
+                max_influence
+            };
+            bias += (1.0 - bias) * influence * text_pixels as f64 / total as f64;
+            bias = bias.clamp(0.0, 1.0);
+        }
+
+        let mut remaining = BinaryImage::new(self.blocks.width(), self.blocks.height());
+        or_rect(&mut remaining, self.content, new_area);
+        let mut blocks_there =
+            BinaryImage::filled(self.blocks.width(), self.blocks.height(), BWColor::White);
+        or_rect(&mut blocks_there, self.blocks, new_area);
+        remaining.and_assign(&blocks_there);
+        drop(blocks_there);
+        let to_others = Sedm::new(&remaining, DistType::ToBlack, Borders::NONE);
+        drop(remaining);
+        let to_garbage = garbage.sedm();
+
+        let (mut sum_garbage, mut sum_others) = (0.0f64, 0.0f64);
+        let w = self.blocks.width() as usize;
+        for y in removed.y..removed.bottom() {
+            let line = self.blocks.line(y as u32);
+            for x in removed.x..removed.right() {
+                let x = x as usize;
+                if line[x >> 5] & ((1u32 << 31) >> (x & 31)) != 0 {
+                    let i = y as usize * w + x;
+                    sum_garbage += (to_garbage.data()[i] as f64).sqrt();
+                    sum_others += (to_others.data()[i] as f64).sqrt();
+                }
+            }
+        }
+        sum_garbage *= bias;
+        sum_others *= 1.0 - bias;
+        if sum_garbage < sum_others {
+            garbage.add(self.content, removed);
+            (new_area, false)
+        } else {
+            (area, bias < 0.85)
+        }
+    }
+}
+
+/// Black pixels of each column (`vertical`) or row of `img` within `area`.
+fn sliced_histogram(img: &BinaryImage, area: Rect, vertical: bool) -> Vec<u32> {
+    let area = area.intersect(&img.rect());
+    if area.is_empty() {
+        return Vec::new();
+    }
+    if vertical {
+        let mut hist = vec![0u32; area.w as usize];
+        for y in area.y..area.bottom() {
+            let line = img.line(y as u32);
+            for (i, x) in (area.x..area.right()).enumerate() {
+                let x = x as usize;
+                hist[i] += (line[x >> 5] >> (31 - (x & 31))) & 1;
+            }
+        }
+        hist
+    } else {
+        (area.y..area.bottom())
+            .map(|y| img.count_black_in(Rect::new(area.x, y, area.w, 1)) as u32)
+            .collect()
+    }
+}
+
+/// `dst |= src` within `rect`.
+fn or_rect(dst: &mut BinaryImage, src: &BinaryImage, rect: Rect) {
+    let rect = rect.intersect(&dst.rect()).intersect(&src.rect());
+    for y in rect.y..rect.bottom() {
+        let s = src.line(y as u32).to_vec();
+        let d = dst.line_mut(y as u32);
+        for x in rect.x..rect.right() {
+            let x = x as usize;
+            let bit = (1u32 << 31) >> (x & 31);
+            if s[x >> 5] & bit != 0 {
+                d[x >> 5] |= bit;
+            }
+        }
+    }
+}
+
+/// Shrinks each block (4-connected) of `blocks` to the bounding box of the `content` pixels in
+/// it; blocks without content disappear (`trimContentBlocksInPlace`).
+fn trim_content_blocks(content: &BinaryImage, blocks: &mut BinaryImage) {
+    let (map, comps) = find_components(blocks, Connectivity::Conn4);
+    let w = blocks.width() as usize;
+    let n = comps.len() + 1;
+    let (mut l, mut t, mut r, mut b) = (
+        vec![i32::MAX; n],
+        vec![i32::MAX; n],
+        vec![i32::MIN; n],
+        vec![i32::MIN; n],
+    );
+    for y in 0..blocks.height() as usize {
+        let line = content.line(y as u32);
+        for x in 0..w {
+            let label = map.labels[y * w + x] as usize;
+            if label != 0 && line[x >> 5] & ((1u32 << 31) >> (x & 31)) != 0 {
+                l[label] = l[label].min(x as i32);
+                r[label] = r[label].max(x as i32);
+                t[label] = t[label].min(y as i32);
+                b[label] = b[label].max(y as i32);
+            }
+        }
+    }
+    for y in 0..blocks.height() as usize {
+        let line = blocks.line_mut(y as u32);
+        for x in 0..w {
+            let label = map.labels[y * w + x] as usize;
+            if label == 0 {
+                continue;
+            }
+            let (xi, yi) = (x as i32, y as i32);
+            if xi < l[label] || xi > r[label] || yi < t[label] || yi > b[label] {
+                line[x >> 5] &= !((1u32 << 31) >> (x & 31));
+            }
+        }
+    }
+}
+
+/// Splits the garbage into what lies along the vertical sides and along the horizontal ones
+/// (`segmentGarbage`): long lines of it, and what is closer to each.
+fn segment_garbage(garbage: &BinaryImage) -> (BinaryImage, BinaryImage) {
+    let (w, h) = garbage.size();
+    let mut hor = open_brick(garbage, (200, 1), BWColor::White);
+    or_rect(&mut hor, garbage, Rect::new(0, 0, w as i32, 1));
+    or_rect(&mut hor, garbage, Rect::new(0, h as i32 - 1, w as i32, 1));
+    let mut vert = open_brick(garbage, (1, 200), BWColor::White);
+    or_rect(&mut vert, garbage, Rect::new(0, 0, 1, h as i32));
+    or_rect(&mut vert, garbage, Rect::new(w as i32 - 1, 0, 1, h as i32));
+
+    let (wu, hu) = (w as usize, h as usize);
+    let mut labels = vec![0u32; wu * hu];
+    for (img, label) in [(&vert, 1u32), (&hor, 2u32)] {
+        for y in 0..hu {
+            let line = img.line(y as u32);
+            for x in 0..wu {
+                if line[x >> 5] & ((1u32 << 31) >> (x & 31)) != 0 {
+                    labels[y * wu + x] = label;
+                }
+            }
+        }
+    }
+    spread_labels(&mut labels, garbage);
+    let mut vert = BinaryImage::new(w, h);
+    let mut hor = BinaryImage::new(w, h);
+    for y in 0..hu {
+        for x in 0..wu {
+            match labels[y * wu + x] {
+                1 => vert.set(x as u32, y as u32, true),
+                2 => hor.set(x as u32, y as u32, true),
+                _ => {}
+            }
+        }
+    }
+    let mut unconnected = garbage.clone();
+    unconnected.subtract_assign(&hor);
+    unconnected.subtract_assign(&vert);
+    hor.or_assign(&unconnected);
+    vert.or_assign(&unconnected);
+    (hor, vert)
+}
+
+/// Takes out of `shadows` what is not a shadow along the page edges but, say, a black table
+/// header with white letters (`filterShadows`).
+fn filter_shadows(shadows: &mut BinaryImage) {
+    let (w, h) = shadows.size();
+    let mut borders = BinaryImage::filled(w, h, BWColor::Black);
+    if w > 2 && h > 2 {
+        borders.fill_rect(Rect::new(1, 1, w as i32 - 2, h as i32 - 2), BWColor::White);
+    }
+    // Shadows that touch the borders are genuine.
+    let touching = seed_fill(&borders, shadows, Connectivity::Conn8);
+    shadows.xor_assign(&touching);
+    if shadows.count_black() != 0 {
+        let inv = shadows.inverted();
+        // The shadows and the holes in them.
+        let mut mask = seed_fill(&borders, &inv, Connectivity::Conn8);
+        mask.invert();
+        mask.or_assign(shadows);
+        let text = estimate_text_mask(&inv, &mask);
+        let text = seed_fill(&text, shadows, Connectivity::Conn8);
+        shadows.xor_assign(&text);
+    }
+    shadows.or_assign(&touching);
+    // An addition of this port: white text on a black band that bleeds off the page (a heading)
+    // is content, though the band touches the borders.
+    for r in white_text_lines(shadows) {
+        shadows.fill_rect(r, BWColor::White);
+    }
+}
+
+/// Lines of white letters in the black areas of `shadows`: rows of holes of the size of
+/// letters, wider than tall. Returns their boxes with a margin of half their height.
+fn white_text_lines(shadows: &BinaryImage) -> Vec<Rect> {
+    // At 150 DPI: letters from about 1 to 20 mm tall.
+    const MIN_H: i32 = 6;
+    const MAX_H: i32 = 120;
+    const MIN_LETTERS: usize = 4;
+    let (w, h) = shadows.size();
+    if shadows.count_black() == 0 || w < 3 || h < 3 {
+        return Vec::new();
+    }
+    let mut frame = BinaryImage::filled(w, h, BWColor::Black);
+    frame.fill_rect(Rect::new(1, 1, w as i32 - 2, h as i32 - 2), BWColor::White);
+    // The white areas that the borders do not reach are the holes of the black ones.
+    let mut holes = seed_fill(&frame, &shadows.inverted(), Connectivity::Conn4);
+    holes.or_assign(shadows);
+    holes.invert();
+    let (_, comps) = find_components(&holes, Connectivity::Conn8);
+    let mut letters = BinaryImage::new(w, h);
+    let mut boxes = Vec::new();
+    for c in comps {
+        let r = c.rect;
+        if (MIN_H..=MAX_H).contains(&r.h) && r.w <= 2 * MAX_H && c.pixels >= 8 {
+            letters.fill_rect(r, BWColor::Black);
+            boxes.push(r);
+        }
+    }
+    if boxes.len() < MIN_LETTERS {
+        return Vec::new();
+    }
+    // Letters of a line, joined.
+    let joined = dilate_brick(&letters, (31, 1), BWColor::White);
+    let (map, lines) = find_components(&joined, Connectivity::Conn8);
+    let mut counts = vec![0usize; lines.len() + 1];
+    for b in &boxes {
+        let label = map.label(b.x as u32, b.y as u32) as usize;
+        counts[label] += 1;
+    }
+    lines
+        .iter()
+        .filter(|l| counts[l.label as usize] >= MIN_LETTERS && l.rect.w >= 3 * l.rect.h)
+        .map(|l| {
+            let m = l.rect.h / 2;
+            Rect::new(
+                l.rect.x - m,
+                l.rect.y - m,
+                l.rect.w + 2 * m,
+                l.rect.h + 2 * m,
+            )
+            .intersect(&shadows.rect())
+        })
+        .collect()
+}
+
+/// The lines of text of the blocks of `blocks` (`estimateTextMask`): rows with a fill factor
+/// of text, and with enough peaks of the distance to ink (ultimate eroded points), which a
+/// straight line has not.
+fn estimate_text_mask(content: &BinaryImage, blocks: &BinaryImage) -> BinaryImage {
+    let ueps = Sedm::new(content, DistType::ToBlack, Borders::NONE).find_peaks();
+    let mut text = BinaryImage::new(content.width(), content.height());
+    const MIN_TEXT_HEIGHT: i32 = 6;
+    let (map, comps) = find_components(blocks, Connectivity::Conn4);
+    let w = blocks.width() as usize;
+    for cc in comps {
+        let r = cc.rect;
+        // The block, and the content in it.
+        let mut cc_img = BinaryImage::new(r.w as u32, r.h as u32);
+        let mut content_img = BinaryImage::new(r.w as u32, r.h as u32);
+        for y in 0..r.h {
+            let line = content.line((r.y + y) as u32);
+            for x in 0..r.w {
+                let (ax, ay) = ((r.x + x) as usize, (r.y + y) as usize);
+                if map.labels[ay * w + ax] == cc.label {
+                    cc_img.set(x as u32, y as u32, true);
+                    if line[ax >> 5] & ((1u32 << 31) >> (ax & 31)) != 0 {
+                        content_img.set(x as u32, y as u32, true);
+                    }
+                }
+            }
+        }
+        let hist: Vec<i32> = content_img.row_counts().iter().map(|&c| c as i32).collect();
+        let block_hist: Vec<i32> = cc_img.row_counts().iter().map(|&c| c as i32).collect();
+        let n = hist.len() as i32;
+
+        // Split into text lines.
+        let mut ranges = Vec::new();
+        let mut splittable = vec![(0i32, n - 1)];
+        while let Some((first, last)) = splittable.pop() {
+            if last - first < MIN_TEXT_HEIGHT - 1 {
+                continue;
+            }
+            let len = (last - first + 1) as usize;
+            let mut max_forward = vec![0; len];
+            let mut max_backward = vec![0; len];
+            let mut prev = hist[first as usize];
+            for i in 0..len {
+                prev = prev.max(hist[first as usize + i]);
+                max_forward[i] = prev;
+            }
+            prev = hist[last as usize];
+            for i in 0..len {
+                prev = prev.max(hist[last as usize - i]);
+                max_backward[i] = prev;
+            }
+            let mut best: Option<(i32, i32)> = None;
+            for p in first + 1..last {
+                let peak1 = max_forward[(p - (first + 1)) as usize];
+                let peak2 = max_backward[((last - 1) - p) as usize];
+                let v = hist[p as usize];
+                if v as f64 * 3.5 > 0.5 * (peak1 + peak2) as f64 {
+                    continue;
+                }
+                let (s1, s2) = (peak1 - v, peak2 - v);
+                if s1 <= 0 || s2 <= 0 || s1.min(s2) * 20 < s1.max(s2) {
+                    continue;
+                }
+                let magnitude = s1 + s2;
+                if best.is_none_or(|(m, _)| magnitude > m) {
+                    best = Some((magnitude, p));
+                }
+            }
+            match best {
+                Some((_, p)) => {
+                    splittable.push((first, p - 1));
+                    splittable.push((p + 1, last));
+                }
+                None => ranges.push((first, last)),
+            }
+        }
+
+        for (first, last) in ranges {
+            if last - first < MIN_TEXT_HEIGHT - 1 {
+                continue;
+            }
+            let (mut weighted, mut total) = (0i64, 0i64);
+            for i in first..=last {
+                weighted += hist[i as usize] as i64 * i as i64;
+                total += hist[i as usize] as i64;
+            }
+            if total == 0 {
+                continue;
+            }
+            let (min_fill, max_fill) = (0.22, 0.65);
+            let center = ((weighted + total / 2) / total) as i32;
+            let mut top = center - MIN_TEXT_HEIGHT / 2;
+            let mut bottom = top + MIN_TEXT_HEIGHT - 1;
+            if top < first || bottom > last {
+                continue;
+            }
+            let (mut black, mut all, mut max_width) = (0i64, 0i64, 0i32);
+            for i in top..=bottom {
+                black += hist[i as usize] as i64;
+                all += block_hist[i as usize] as i64;
+                max_width = max_width.max(block_hist[i as usize]);
+            }
+            if (black as f64) < all as f64 * min_fill || (black as f64) > all as f64 * max_fill {
+                continue;
+            }
+            // Extend the line up and down.
+            while (top > first || bottom < last) && ((center - top) - (bottom - center)).abs() <= 1
+            {
+                let new_top = if top > first { top - 1 } else { top };
+                let new_bottom = if bottom < last { bottom + 1 } else { bottom };
+                black += (hist[new_top as usize] + hist[new_bottom as usize]) as i64;
+                all += (block_hist[new_top as usize] + block_hist[new_bottom as usize]) as i64;
+                if (black as f64) < all as f64 * min_fill {
+                    break;
+                }
+                max_width = max_width
+                    .max(block_hist[new_top as usize])
+                    .max(block_hist[new_bottom as usize]);
+                top = new_top;
+                bottom = new_bottom;
+            }
+            if black as f64 > all as f64 * max_fill {
+                continue;
+            }
+            if (max_width as f64) < (bottom - top + 1) as f64 * 0.6 {
+                continue;
+            }
+            let line_rect = Rect::new(r.x, r.y + top, r.w, bottom - top + 1);
+            // Enough ultimate eroded points on the line.
+            let needed = (0.4 * line_rect.w as f64 / line_rect.h as f64) as usize;
+            if needed > 0 {
+                let mut line_ueps = blocks.crop(line_rect);
+                line_ueps.and_assign(&ueps.crop(line_rect));
+                let (_, found) = find_components(&line_ueps, Connectivity::Conn4);
+                if found.len() < needed {
+                    continue;
+                }
+            }
+            for y in top..=bottom {
+                for x in 0..r.w {
+                    if cc_img.get(x as u32, y as u32) {
+                        text.set((r.x + x) as u32, (r.y + y) as u32, true);
+                    }
+                }
+            }
+        }
+    }
+    text
 }
 
 /// The ink of `gray150`, a deskewed page at 150 DPI, as the detection sees it; `outside`: the
@@ -67,6 +701,117 @@ pub fn binarize_page(gray150: &GrayImage, outline150: &[PointF], outside: BWColo
     let mut bw = binarize_wolf(gray150, (51, 51), 50, 254, 0.3, 0);
     fill_except(&mut bw, outside, outline150);
     bw
+}
+
+/// A column (row) belongs to a dark border when at least this fraction of it is dark.
+const PAPER_DARK: f64 = 0.95;
+/// A dark border ends after more than this many columns (rows) that are not dark.
+const PAPER_GAP: usize = 10;
+/// Narrower dark borders (pixels at 150 DPI, about 1 mm) are left out.
+const PAPER_MIN_BORDER: usize = 6;
+/// Wider dark borders, as a fraction of the page, are left out.
+const PAPER_MAX_BORDER: f64 = 0.3;
+
+/// The paper in `gray150` (a page at 150 DPI, dark outside the image), when there are dark
+/// borders around it, such as the background of the scanner (`PageFinder::detectBorders`):
+/// from each side, the columns or rows of which at least 95% is darker than `threshold`.
+/// Borders narrower than 1 mm or wider than 30% of the page are left out. `None` without
+/// such borders.
+pub fn find_paper_box(gray150: &GrayImage, threshold: u8) -> Option<Rect> {
+    let (w, h) = (gray150.width() as usize, gray150.height() as usize);
+    if w < 3 * PAPER_GAP || h < 3 * PAPER_GAP {
+        return None;
+    }
+    let mut cols = vec![0u32; w];
+    let mut rows = vec![0u32; h];
+    for (row, dark_in_row) in gray150.data().chunks_exact(w).zip(rows.iter_mut()) {
+        for (&v, dark_in_col) in row.iter().zip(cols.iter_mut()) {
+            if v < threshold {
+                *dark_in_col += 1;
+                *dark_in_row += 1;
+            }
+        }
+    }
+    let dark = |counts: &[u32], len: usize, i: usize| counts[i] as f64 >= PAPER_DARK * len as f64;
+    // The first column (row) of the paper, from one side.
+    let edge = |counts: &[u32], len: usize, from_end: bool| -> usize {
+        let n = counts.len();
+        let mut paper = 0;
+        let mut gap = 0;
+        for i in 0..n {
+            if dark(counts, len, if from_end { n - 1 - i } else { i }) {
+                gap = 0;
+                paper = i + 1;
+            } else {
+                gap += 1;
+                if gap > PAPER_GAP {
+                    break;
+                }
+            }
+        }
+        paper
+    };
+    // A border narrower than 1 mm is the shadow of the paper edge or of the cut; one wider
+    // than 30% of the page more likely a dark picture or band printed on the paper.
+    let border = |n: usize, len: usize| {
+        if n < PAPER_MIN_BORDER || n as f64 > PAPER_MAX_BORDER * len as f64 {
+            0
+        } else {
+            n
+        }
+    };
+    let (l, r) = (
+        border(edge(&cols, h, false), w),
+        border(edge(&cols, h, true), w),
+    );
+    let (t, b) = (
+        border(edge(&rows, w, false), h),
+        border(edge(&rows, w, true), h),
+    );
+    if l + r + t + b == 0 {
+        return None;
+    }
+    Some(Rect::from_ltrb(
+        l as i32,
+        t as i32,
+        (w - r) as i32,
+        (h - b) as i32,
+    ))
+}
+
+/// `paper` without the borders that `content` reaches into: what lies there is not the
+/// background of the scanner. `None` when no border is left.
+pub fn paper_around(paper: RectF, content: Option<RectF>, page: RectF) -> Option<RectF> {
+    let Some(c) = content.filter(|c| !c.is_empty()) else {
+        return Some(paper);
+    };
+    // Content boxes are found at 150 DPI: a pixel there.
+    let eps = page.w.max(page.h) / 1000.0 + 1.0;
+    let left = if c.x < paper.x - eps { page.x } else { paper.x };
+    let top = if c.y < paper.y - eps { page.y } else { paper.y };
+    let right = if c.right() > paper.right() + eps {
+        page.right()
+    } else {
+        paper.right()
+    };
+    let bottom = if c.bottom() > paper.bottom() + eps {
+        page.bottom()
+    } else {
+        paper.bottom()
+    };
+    let r = RectF::from_ltrb(left, top, right, bottom);
+    (r != page).then_some(r)
+}
+
+/// Clears the black pixels connected (8-connectivity) to the edges of `img`.
+pub fn remove_what_touches_the_edges(img: &mut BinaryImage) {
+    let (w, h) = img.size();
+    let mut frame = BinaryImage::filled(w, h, BWColor::Black);
+    if w > 2 && h > 2 {
+        frame.fill_rect(Rect::new(1, 1, w as i32 - 2, h as i32 - 2), BWColor::White);
+    }
+    let touching = seed_fill(&frame, img, Connectivity::Conn8);
+    img.subtract_assign(&touching);
 }
 
 /// For each side of `content` (left, top, right, bottom), the number of pixels along it that
@@ -203,6 +948,51 @@ mod tests {
             (r.right() - 998).abs() <= 4 && (r.bottom() - 1270).abs() <= 2,
             "{r:?}"
         );
+    }
+
+    #[test]
+    fn paper_box_between_dark_borders() {
+        let mut g = GrayImage::filled(400, 600, 10);
+        for y in 40..560 {
+            for x in 30..380 {
+                g.set(x, y, 230);
+            }
+        }
+        // Text on the paper is not a border.
+        for y in 100..110 {
+            for x in 30..380 {
+                g.set(x, y, 0);
+            }
+        }
+        assert_eq!(
+            find_paper_box(&g, 128),
+            Some(Rect::from_ltrb(30, 40, 380, 560))
+        );
+        assert_eq!(find_paper_box(&GrayImage::filled(400, 600, 230), 128), None);
+        // A border under 1 mm is left out, and so is one over 30% of the page.
+        let mut g = GrayImage::filled(400, 600, 230);
+        for y in 0..600 {
+            for x in (0..4).chain(250..400) {
+                g.set(x, y, 10);
+            }
+        }
+        assert_eq!(find_paper_box(&g, 128), None);
+    }
+
+    #[test]
+    fn the_paper_does_not_cut_the_content() {
+        let page = RectF::new(0.0, 0.0, 1000.0, 1500.0);
+        let paper = RectF::new(50.0, 300.0, 900.0, 1150.0);
+        let inside = RectF::new(100.0, 400.0, 700.0, 900.0);
+        assert_eq!(paper_around(paper, Some(inside), page), Some(paper));
+        // Content above the "paper": that dark band was printed.
+        let tall = RectF::new(100.0, 100.0, 700.0, 1200.0);
+        assert_eq!(
+            paper_around(paper, Some(tall), page),
+            Some(RectF::new(50.0, 0.0, 900.0, 1450.0))
+        );
+        let all = RectF::new(0.0, 0.0, 1000.0, 1500.0);
+        assert_eq!(paper_around(paper, Some(all), page), None);
     }
 
     #[test]

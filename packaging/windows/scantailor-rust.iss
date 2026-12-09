@@ -59,10 +59,21 @@ english.CommandLine=Command line:
 english.AddToPath=Add the command-line programs (scantailor-cli, scantailor-mcp) to the PATH
 brazilianportuguese.CommandLine=Linha de comando:
 brazilianportuguese.AddToPath=Adicionar os programas de linha de comando (scantailor-cli, scantailor-mcp) ao PATH
+english.Mcp=MCP server (scantailor-mcp), for AI agents:
+english.RegisterClaude=Register it in Claude Code (claude mcp add)
+english.RegisterCodex=Register it in Codex (codex mcp add)
+english.RegisterFailed=The MCP server could not be registered in %1 (is it installed?). You can do it later with:%n%n"%2" --register %3
+brazilianportuguese.Mcp=Servidor MCP (scantailor-mcp), para agentes de IA:
+brazilianportuguese.RegisterClaude=Registrar no Claude Code (claude mcp add)
+brazilianportuguese.RegisterCodex=Registrar no Codex (codex mcp add)
+brazilianportuguese.RegisterFailed=Falha ao registrar o servidor MCP no %1: confira se ele foi instalado. Para registrar depois, use:%n%n"%2" --register %3
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:CommandLine}"; Flags: unchecked
+; See RegisterMcp below; the uninstaller takes the registration out again.
+Name: "registerclaude"; Description: "{cm:RegisterClaude}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked
+Name: "registercodex"; Description: "{cm:RegisterCodex}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked
 
 [Files]
 Source: "{#BinDir}\scantailor-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -86,6 +97,10 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 ; ran it rather than as an administrator.
 Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
 
+[UninstallRun]
+Filename: "{app}\scantailor-mcp.exe"; Parameters: "--unregister claude"; Flags: runhidden; RunOnceId: "UnregisterClaude"; Tasks: registerclaude
+Filename: "{app}\scantailor-mcp.exe"; Parameters: "--unregister codex"; Flags: runhidden; RunOnceId: "UnregisterCodex"; Tasks: registercodex
+
 [Code]
 // The application runs the installer of a new version silently, with /RELAUNCH=1: then the
 // installer starts it again once it is updated. Upgrades keep the folder, the tasks and the
@@ -94,6 +109,34 @@ Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RelaunchAft
 function RelaunchAfterUpdate: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
+// Registers the MCP server in the client Client (claude or codex), as the user who ran the
+// installer: an installation for all users runs as administrator, maybe of another account.
+procedure RegisterMcp(Client, Name: String);
+var
+  Exe: String;
+  ResultCode: Integer;
+begin
+  Exe := ExpandConstant('{app}\scantailor-mcp.exe');
+  if not ExecAsOriginalUser(Exe, '--register ' + Client, '', SW_HIDE, ewWaitUntilTerminated,
+      ResultCode) or (ResultCode <> 0) then
+  begin
+    Log(Format('Registering the MCP server in %s failed (%d)', [Name, ResultCode]));
+    if not WizardSilent then
+      MsgBox(FmtMessage(CustomMessage('RegisterFailed'), [Name, Exe, Client]), mbInformation,
+        MB_OK);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then
+    exit;
+  if WizardIsTaskSelected('registerclaude') then
+    RegisterMcp('claude', 'Claude Code');
+  if WizardIsTaskSelected('registercodex') then
+    RegisterMcp('codex', 'Codex');
 end;
 
 function EnvironmentRoot: Integer;

@@ -12,15 +12,18 @@ pub mod despeckle;
 pub mod gauss;
 pub mod geom;
 pub mod gray;
+pub mod influence;
 pub mod morphology;
 pub mod polynomial;
 pub mod rasterize;
 pub mod reduce;
 pub mod scale;
+pub mod sedm;
 pub mod seedfill;
 pub mod skew;
 pub mod span;
 pub mod transform;
+pub mod whitespace;
 
 pub use binarize::{BinarizeParams, ThresholdMethod};
 pub use binary::{BWColor, BinaryImage, Connectivity};

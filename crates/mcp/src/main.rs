@@ -41,15 +41,75 @@ Options:
   --allow-dir <dir>       Only read and write files inside this directory (repeatable;
                           default: no restriction)
   -v, --verbose           More log output on stderr (-vv for even more)
-  --print-config          Print the command that registers this server, with the other
-                          options given, in Claude Code, and its entry for the
-                          configuration file of Claude Desktop and other clients
+  --register <client>     Register this server, with the other options given, in an MCP
+                          client: claude (Claude Code, for all your projects) or codex
+                          (OpenAI Codex); runs `claude mcp add` or `codex mcp add`,
+                          replacing an earlier registration (repeatable)
+  --unregister <client>   Take this server out of claude or codex (repeatable)
+  --print-config          Print the commands that register this server, with the other
+                          options given, in Claude Code and Codex, and its entry for the
+                          configuration files of Claude Desktop, Codex and other clients
   -h, --help              Print this help
   -V, --version           Print the version
 
-Register it in an MCP client as a stdio server; to get the command for Claude Code:
-  scantailor-mcp --print-config --allow-dir D:\\scans
+Register it in an MCP client as a stdio server, for example:
+  scantailor-mcp --register claude --allow-dir D:\\scans
 ";
+
+/// The name of this server in MCP clients.
+const SERVER_NAME: &str = "scantailor";
+
+/// An MCP client with a command line that registers servers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Client {
+    /// Claude Code: `claude mcp add --scope user`.
+    Claude,
+    /// OpenAI Codex: `codex mcp add`, in `~/.codex/config.toml`.
+    Codex,
+}
+
+impl Client {
+    fn parse(s: &str) -> Result<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "claude" | "claude-code" => Ok(Client::Claude),
+            "codex" => Ok(Client::Codex),
+            _ => bail!("unknown MCP client {s:?}: claude or codex"),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Client::Claude => "Claude Code",
+            Client::Codex => "Codex",
+        }
+    }
+
+    /// Its command line program.
+    fn program(self) -> &'static str {
+        match self {
+            Client::Claude => "claude",
+            Client::Codex => "codex",
+        }
+    }
+
+    /// The arguments of `program` that add this server; its command follows.
+    fn add_args(self) -> Vec<String> {
+        let args: &[&str] = match self {
+            Client::Claude => &["mcp", "add", "--scope", "user", SERVER_NAME, "--"],
+            Client::Codex => &["mcp", "add", SERVER_NAME, "--"],
+        };
+        args.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The arguments of `program` that remove this server.
+    fn remove_args(self) -> Vec<String> {
+        let args: &[&str] = match self {
+            Client::Claude => &["mcp", "remove", "--scope", "user", SERVER_NAME],
+            Client::Codex => &["mcp", "remove", SERVER_NAME],
+        };
+        args.iter().map(|s| s.to_string()).collect()
+    }
+}
 
 struct Config {
     accel: AccelMode,
@@ -78,6 +138,8 @@ fn parse_args() -> Result<Option<Config>> {
         server_args: Vec::new(),
     };
     let mut print_config = false;
+    let mut register = Vec::new();
+    let mut unregister = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let (key, inline) = match arg.split_once('=') {
@@ -125,6 +187,8 @@ fn parse_args() -> Result<Option<Config>> {
                 cfg.allow.push(p);
             }
             "--print-config" => print_config = true,
+            "--register" => register.push(Client::parse(&value()?)?),
+            "--unregister" => unregister.push(Client::parse(&value()?)?),
             "-v" | "--verbose" => cfg.verbose += 1,
             "-vv" => cfg.verbose += 2,
             other => bail!("unknown argument {other:?} (see --help)"),
@@ -132,6 +196,15 @@ fn parse_args() -> Result<Option<Config>> {
     }
     if print_config {
         print!("{}", client_config(&cfg.server_args)?);
+        return Ok(None);
+    }
+    if !register.is_empty() || !unregister.is_empty() {
+        for client in unregister {
+            unregister_from(client)?;
+        }
+        for client in register {
+            register_in(client, &cfg.server_args)?;
+        }
         return Ok(None);
     }
     Ok(Some(cfg))
@@ -146,30 +219,52 @@ fn absolute_arg(p: &Path) -> String {
         .into_owned()
 }
 
+fn this_exe() -> Result<String> {
+    let exe = std::env::current_exe().context("cannot find the path of this program")?;
+    Ok(exe.to_string_lossy().into_owned())
+}
+
+/// The command line that registers this program, with `args`, in `client`.
+fn register_command(client: Client, exe: &str, args: &[String]) -> Vec<String> {
+    let mut command = vec![client.program().to_string()];
+    command.extend(client.add_args());
+    command.push(exe.to_string());
+    command.extend(args.iter().cloned());
+    command
+}
+
+fn command_line(command: &[String]) -> String {
+    let words: Vec<String> = command.iter().map(|a| shell_quote(a)).collect();
+    words.join(" ")
+}
+
+/// A TOML basic string: JSON's escapes are TOML's.
+fn toml_string(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
 /// `--print-config`: how to register this program, with `args`, in MCP clients.
 fn client_config(args: &[String]) -> Result<String> {
-    let exe = std::env::current_exe().context("cannot find the path of this program")?;
-    let exe = exe.to_string_lossy().into_owned();
-    let mut command = [
-        "claude",
-        "mcp",
-        "add",
-        "--scope",
-        "user",
-        "scantailor",
-        "--",
-    ]
-    .map(String::from)
-    .to_vec();
-    command.push(exe.clone());
-    command.extend(args.iter().cloned());
-    let line: Vec<String> = command.iter().map(|a| shell_quote(a)).collect();
-    let entry = json!({"mcpServers": {"scantailor": {"command": exe, "args": args}}});
+    let exe = this_exe()?;
+    let entry = json!({"mcpServers": {SERVER_NAME: {"command": exe, "args": args}}});
+    let toml_args: Vec<String> = args.iter().map(|a| toml_string(a)).collect();
     let mut out = format!(
         "Claude Code (--scope user: in all your projects; local: only in the current folder):\n  \
-         {}\n\nClaude Desktop (claude_desktop_config.json) and other MCP clients:\n{}\n",
-        line.join(" "),
-        serde_json::to_string_pretty(&entry)?
+         {claude}\n  or: {this} --register claude{args}\n\n\
+         Codex:\n  {codex}\n  or: {this} --register codex{args}\n\
+           or in ~/.codex/config.toml:\n[mcp_servers.{SERVER_NAME}]\ncommand = {exe_toml}\n\
+         args = [{toml_args}]\n\n\
+         Claude Desktop (claude_desktop_config.json) and other MCP clients:\n{json}\n",
+        claude = command_line(&register_command(Client::Claude, &exe, args)),
+        codex = command_line(&register_command(Client::Codex, &exe, args)),
+        this = shell_quote(&exe),
+        args = args
+            .iter()
+            .map(|a| format!(" {}", shell_quote(a)))
+            .collect::<String>(),
+        exe_toml = toml_string(&exe),
+        toml_args = toml_args.join(", "),
+        json = serde_json::to_string_pretty(&entry)?
     );
     if !args.iter().any(|a| a == "--allow-dir") {
         out.push_str(
@@ -178,6 +273,105 @@ fn client_config(args: &[String]) -> Result<String> {
         );
     }
     Ok(out)
+}
+
+/// Where the command line program of `client` is: in the PATH, or where its installers put it.
+fn find_program(client: Client) -> Option<PathBuf> {
+    let name = client.program();
+    let exts: Vec<String> = if cfg!(windows) {
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
+            .split(';')
+            .filter(|e| !e.is_empty())
+            .map(|e| e.to_ascii_lowercase())
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    // The native installer of Claude Code, and npm, when their folders are not in the PATH
+    // of this process.
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    if let Some(home) = home {
+        dirs.push(PathBuf::from(&home).join(".local").join("bin"));
+        if !cfg!(windows) {
+            dirs.push(PathBuf::from(&home).join(".npm-global").join("bin"));
+        }
+    }
+    if cfg!(windows)
+        && let Some(appdata) = std::env::var_os("APPDATA")
+    {
+        dirs.push(PathBuf::from(appdata).join("npm"));
+    }
+    dirs.iter()
+        .flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}"))))
+        .find(|p| p.is_file())
+}
+
+/// Runs `program` with `args`; its output, or what went wrong.
+fn run_client(program: &Path, args: &[String]) -> Result<(bool, String)> {
+    let out = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .with_context(|| format!("cannot run {}", program.display()))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !err.is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&err);
+    }
+    Ok((out.status.success(), text))
+}
+
+/// `--register`: adds this server, with `args`, to `client`, replacing what was registered
+/// under its name.
+fn register_in(client: Client, args: &[String]) -> Result<()> {
+    let exe = this_exe()?;
+    let command = register_command(client, &exe, args);
+    let Some(program) = find_program(client) else {
+        bail!(
+            "{} ({}) not found: install it, or register this server with\n  {}",
+            client.name(),
+            client.program(),
+            command_line(&command)
+        );
+    };
+    // `mcp add` refuses a name that is taken: an earlier installation, another folder.
+    let _ = run_client(&program, &client.remove_args());
+    let (ok, text) = run_client(&program, &command[1..])?;
+    if !ok {
+        bail!(
+            "{} could not register this server: {text}\n  {}",
+            client.name(),
+            command_line(&command)
+        );
+    }
+    println!(
+        "Registered in {} as {SERVER_NAME}: {}",
+        client.name(),
+        command_line(&command)
+    );
+    Ok(())
+}
+
+/// `--unregister`: takes this server out of `client`, when it and the server are there.
+fn unregister_from(client: Client) -> Result<()> {
+    let Some(program) = find_program(client) else {
+        println!("{} ({}) not found", client.name(), client.program());
+        return Ok(());
+    };
+    let (ok, text) = run_client(&program, &client.remove_args())?;
+    if ok {
+        println!("Removed {SERVER_NAME} from {}", client.name());
+    } else {
+        println!("{}: {text}", client.name());
+    }
+    Ok(())
 }
 
 /// `arg` as written in a shell: quoted when it has spaces or other special characters.

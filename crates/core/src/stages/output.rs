@@ -3,6 +3,7 @@
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
 use scantailor_imageproc::despeckle::despeckle_in_place;
+use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
 use scantailor_imageproc::{
     Affine2, BWColor, BinarizeParams, BinaryImage, DespeckleLevel, GrayImage, PointF, Rect,
     RgbImage,
@@ -29,6 +30,8 @@ pub struct RenderJob {
     pub despeckle: Option<DespeckleLevel>,
     pub white_margins: bool,
     pub normalize_illumination: bool,
+    /// Areas filled with a color (output pixels, RGB).
+    pub fill_zones: Vec<(Vec<PointF>, [u8; 3])>,
 }
 
 /// What `RenderParams` derives from the color mode: (white margins, normalize illumination,
@@ -61,7 +64,9 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
         let Some(content) = content else {
             return OutputImage::Bilevel(BinaryImage::new(w, h));
         };
-        let gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
+        let mut gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
+        // Filled before the illumination and the threshold are estimated, as in the original.
+        fill_zones_gray(&mut gray, &job.fill_zones);
         let gray = if normalize {
             let surface = estimate_background(&gray, Some(&job.outline));
             accel.normalize_illumination(&gray, &surface)
@@ -73,6 +78,15 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
         let mut bw = accel.binarize(&gray, &job.binarize, Some(&mask));
         if let Some(level) = job.despeckle {
             despeckle_in_place(&mut bw, job.dpi, level);
+        }
+        for (poly, color) in &job.fill_zones {
+            let black = luma(*color) < 128;
+            let color = if black {
+                BWColor::Black
+            } else {
+                BWColor::White
+            };
+            fill_polygon(&mut bw, color, poly);
         }
         return OutputImage::Bilevel(bw);
     }
@@ -88,6 +102,7 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
             if white_margins {
                 whiten_outside_rgb(&mut rgb, content);
             }
+            fill_zones_rgb(&mut rgb, &job.fill_zones);
             OutputImage::Rgb(rgb)
         }
         None => {
@@ -99,7 +114,60 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
             if white_margins {
                 whiten_outside_gray(&mut gray, content);
             }
+            fill_zones_gray(&mut gray, &job.fill_zones);
             OutputImage::Gray(gray)
+        }
+    }
+}
+
+fn luma(c: [u8; 3]) -> u8 {
+    ((c[0] as u32 * 299 + c[1] as u32 * 587 + c[2] as u32 * 114 + 500) / 1000) as u8
+}
+
+/// The pixels of each zone's polygon: for each row, the spans `[x0, x1)`.
+fn zone_spans(poly: &[PointF], w: u32, h: u32) -> Vec<(u32, Vec<(u32, u32)>)> {
+    let top = poly
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::INFINITY, f64::min)
+        .floor()
+        .max(0.0) as u32;
+    let bottom = poly
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::NEG_INFINITY, f64::max)
+        .ceil()
+        .min(h as f64)
+        .max(0.0) as u32;
+    (top..bottom)
+        .map(|y| (y, polygon_row_spans(poly, y, w)))
+        .filter(|(_, s)| !s.is_empty())
+        .collect()
+}
+
+fn fill_zones_gray(img: &mut GrayImage, zones: &[(Vec<PointF>, [u8; 3])]) {
+    let (w, h) = img.size();
+    for (poly, color) in zones {
+        let v = luma(*color);
+        for (y, spans) in zone_spans(poly, w, h) {
+            let row = &mut img.data_mut()[(y * w) as usize..((y + 1) * w) as usize];
+            for (x0, x1) in spans {
+                row[x0 as usize..x1 as usize].fill(v);
+            }
+        }
+    }
+}
+
+fn fill_zones_rgb(img: &mut RgbImage, zones: &[(Vec<PointF>, [u8; 3])]) {
+    let (w, h) = (img.width(), img.height());
+    for (poly, color) in zones {
+        for (y, spans) in zone_spans(poly, w, h) {
+            let row = &mut img.data_mut()[(y * w * 3) as usize..((y + 1) * w * 3) as usize];
+            for (x0, x1) in spans {
+                for px in row[x0 as usize * 3..x1 as usize * 3].as_chunks_mut::<3>().0 {
+                    px.copy_from_slice(color);
+                }
+            }
         }
     }
 }
@@ -189,6 +257,7 @@ mod tests {
             despeckle: None,
             white_margins: true,
             normalize_illumination: normalize,
+            fill_zones: Vec::new(),
         }
     }
 
@@ -219,5 +288,36 @@ mod tests {
             "slope {}",
             paper_slope(&even)
         );
+    }
+
+    #[test]
+    fn fill_zones_cover_the_ink() {
+        // The dark block of the page is at x 120..180, y 80..120.
+        let src = uneven_page();
+        let accel = Accelerator::cpu();
+        let block = [
+            PointF::new(110.0, 70.0),
+            PointF::new(190.0, 70.0),
+            PointF::new(190.0, 130.0),
+            PointF::new(110.0, 130.0),
+        ];
+        let mut j = job(&src, ColorMode::BlackAndWhite, true);
+        let OutputImage::Bilevel(bw) = render(&accel, &src, &j) else {
+            panic!("expected a bilevel image")
+        };
+        assert!(bw.get(150, 100), "the block is ink");
+        j.fill_zones = vec![(block.to_vec(), [255; 3])];
+        let OutputImage::Bilevel(bw) = render(&accel, &src, &j) else {
+            panic!("expected a bilevel image")
+        };
+        assert_eq!(bw.count_black_in(Rect::new(110, 70, 80, 60)), 0);
+
+        let mut j = job(&src, ColorMode::ColorGrayscale, false);
+        j.fill_zones = vec![(block.to_vec(), [0, 0, 0])];
+        let OutputImage::Gray(g) = render(&accel, &src, &j) else {
+            panic!("expected a gray image")
+        };
+        assert_eq!((g.get(110, 70), g.get(189, 129)), (0, 0));
+        assert!(g.get(109, 70) > 0 && g.get(190, 129) > 0);
     }
 }

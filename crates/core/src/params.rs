@@ -198,6 +198,9 @@ pub enum VAlign {
     Top,
     Center,
     Bottom,
+    /// Where the content is on the paper: the extra height goes above and below it in the
+    /// proportion of the paper above and below it (`VORIGINAL`).
+    Original,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +210,9 @@ pub enum HAlign {
     #[default]
     Center,
     Right,
+    /// Where the content is on the paper: the extra width goes left and right of it in the
+    /// proportion of the paper left and right of it (`HORIGINAL`).
+    Original,
 }
 
 /// Stage 5, "Margins" (page layout).

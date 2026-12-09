@@ -10,7 +10,7 @@ use base64::Engine;
 use scantailor_core::imageproc::{Rect, RectF};
 use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
-use scantailor_core::project::BatchError;
+use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan,
     ProcessingOptions, Project, SplitLayout, preview,
@@ -335,10 +335,15 @@ impl Server {
             .take(limit)
             .map(|plan| page_entry(p, plan, &odd))
             .collect();
+        let changed = plans
+            .iter()
+            .filter(|plan| p.output_status(plan).changed())
+            .count();
         Ok(json!({
             "output_dir": p.output_dir,
             "output_dpi": dpi_value(p.options.output.dpi),
             "total_pages": plans.len(),
+            "changed_pages": changed,
             "offset": offset,
             "pages": pages,
             "unanalyzed_images": p.unanalyzed(),
@@ -384,6 +389,7 @@ impl Server {
             },
             "output": output,
             "output_exists": output.exists(),
+            "output_status": p.output_status(&plan),
             "units": "image.work_size and analysis.outline: pixels of the oriented image at \
                 work_dpi; analysis.page_size, analysis.content_box, layout.content and \
                 layout.page_rect: pixels of the deskewed page at work_dpi; margins and size_mm: \
@@ -612,7 +618,7 @@ impl Server {
         )?);
         let mut info = image_brief(p, idx);
         info["legend"] = json!(
-            "blue: page outlines from the split; red: content boxes; green: page rectangles with margins"
+            "blue: page outlines from the split; red: content boxes; green: page rectangles with margins; magenta: the paper, where dark borders were found around it"
         );
         info["preview_size"] = json!(img.size());
         Ok(vec![
@@ -734,6 +740,7 @@ impl Server {
             .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
             .transpose()?;
         let images: Option<Vec<usize>> = a.get("images")?;
+        let only_changed = a.get::<bool>("only_changed")?.unwrap_or(false);
         let jobs = self.jobs;
         let p = project_mut(&mut self.project)?;
         for &i in images.iter().flatten() {
@@ -785,6 +792,9 @@ impl Server {
                 bail!("no such page(s): {} (see list_pages)", missing.join(", "));
             }
         }
+        let (plans, up_to_date): (Vec<PagePlan>, Vec<PagePlan>) = plans
+            .into_iter()
+            .partition(|plan| !only_changed || p.output_status(plan).changed());
         let mut by_image: BTreeMap<usize, Vec<PagePlan>> = BTreeMap::new();
         for plan in plans {
             by_image.entry(plan.id.image).or_default().push(plan);
@@ -795,6 +805,8 @@ impl Server {
         for (n, chunk) in groups.chunks(jobs).enumerate() {
             ctx.check()?;
             let report = p.render_pages(&self.accel, &chunk.concat(), jobs);
+            p.record_outputs(&report.outputs);
+            self.dirty |= !report.outputs.is_empty();
             outputs.extend(report.outputs);
             errors.extend(report.errors);
             done += chunk.len();
@@ -826,8 +838,10 @@ impl Server {
             .filter(|o| o.get("warnings").is_some())
             .map(|o| json!({"page": o["page"], "warnings": o["warnings"]}))
             .collect();
+        let up_to_date: Vec<PageId> = up_to_date.iter().map(|pl| pl.id).collect();
         Ok(json!({
             "written": outputs.len(),
+            "up_to_date": up_to_date,
             "output_dir": p.output_dir,
             "seconds": started.elapsed().as_secs_f64(),
             "errors": errors,
@@ -894,7 +908,71 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
     if a.has("threshold_adjustment") {
         o.threshold_adjustment = a.get("threshold_adjustment")?;
     }
+    if a.has("fill_zones") {
+        let zones: Option<Vec<Value>> = a.get("fill_zones")?;
+        o.fill_zones = zones
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(n, z)| fill_zone(z).with_context(|| format!("fill_zones[{n}]")))
+            .collect::<Result<_>>()?;
+    }
+    if a.has("add_fill_zones") {
+        let zones: Vec<Value> = a.get("add_fill_zones")?.unwrap_or_default();
+        for (n, z) in zones.iter().enumerate() {
+            o.fill_zones
+                .push(fill_zone(z).with_context(|| format!("add_fill_zones[{n}]"))?);
+        }
+    }
     Ok(o)
+}
+
+/// A fill zone of `set_page`: `{"rect": [x, y, w, h]}` or `{"polygon": [[x, y], ...]}`, with an
+/// optional color: "white", "black", "#rrggbb" or [r, g, b].
+fn fill_zone(v: &Value) -> Result<FillZone> {
+    let color = match v.get("color") {
+        None | Some(Value::Null) => FillZone::WHITE,
+        Some(c) => parse_color(c)?,
+    };
+    let zone = match (v.get("rect"), v.get("polygon")) {
+        (Some(r), None) => {
+            let r: [f64; 4] =
+                serde_json::from_value(r.clone()).context("rect is [x, y, width, height]")?;
+            ensure!(
+                r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0,
+                "rect is [x, y, width, height] with a positive width and height"
+            );
+            FillZone::rect(r, color)
+        }
+        (None, Some(p)) => {
+            let polygon: Vec<[f64; 2]> =
+                serde_json::from_value(p.clone()).context("polygon is a list of [x, y] corners")?;
+            FillZone { polygon, color }
+        }
+        _ => bail!("a fill zone has either rect or polygon"),
+    };
+    ensure!(zone.is_valid(), "a polygon has at least three corners");
+    Ok(zone)
+}
+
+fn parse_color(c: &Value) -> Result<[u8; 3]> {
+    if let Some(s) = c.as_str() {
+        let s = s.trim().to_ascii_lowercase();
+        return match s.as_str() {
+            "white" => Ok([255; 3]),
+            "black" => Ok([0; 3]),
+            _ => {
+                let hex = s.strip_prefix('#').unwrap_or(&s);
+                ensure!(
+                    hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()),
+                    "color is white, black, #rrggbb or [r, g, b]"
+                );
+                let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
+                Ok([byte(0), byte(2), byte(4)])
+            }
+        };
+    }
+    serde_json::from_value(c.clone()).context("color is white, black, #rrggbb or [r, g, b]")
 }
 
 /// A page in `list_pages` and `set_pages`.
@@ -909,6 +987,7 @@ fn page_entry(p: &Project, plan: &PagePlan, odd: &[AspectOutlier]) -> Value {
         "size_mm": plan.size_mm,
         "output_size": plan.output_size,
         "output": file_name(&p.output_path(plan.id)),
+        "output_status": p.output_status(plan),
     });
     let o = p.page_overrides(plan.id);
     if o != PageOverrides::default() {
@@ -1012,6 +1091,7 @@ fn page_brief(i: usize, pa: &PageAnalysis) -> Value {
         "skew": skew_value(pa),
         "content_box": pa.content_box.map(rect4),
         "content_detected": pa.content_detected,
+        "paper_box": pa.paper_box.map(rect4),
     })
 }
 

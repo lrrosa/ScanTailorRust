@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use scantailor_core::project::DpiSource;
 use scantailor_core::{
-    AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, PageAnalysis, PageId,
-    PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, SubPage,
+    AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OutputStatus, PageAnalysis,
+    PageId, PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -116,6 +116,12 @@ pub struct Live {
     pub content: Option<(PageId, scantailor_core::imageproc::RectF)>,
     /// The content box when its drag started.
     pub content_base: Option<scantailor_core::imageproc::RectF>,
+    /// A fill zone being drawn: its corners in deskewed page pixels.
+    pub fill: Option<(
+        PageId,
+        scantailor_core::imageproc::PointF,
+        scantailor_core::imageproc::PointF,
+    )>,
 }
 
 pub struct Doc {
@@ -142,8 +148,11 @@ pub struct Doc {
     pub batch: Option<Batch>,
     pub live: Live,
     pub view: ViewState,
-    /// Pages written in this session.
-    pub written: HashSet<PageId>,
+    /// The status of the output file of each page, and when it was found: the value of
+    /// `changes` and of `writes`.
+    statuses: Option<(u64, u64, HashMap<PageId, OutputStatus>)>,
+    /// Batches finished, to refresh `statuses`.
+    writes: u64,
     /// Pages written with ink just outside their content box, the last time.
     pub ink_outside: HashSet<PageId>,
     /// Rows of the page list on screen.
@@ -202,7 +211,8 @@ impl Doc {
             batch: None,
             live: Live::default(),
             view: ViewState::default(),
-            written: HashSet::new(),
+            statuses: None,
+            writes: 0,
             ink_outside: HashSet::new(),
             visible: 0..0,
             scroll_to_current: true,
@@ -486,6 +496,34 @@ impl Doc {
 
     pub fn plan(&mut self, id: PageId) -> Option<PagePlan> {
         self.plans().get(&id).cloned()
+    }
+
+    /// Whether the output file of page `id` is the one its current settings give.
+    pub fn output_status(&mut self, id: PageId) -> OutputStatus {
+        let key = (self.changes, self.writes);
+        if self
+            .statuses
+            .as_ref()
+            .is_none_or(|(c, w, _)| (*c, *w) != key)
+        {
+            let plans: Vec<PagePlan> = self.plans().values().cloned().collect();
+            let map = plans
+                .iter()
+                .map(|plan| (plan.id, self.project.output_status(plan)))
+                .collect();
+            self.statuses = Some((key.0, key.1, map));
+        }
+        let map = &self.statuses.as_ref().unwrap().2;
+        map.get(&id).copied().unwrap_or(OutputStatus::NotWritten)
+    }
+
+    /// The pages whose output files are not up to date, in the order of the list.
+    pub fn changed_pages(&mut self) -> Vec<PageId> {
+        let entries = self.entries.clone();
+        entries
+            .into_iter()
+            .filter(|&id| self.plans().contains_key(&id) && self.output_status(id).changed())
+            .collect()
     }
 
     // ---- background work -------------------------------------------------------------------
@@ -841,8 +879,12 @@ impl Doc {
                         elapsed,
                     } => {
                         self.batch = None;
+                        self.writes += 1;
+                        if !report.outputs.is_empty() {
+                            self.project.record_outputs(&report.outputs);
+                            self.dirty = true;
+                        }
                         for o in &report.outputs {
-                            self.written.insert(o.page);
                             if o.ink_outside.sides().is_empty() {
                                 self.ink_outside.remove(&o.page);
                             } else {

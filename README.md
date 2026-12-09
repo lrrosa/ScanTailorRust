@@ -21,7 +21,7 @@ ready to run:
 
 | Download | |
 |---|---|
-| `…-windows-x64-setup.exe` | Windows 10 and 11: installer, for all users or for the current user only. It adds ScanTailor Rust to the Start menu and can add `scantailor-cli` and `scantailor-mcp` to the `PATH` |
+| `…-windows-x64-setup.exe` | Windows 10 and 11: installer, for all users or for the current user only. It adds ScanTailor Rust to the Start menu, can add `scantailor-cli` and `scantailor-mcp` to the `PATH`, and can register the MCP server in Claude Code and in OpenAI Codex (when they are installed) |
 | `…-windows-x64.zip` | Windows, portable |
 | `…-macos-universal.dmg` | macOS 11 or newer, Apple silicon and Intel: the application, with `scantailor-cli` and `scantailor-mcp` in `ScanTailor Rust.app/Contents/MacOS/` |
 | `…-macos-universal.tar.gz` | macOS, the programs without the application |
@@ -52,19 +52,33 @@ The stages are the ones of ScanTailor:
 
 1. **Fix orientation**: rotation by quarter turns.
 2. **Split pages**: one page, one page with an offcut, or two pages, detected from the
-   whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand.
+   whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A page scanned on a
+   dark background (an open lid), which often makes the image wider than tall, is cut at the
+   edges of the paper instead of being split in two.
 3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
    angle is not applied to a page without content.
-4. **Select content**: detection of the content box, a manual box, or a page marked blank;
-   optionally with some millimeters of padding around every box.
+4. **Select content**: detection of the content box (`ContentBoxFinder`: shadows and specks
+   removed, blocks of content between the largest white rectangles, and the blocks along the
+   sides that lie closer to the garbage, such as the texture of the paper edge, than to the text
+   trimmed off), a manual box, or a page marked blank; optionally with some millimeters of
+   padding around every box. The paper is found where dark borders (the scanner background)
+   surround it (`PageFinder`).
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
-   (`--match-layout`).
+   (`--match-layout`). Besides top, center, bottom, left and right, the content can keep its
+   position on the paper (`original`): the extra space goes on each side in the proportion of
+   the paper there.
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
    despeckling) or color/grayscale (white margins, illumination normalization), written as TIFF
    (LZW, Deflate, PackBits or uncompressed; bilevel pages as 1 bit) or PNG, with the resolution
-   recorded.
+   recorded. Areas of a page can be filled with white or another color (stains, punch holes,
+   stamps).
+
+Only the pages whose settings, analysis, layout or input changed since they were last written
+need to be written again: `--only-changed` in the CLI, `only_changed` in the MCP `process`
+tool, Tools > Write Changed Pages in the GUI. What each output file was made from is recorded
+in the project.
 
 ### Threshold methods
 
@@ -202,10 +216,12 @@ the progress and the GPU in use at the bottom.
   page with the round handles, against a grid. Select Content: drag the edges, the corners or
   the inside of the box, or mark the page Blank in the panel (it is written white, with the size
   of the others). Margins: the page with its margins (green) around the content (red).
-  Output: the page as it will be written, rendered at the resolution of the screen; after
-  writing, an orange mark in the list shows the pages with ink just outside their content box,
-  which may cut text. The mouse
-  wheel zooms, dragging the background pans, a double click fits the page.
+  Output: the page as it will be written, rendered at the resolution of the screen; Ctrl+drag
+  on it adds an area filled with white (a stain, a hole, a stamp), a right click on one removes
+  it. After writing, an orange mark in the list shows the pages with ink just outside their
+  content box, which may cut text; a check mark the pages written, gray when they were written
+  before their last changes. The mouse wheel zooms, dragging the background pans, a double click
+  fits the page.
 - **Background analysis.** The analysis (orientation, split, deskew, content) runs on worker
   threads: the current page first, then the pages in the list on screen, then all the others
   (View > Analyze All Images in the Background). A change shows at once and the pages it affects
@@ -216,7 +232,8 @@ the progress and the GPU in use at the bottom.
   need a look. In Fix Orientation, a question mark marks the images whose proportions differ
   from those of most images: often a scan in the wrong orientation.
 - **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
-  pages (stage 6), in the background, with progress and a Cancel button.
+  pages (stage 6), in the background, with progress and a Cancel button. Tools > Write Changed
+  Pages writes only the pages never written, or changed since.
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
   prepared by an agent and checked in the GUI, or the other way round.
 
@@ -299,7 +316,8 @@ Additions:
 | `--project <file>`, `--output-project <file>` | Load and save a project: images, options, per-image and per-page settings, analysis results |
 | `--analyze-only` | Run stages 1 to 5 and print what was found, with a warning for the images whose proportions differ from those of most (often a scan in the wrong orientation) |
 | `--json` | Machine-readable results |
-| `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), content boxes (red), pages with margins (green) |
+| `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
+| `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
 
@@ -327,8 +345,11 @@ paths and the output directory are relative to the project file:
 ```
 
 The settings of a page are `rotation`, `content_box`, `blank` (no content, whatever the
-detection finds), `margins`, `color_mode` and `threshold_adjustment`. `options.content.padding`
-adds millimeters around every content box.
+detection finds), `margins`, `color_mode`, `threshold_adjustment` and `fill_zones` (areas filled
+with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
+color is left out, in pixels of the deskewed page like `content_box`). `options.content.padding`
+adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
+be `original`.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line.
@@ -348,24 +369,37 @@ one project open and offers these tools:
 | `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files and directories, or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
 | `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; warnings for the images whose proportions differ from those of most |
-| `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings |
-| `set_page`, `set_image` | Per-page rotation, content box or blank, margins, color mode, threshold; per-image resolution, orientation, layout, manual split |
+| `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others) |
+| `set_page`, `set_image` | Per-page rotation, content box or blank, margins, color mode, threshold, fill zones; per-image resolution, orientation, layout, manual split |
 | `set_pages` | `set_page` for a list of pages in one call: all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
 | `preview_page` | The page as it will be written, as an image, optionally zoomed into a region |
 | `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
-| `process` | Write the output files; warnings for the pages with ink just outside their content box |
+| `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
 
 Long operations (`analyze`, `process`) report progress notifications when the client asks for
 them and stop when the request is cancelled. Tool calls run one at a time; pings are answered
 while they run. Errors are tool results with `isError`, so that the agent can correct itself.
 
-Register it as a stdio server. `scantailor-mcp --print-config` prints the command for Claude
-Code, with the path of the program and the other options given (`scantailor-mcp --print-config
---allow-dir D:/scans`), and the entry for the configuration file of other clients:
+Register it as a stdio server. `scantailor-mcp --register claude` (Claude Code, for all your
+projects) or `--register codex` (OpenAI Codex) does it, with the path of the program and the
+other options given, by running the client's own command (`claude mcp add`, `codex mcp add`);
+`--unregister` takes it out again. The Windows installer offers both. `scantailor-mcp
+--print-config` prints those commands, and the entries for the configuration files of other
+clients:
 
 ```sh
+scantailor-mcp --register claude --allow-dir D:/scans
 claude mcp add --scope user scantailor -- C:/path/to/scantailor-mcp.exe --allow-dir D:/scans
+codex mcp add scantailor -- C:/path/to/scantailor-mcp.exe --allow-dir D:/scans
+```
+
+In Codex's `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.scantailor]
+command = "C:\\path\\to\\scantailor-mcp.exe"
+args = ["--allow-dir", "D:\\scans"]
 ```
 
 In Claude Desktop (`claude_desktop_config.json`) or other clients:
@@ -382,7 +416,8 @@ In Claude Desktop (`claude_desktop_config.json`) or other clients:
 ```
 
 Server options: `--accel auto|cpu|gpu`, `-j/--jobs`, `--project <file>` (open at startup),
-`--allow-dir <dir>` (repeatable), `-v` and `--print-config`. Logs go to stderr.
+`--allow-dir <dir>` (repeatable), `-v`, `--register <client>`, `--unregister <client>` and
+`--print-config`. Logs go to stderr.
 
 **`--allow-dir` is recommended**: the tools read images and project files and write output
 files and projects at paths chosen by the agent. With `--allow-dir`, only paths inside the
@@ -430,8 +465,13 @@ Not ported yet:
   lacks too (below);
 - the detection of the folding line (`VertLineFinder`) in the split stage, so a spread is split
   at the whitespace;
-- part of the content detection (`MaxWhitespaceFinder`-based trimming);
-- dewarping, picture zones (so the mixed mode is rendered as color/grayscale) and fill zones;
+- the text mask estimated before the content detection (`--content-text` of upstream's CLI):
+  the blocks of content stand for the text;
+- the automatic alignment (`HAUTO`, `VAUTO`), and the page detection that limits the content to
+  the paper and makes the page the size of the paper;
+- dewarping, and picture zones (so the mixed mode is rendered as color/grayscale);
+- fill zones drawn as polygons in the GUI (it draws rectangles; polygons come from the project
+  file or the MCP server), and fill colors picked from the page;
 - multi-page TIFF and PDF input (the first page of a TIFF is read) and CCITT G4 output;
 - `--start-filter` / `--end-filter`.
 
@@ -442,7 +482,14 @@ Differences:
   150 DPI is not: cameras and screen programs write 72 or 96, which would make the output many
   times larger than the scan, so such files get the default resolution (`--dpi`, 600) like files
   without one, and a warning. Universal's GUI only marks such a value as too small. A file
-  resolution at which the image would be larger than 500 mm is used, with a warning.
+  resolution at which the image would be larger than 500 mm is used, with a warning. When the
+  default resolution would make an image smaller than 90 mm (a JPEG of 840 x 1200 pixels at 600
+  DPI is 36 x 51 mm), the resolution at which it is a page about 280 mm tall is used instead,
+  rounded to a usual one, with a warning (`dpi_source` `estimated`).
+- A page scanned on a dark background that makes the image wider than tall is one page cut at
+  the paper, not two pages.
+- The content detection keeps white text on a black band that bleeds off the page (a heading)
+  as content; upstream takes such a band for a shadow.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
 - When several skew angles score the same, the middle one is taken.
 - A detected skew is not applied to a page without content (found blank, or marked blank): there
@@ -450,9 +497,12 @@ Differences:
 - A page can be marked blank, whatever the content detection finds.
 - A padding (`content.padding`, `--content-padding`, in millimeters) can be added around every
   content box: what lies there is kept too.
-- When a page is written, ink found within 1.5 mm outside its content box, over 0.5 mm or more
+- When a page is written, ink found within 1.5 mm outside its content box, over 1 mm or more
   along a side, is reported: the box may cut or leave out text there (CLI log, MCP `process` and
-  `preview_sheet`, GUI).
+  `preview_sheet`, GUI). Ink that touches the edges of the page (shadows, the edge of the paper)
+  and specks far from the text are left out.
+- The output files record what they were made from, so that only the pages changed since can be
+  written again.
 - The images whose width/height differs by more than 20% from the median of all are reported
   (CLI, MCP, and in the GUI's Fix Orientation stage): often a scan in the wrong orientation.
   Upstream detects no orientation either.

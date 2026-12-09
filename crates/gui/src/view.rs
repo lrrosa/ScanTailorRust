@@ -100,7 +100,8 @@ impl ViewState {
     }
 
     /// Applies the mouse wheel (zoom around the pointer), dragging the background with the
-    /// primary or middle button (pan) and double clicks (fit), and returns the transform.
+    /// primary (without Ctrl, which draws fill zones) or middle button (pan) and double clicks
+    /// (fit), and returns the transform.
     pub fn update(&mut self, ui: &Ui, bg: &Response, viewport: Rect, scene: &RectF) -> Xf {
         let fit = fit_scale(scene, viewport, FIT_MARGIN);
         if self.fit {
@@ -136,7 +137,10 @@ impl ViewState {
                 self.fit = false;
             }
         }
-        if bg.dragged_by(PointerButton::Primary) || bg.dragged_by(PointerButton::Middle) {
+        let command = ui.input(|i| i.modifiers.command);
+        if (bg.dragged_by(PointerButton::Primary) && !command)
+            || bg.dragged_by(PointerButton::Middle)
+        {
             let d = bg.drag_delta();
             if d != egui::Vec2::ZERO {
                 self.center = PointF::new(

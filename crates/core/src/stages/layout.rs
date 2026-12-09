@@ -41,8 +41,24 @@ pub fn hard_size_mm(content: &RectF, margins: &Margins, dpi: f64) -> (f64, f64) 
     )
 }
 
-/// `Utils::calcSoftMarginsMM`.
-pub fn soft_margins_mm(hard: (f64, f64), aggregate: (f64, f64), h: HAlign, v: VAlign) -> Margins {
+/// `Utils::calcSoftMarginsMM`. `content` and `paper` (in the same units) are used by the
+/// original alignments: the extra space is shared out in the proportion of the paper around the
+/// content.
+pub fn soft_margins_mm(
+    hard: (f64, f64),
+    aggregate: (f64, f64),
+    h: HAlign,
+    v: VAlign,
+    content: &RectF,
+    paper: &RectF,
+) -> Margins {
+    // The share of the extra space before the content (left or top), as the original computes
+    // it, in pixels.
+    let share = |before: f64, after: f64, len: f64| {
+        let before = (before.max(0.0) + 1.0) / (len + 1.0);
+        let after = (after.max(0.0) + 1.0) / (len + 1.0);
+        before / (before + after)
+    };
     let mut m = Margins::default();
     let dw = aggregate.0 - hard.0;
     if dw > 0.0 {
@@ -53,6 +69,15 @@ pub fn soft_margins_mm(hard: (f64, f64), aggregate: (f64, f64), h: HAlign, v: VA
                 m.right = 0.5 * dw;
             }
             HAlign::Right => m.left = dw,
+            HAlign::Original => {
+                let f = share(
+                    content.x - paper.x,
+                    paper.right() - content.right(),
+                    paper.w,
+                );
+                m.left = dw * f;
+                m.right = dw - m.left;
+            }
         }
     }
     let dh = aggregate.1 - hard.1;
@@ -64,6 +89,15 @@ pub fn soft_margins_mm(hard: (f64, f64), aggregate: (f64, f64), h: HAlign, v: VA
                 m.bottom = 0.5 * dh;
             }
             VAlign::Bottom => m.top = dh,
+            VAlign::Original => {
+                let f = share(
+                    content.y - paper.y,
+                    paper.bottom() - content.bottom(),
+                    paper.h,
+                );
+                m.top = dh * f;
+                m.bottom = dh - m.top;
+            }
         }
     }
     m
@@ -85,10 +119,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn original_alignment_keeps_the_place_on_the_paper() {
+        // The content is 100 px from the left of the paper and 300 px from its right, 200 px
+        // from its top and 200 px from its bottom.
+        let paper = RectF::new(0.0, 0.0, 1000.0, 2000.0);
+        let content = RectF::new(100.0, 200.0, 600.0, 1600.0);
+        let m = soft_margins_mm(
+            (100.0, 200.0),
+            (140.0, 230.0),
+            HAlign::Original,
+            VAlign::Original,
+            &content,
+            &paper,
+        );
+        assert!((m.left - 40.0 * 101.0 / 402.0).abs() < 1e-9, "{m:?}");
+        assert!((m.left + m.right - 40.0).abs() < 1e-9, "{m:?}");
+        assert!(
+            (m.top - 15.0).abs() < 1e-9 && (m.bottom - 15.0).abs() < 1e-9,
+            "{m:?}"
+        );
+        // Content beyond the paper counts as touching it.
+        let wide = RectF::new(-50.0, 200.0, 1000.0, 1600.0);
+        let m = soft_margins_mm(
+            (100.0, 200.0),
+            (140.0, 200.0),
+            HAlign::Original,
+            VAlign::Top,
+            &wide,
+            &paper,
+        );
+        assert!(m.left < 1.0 && m.right > 39.0, "{m:?}");
+    }
+
+    #[test]
     fn soft_margins_follow_alignment() {
-        let m = soft_margins_mm((100.0, 200.0), (120.0, 230.0), HAlign::Center, VAlign::Top);
+        let paper = RectF::new(0.0, 0.0, 1000.0, 2000.0);
+        let content = RectF::new(100.0, 200.0, 600.0, 1600.0);
+        let m = soft_margins_mm(
+            (100.0, 200.0),
+            (120.0, 230.0),
+            HAlign::Center,
+            VAlign::Top,
+            &content,
+            &paper,
+        );
         assert_eq!((m.left, m.right, m.top, m.bottom), (10.0, 10.0, 0.0, 30.0));
-        let m = soft_margins_mm((100.0, 200.0), (100.0, 200.0), HAlign::Left, VAlign::Bottom);
+        let m = soft_margins_mm(
+            (100.0, 200.0),
+            (100.0, 200.0),
+            HAlign::Left,
+            VAlign::Bottom,
+            &content,
+            &paper,
+        );
         assert_eq!(m, Margins::default());
     }
 

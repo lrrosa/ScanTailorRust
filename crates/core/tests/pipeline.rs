@@ -54,7 +54,7 @@ fn check_spread(accel: &Accelerator, name: &str) {
     options.output.dpi = Dpi::square(200);
     options.page_layout.margins = Margins::uniform(5.0);
     let mut project = Project::new(&[input], &tmp.0.join("out"), options);
-    let report = project.process(accel, None, 1);
+    let report = project.process(accel, None, false, 1);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.outputs.len(), 2);
 
@@ -161,7 +161,7 @@ fn color_output_and_overrides() {
         project.images[0].analysis.is_none(),
         "overrides of the analysis must invalidate it"
     );
-    let report = project.process(&accel, Some(&[right]), 1);
+    let report = project.process(&accel, Some(&[right]), false, 1);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.outputs.len(), 1);
     let p = project.page_analysis(right).unwrap();
@@ -244,7 +244,7 @@ fn blank_page_gets_the_size_of_the_others() {
     let mut options = ProcessingOptions::default();
     options.output.dpi = Dpi::square(150);
     let mut project = Project::new(&[text, blank], &tmp.0.join("out"), options);
-    let report = project.process(&Accelerator::cpu(), None, 2);
+    let report = project.process(&Accelerator::cpu(), None, false, 2);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.outputs.len(), 3);
     let blank_page = project
@@ -385,7 +385,7 @@ fn blank_pages_are_not_deskewed() {
     assert!(p.content_box.is_none() && p.rotation == 1.0, "{p:?}");
 
     // The page is written blank.
-    let report = project.process(&accel, None, 2);
+    let report = project.process(&accel, None, false, 2);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     let out = report.outputs.iter().find(|o| o.page == left).unwrap();
     let out = load_image(&out.output).unwrap();
@@ -462,7 +462,7 @@ fn ink_outside_the_content_box() {
     };
     project.set_page_overrides(left, cut).unwrap();
 
-    let report = project.process(&accel, None, 1);
+    let report = project.process(&accel, None, false, 1);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     let of = |id| report.outputs.iter().find(|o| o.page == id).unwrap();
     let ink = of(left).ink_outside;
@@ -509,6 +509,63 @@ fn ink_outside_the_content_box() {
     let pad = 3.0 * 150.0 / 25.4;
     assert!((after.content.w - before.content.w - 2.0 * pad).abs() < 0.01);
     assert!((after.content.x - before.content.x + pad).abs() < 0.01);
-    let report = project.process(&accel, Some(&[left]), 1);
+    let report = project.process(&accel, Some(&[left]), false, 1);
     assert!(report.outputs[0].ink_outside.bottom > 20.0);
+}
+
+/// The project remembers what each output file was written from: only the pages whose settings
+/// (or layout, or input) changed since, or whose files are gone, are written again.
+#[test]
+fn only_changed_pages_are_written_again() {
+    let tmp = TempDir::new("changed");
+    let a = write_spread(&tmp.0, "a.png", 150, 0.5, false);
+    let b = write_spread(&tmp.0, "b.png", 150, -0.5, false);
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(150);
+    options.page_layout.match_layout = false;
+    let mut project = Project::new(&[a, b], &tmp.0.join("out"), options);
+    let accel = Accelerator::cpu();
+    let id = |image, sub| PageId { image, sub };
+    let (a_left, b_right) = (id(0, SubPage::Left), id(1, SubPage::Right));
+    let status = |p: &Project, page| p.output_status(&p.plan_for(page).unwrap());
+
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    assert_eq!(status(&project, a_left), OutputStatus::NotWritten);
+    let report = project.process(&accel, None, true, 1);
+    assert_eq!(report.outputs.len(), 4);
+    assert!(report.up_to_date.is_empty());
+    assert_eq!(status(&project, a_left), OutputStatus::UpToDate);
+    // Saved and loaded with the project.
+    let file = tmp.0.join("book.json");
+    project.save(&file).unwrap();
+    let mut project = Project::load(&file).unwrap();
+    assert_eq!(status(&project, a_left), OutputStatus::UpToDate);
+    let report = project.process(&accel, None, true, 1);
+    assert!(report.outputs.is_empty());
+    assert_eq!(report.up_to_date.len(), 4);
+
+    // A page setting, and a lost file.
+    let o = PageOverrides {
+        margins: Some(Margins::uniform(2.0)),
+        ..Default::default()
+    };
+    project.set_page_overrides(a_left, o).unwrap();
+    std::fs::remove_file(project.output_path(b_right)).unwrap();
+    assert_eq!(status(&project, a_left), OutputStatus::Outdated);
+    assert_eq!(status(&project, b_right), OutputStatus::Missing);
+    let report = project.process(&accel, None, true, 1);
+    let mut written: Vec<PageId> = report.outputs.iter().map(|o| o.page).collect();
+    written.sort();
+    assert_eq!(written, [a_left, b_right]);
+
+    // An output option changes every page.
+    let mut options = project.options.clone();
+    options.output.dpi = Dpi::square(100);
+    project.set_options(options);
+    assert!(
+        project
+            .plan()
+            .iter()
+            .all(|p| project.output_status(p) == OutputStatus::Outdated)
+    );
 }

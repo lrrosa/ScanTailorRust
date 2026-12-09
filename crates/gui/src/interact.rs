@@ -1,15 +1,17 @@
 //! The main view: the current image or page of a stage, zoom and pan, and the handles that
-//! edit it (split lines, deskew rotation, content box).
+//! edit it (split lines, deskew rotation, content box, fill zones).
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Id, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    self, Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
+    vec2,
 };
 use scantailor_core::imageproc::{PointF, RectF};
+use scantailor_core::project::FillZone;
 use scantailor_core::{CutLine, PageId, SplitLayout};
 
 use crate::doc::Doc;
 use crate::i18n::{self, tr};
-use crate::scene::{self, CONTENT, SPLIT, Scene};
+use crate::scene::{self, CONTENT, FILL_ZONE, SPLIT, Scene};
 use crate::stage::Stage;
 use crate::view::Xf;
 use crate::worker::Workers;
@@ -498,6 +500,94 @@ fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, w
     } else if ready.is_none_or(|p| p.tex.is_none() || p.is_pending()) {
         badge(&painter, viewport, tr!("Rendering…"));
     }
+    fill_zones(ui, doc, &painter, xf, viewport);
+}
+
+/// The fill zones of the current page: drawn, removed with a right click, and a new one drawn
+/// by dragging with Ctrl held.
+fn fill_zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rect) {
+    let id = doc.current;
+    let Some(plan) = doc.plan(id) else { return };
+    // Deskewed page pixels -> scene (the page rect starts at 0, 0).
+    let (ox, oy) = (plan.page_rect.x, plan.page_rect.y);
+    let to_screen = |x: f64, y: f64| xf.pos(PointF::new(x - ox, y - oy));
+    let zones = doc.project.page_overrides(id).fill_zones;
+    let mut remove = None;
+    for (n, z) in zones.iter().enumerate() {
+        let pts: Vec<Pos2> = z.polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
+        let stroke = Stroke::new(1.5, FILL_ZONE);
+        painter.add(egui::Shape::closed_line(pts.clone(), stroke));
+        let bounds = Rect::from_points(&pts).intersect(viewport);
+        if !bounds.is_positive() {
+            continue;
+        }
+        let resp = ui
+            .interact(bounds, Id::unique(("fill zone", id, n)), Sense::click())
+            .on_hover_text(tr!("Right click to remove this area"));
+        resp.context_menu(|ui| {
+            if ui.button(tr!("Remove this area")).clicked() {
+                remove = Some(n);
+                ui.close();
+            }
+        });
+    }
+    if let Some(n) = remove {
+        doc.update_page(id, |o| {
+            if n < o.fill_zones.len() {
+                o.fill_zones.remove(n);
+            }
+        });
+    }
+
+    let from_screen = |p: Pos2| {
+        let s = xf.point(p);
+        PointF::new(s.x + ox, s.y + oy)
+    };
+    let (command, down, released, origin, pos) = ui.input(|i| {
+        (
+            i.modifiers.command,
+            i.pointer.primary_down(),
+            i.pointer.primary_released(),
+            i.pointer.press_origin(),
+            i.pointer.interact_pos(),
+        )
+    });
+    if command
+        && down
+        && let (Some(o), Some(p)) = (origin, pos)
+        && viewport.contains(o)
+    {
+        doc.live.fill = Some((id, from_screen(o), from_screen(p)));
+    }
+    if let Some((page, a, b)) = doc.live.fill {
+        if page != id {
+            doc.live.fill = None;
+            return;
+        }
+        let r = Rect::from_two_pos(to_screen(a.x, a.y), to_screen(b.x, b.y));
+        painter.rect(
+            r,
+            0.0,
+            Color32::from_white_alpha(120),
+            Stroke::new(1.5, FILL_ZONE),
+            StrokeKind::Middle,
+        );
+        if released || !down {
+            doc.live.fill = None;
+            let page = RectF::new(ox, oy, plan.page_rect.w, plan.page_rect.h);
+            let zone = RectF::from_ltrb(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+                .intersect(&page);
+            // Less than about 2 screen pixels: a click, not an area.
+            if zone.w * xf.scale >= 2.0 && zone.h * xf.scale >= 2.0 {
+                doc.update_page(id, |o| {
+                    o.fill_zones.push(FillZone::rect(
+                        [zone.x, zone.y, zone.w, zone.h],
+                        FillZone::WHITE,
+                    ));
+                });
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -633,7 +723,8 @@ mod tests {
         );
         assert_eq!(report.outputs.len(), 2);
         assert!(report.outputs.iter().all(|o| o.output.is_file()));
-        assert_eq!(f.doc.written.len(), 2);
+        assert!(f.doc.changed_pages().is_empty());
+        assert!(f.doc.dirty);
 
         // A cancelled batch ends too, and says so.
         f.doc.start_batch(&f.workers, None, 1);
@@ -717,6 +808,40 @@ mod tests {
         assert!((after - before - 5.0).abs() < 0.02, "{before} -> {after}");
         // The page is analyzed again with the new rotation; until then the old analysis shows.
         assert!(f.doc.display_page(id).is_some());
+    }
+
+    #[test]
+    fn dragging_with_ctrl_on_the_output_adds_a_fill_zone() {
+        let mut f = fixture("fill");
+        let (scene, xf) = f.shown(Stage::Output);
+        let id = f.doc.current;
+        let plan = f.doc.plan(id).expect("a plan");
+        let c = xf.rect(&scene.rect).center();
+        // Without Ctrl, a drag pans the view.
+        f.drag(Stage::Output, c, c + vec2(40.0, 30.0));
+        assert!(f.doc.project.page_overrides(id).fill_zones.is_empty());
+        f.doc.view.fit();
+        let (scene, xf) = f.shown(Stage::Output);
+        let c = xf.rect(&scene.rect).center();
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::COMMAND)],
+        );
+        f.drag(Stage::Output, c, c + vec2(40.0, 30.0));
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::NONE)],
+        );
+        let zones = f.doc.project.page_overrides(id).fill_zones;
+        assert_eq!(zones.len(), 1, "{zones:?}");
+        // In deskewed page pixels: from the center of the page rect, 40 x 30 screen pixels.
+        let [x, y] = zones[0].polygon[0];
+        let center = plan.page_rect.center();
+        assert!((x - center.x).abs() < 2.0 / xf.scale && (y - center.y).abs() < 2.0 / xf.scale);
+        let [x2, y2] = zones[0].polygon[2];
+        assert!(((x2 - x) * xf.scale - 40.0).abs() < 1.0, "{zones:?}");
+        assert!(((y2 - y) * xf.scale - 30.0).abs() < 1.0, "{zones:?}");
+        assert_eq!(zones[0].color, FillZone::WHITE);
     }
 
     #[test]

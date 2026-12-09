@@ -188,7 +188,11 @@ static TOOLS: &[Tool] = &[
         name: "list_pages",
         title: "List pages",
         description: "Pages of the analyzed images: rotation, content box, blank flag, output \
-            size (pixels and millimeters), output file, settings and warnings of each.",
+            size (pixels and millimeters), output file and its status, settings and warnings of \
+            each. output_status: up_to_date (written from the current settings), outdated (the \
+            settings, the analysis, the layout of the book or the input changed since it was \
+            written), missing (the file is gone) or not_written; changed_pages counts the pages \
+            that are not up to date (process with only_changed writes them).",
         read_only: true,
         destructive: false,
         schema: || json!({"type": "object", "properties": paging_properties("pages")}),
@@ -333,8 +337,9 @@ static TOOLS: &[Tool] = &[
         name: "preview_analysis",
         title: "Preview analysis",
         description: "Returns the oriented input image with the analysis drawn over it: the \
-            page outlines from the split (blue), the content boxes (red) and the page \
-            rectangles with margins (green). Analyzes the image if needed.",
+            page outlines from the split (blue), the paper where dark borders were found \
+            around it (magenta), the content boxes (red) and the page rectangles with margins \
+            (green). Analyzes the image if needed.",
         read_only: true,
         destructive: false,
         schema: || {
@@ -356,8 +361,9 @@ static TOOLS: &[Tool] = &[
         title: "Preview many pages",
         description: "A contact sheet: many pages at once, as small pictures in a grid, each \
             with its page name under it, to review a book fast. view boxes (default): the \
-            deskewed page with its outline (blue), the content box with its padding (red), the \
-            page with its margins (green), and in orange the sides of the content box with ink \
+            deskewed page with its outline (blue), the paper where dark borders were found \
+            around it (magenta), the content box with its padding (red), the page with its \
+            margins (green), and in orange the sides of the content box with ink \
             just outside them (the box may cut or leave out text there); gray is outside the \
             scan. view output: the pages as they will be written. Pages with warnings have an \
             orange label. Returns the image and, per page, its row, column and warnings. \
@@ -407,6 +413,11 @@ static TOOLS: &[Tool] = &[
                     "images": {
                         "type": "array", "items": {"type": "integer", "minimum": 0},
                         "description": "Images whose pages to write (default: all)."
+                    },
+                    "only_changed": {
+                        "type": "boolean",
+                        "description": "Write only the pages whose output files are not up to date \
+                            (see output_status in list_pages); the others are listed in up_to_date."
                     }
                 }
             })
@@ -445,7 +456,38 @@ fn page_settings() -> Value {
             "description": "Black-and-white threshold of this page: negative = \
                 thinner strokes, positive = thicker."
         },
+        "fill_zones": {
+            "type": ["array", "null"], "items": fill_zone_schema(),
+            "description": "Areas filled with a color in the output (stains, punch holes, \
+                stamps), replacing those of the page; [] or null removes them. Coordinates in \
+                pixels of the deskewed page at the image's work_dpi, like content_box."
+        },
+        "add_fill_zones": {
+            "type": "array", "items": fill_zone_schema(),
+            "description": "Areas added to the fill zones of the page (after fill_zones)."
+        },
         "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
+    })
+}
+
+fn fill_zone_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "rect": {
+                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                "description": "[x, y, width, height]."
+            },
+            "polygon": {
+                "type": "array", "minItems": 3,
+                "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "description": "Corners [x, y]."
+            },
+            "color": {
+                "description": "white (default), black, \"#rrggbb\" or [r, g, b]. In black and \
+                    white output, a light color fills with white and a dark one with black."
+            }
+        }
     })
 }
 
@@ -551,7 +593,7 @@ fn options_schema() -> Value {
         "type": "object",
         "description": "Processing options, any subset of them (omitted fields keep their value, null resets one to its default).",
         "properties": {
-            "default_input_dpi": dpi_schema("Resolution assumed for images whose files have none, or one below 150 (default 600)."),
+            "default_input_dpi": dpi_schema("Resolution assumed for images whose files have none, or one below 150 (default 600). When an image would be smaller than 90 mm at it, the resolution is estimated from its pixel size instead (a page about 280 mm tall; dpi_source \"estimated\")."),
             "force_input_dpi": nullable(dpi_schema("Resolution that replaces the one of every input file (default null).")),
             "orientation": {
                 "enum": ["none", "right", "upside_down", "left"],
@@ -588,8 +630,8 @@ fn options_schema() -> Value {
                 "description": "Stage 5, margins.",
                 "properties": {
                     "margins": margins_schema("Margins added around the content, millimeters (default 0)."),
-                    "vertical": {"enum": ["top", "center", "bottom"], "description": "Content position when a page is taller than its content needs (default top)."},
-                    "horizontal": {"enum": ["left", "center", "right"], "description": "Content position when a page is wider than its content needs (default center)."},
+                    "vertical": {"enum": ["top", "center", "bottom", "original"], "description": "Content position when a page is taller than its content needs (default top). original: where it is on the paper, the extra height above and below it in the proportion of the paper above and below it (the paper is paper_box where the scan shows dark borders around it, otherwise the page)."},
+                    "horizontal": {"enum": ["left", "center", "right", "original"], "description": "Content position when a page is wider than its content needs (default center). original: where it is on the paper, as for vertical."},
                     "match_layout": {"type": "boolean", "description": "Give every page the size of the largest one (default true)."}
                 }
             },

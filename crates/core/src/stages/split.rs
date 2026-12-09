@@ -1,5 +1,10 @@
 //! Stage 2, "Split Pages". Port of the whitespace based detection of `PageLayoutEstimator`
 //! (`cutAtWhitespace`). The folding line detection (`VertLineFinder`) is not ported yet.
+//!
+//! Before it, an addition of this port: a page scanned on a dark background (an open scanner
+//! lid) often makes the image wider than tall, which the original takes for two pages. When
+//! dark bands along the left or right edge leave a sheet of paper taller than wide, the image is
+//! one page, cut at the edges of the paper.
 
 use scantailor_imageproc::conncomp::find_components;
 use scantailor_imageproc::morphology::{dilate_brick, open_brick};
@@ -202,6 +207,11 @@ pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType)
     if layout_type == LayoutType::SinglePageUncut || w < 8 || h < 8 {
         return SplitLayout::SinglePageUncut;
     }
+    if matches!(layout_type, LayoutType::Auto | LayoutType::PagePlusOffcut)
+        && let Some(cut) = paper_between_dark_bands(gray300, threshold)
+    {
+        return cut;
+    }
     let num_pages = match layout_type {
         LayoutType::Auto => advise_num_pages(w as f64, h as f64),
         LayoutType::SinglePageUncut | LayoutType::PagePlusOffcut => 1,
@@ -257,6 +267,110 @@ pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType)
         },
         Cut::Two(x) => SplitLayout::TwoPages { split: to_line(x) },
     }
+}
+
+/// A column is part of a dark band when at least this fraction of its pixels is dark.
+const DARK_COLUMN: f64 = 0.9;
+/// A dark band ends after this many columns that are not dark, as a fraction of the height.
+const DARK_GAP: f64 = 0.004;
+/// Narrower dark bands, as a fraction of the width, are ignored.
+const MIN_DARK_BAND: f64 = 0.03;
+
+/// One page, between the dark bands (scanner background) along the left and right edges of
+/// `gray300`, when there are such bands and the paper between them is taller than wide.
+fn paper_between_dark_bands(gray300: &GrayImage, threshold: u8) -> Option<SplitLayout> {
+    let (w, h) = gray300.size();
+    let (wf, hf) = (w as f64, h as f64);
+    // The columns of the whole height, of its top quarter and of its bottom quarter.
+    let bands = [(0, h), (0, h / 4), (h - h / 4, h)];
+    let profiles: Vec<Vec<f64>> = bands
+        .iter()
+        .map(|&(y0, y1)| dark_column_fractions(gray300, threshold, y0, y1))
+        .collect();
+    let gap = ((DARK_GAP * hf).round() as usize).max(2);
+    let min_band = (MIN_DARK_BAND * wf) as usize;
+    let left = dark_edge(&profiles[0], gap, false).filter(|&x| x >= min_band);
+    let right = dark_edge(&profiles[0], gap, true).filter(|&x| w as usize - x >= min_band);
+    log::debug!("dark bands: paper from {left:?} to {right:?} of {w} x {h}");
+    if left.is_none() && right.is_none() {
+        return None;
+    }
+    let paper_left = left.map_or(0.0, |x| x as f64);
+    let paper_right = right.map_or(wf, |x| x as f64);
+    if paper_right - paper_left > hf || paper_right - paper_left < 0.2 * wf {
+        return None;
+    }
+    // The edge of the paper may slant: where it is at the top and at the bottom of the image,
+    // from where it is in the top and bottom quarters.
+    let line = |full: usize, from_right: bool| -> CutLine {
+        let at = |p: &Vec<f64>| dark_edge(p, gap, from_right).map_or(full as f64, |x| x as f64);
+        let (top_q, bottom_q) = (at(&profiles[1]), at(&profiles[2]));
+        // At 1/8 and 7/8 of the height; extended to the top and the bottom.
+        let slope = (bottom_q - top_q) / 0.75;
+        let (mut top, mut bottom) = (top_q - slope / 8.0, bottom_q + slope / 8.0);
+        // A paper edge slants little: otherwise one of the quarters was not dark there.
+        if (top - bottom).abs() > 0.05 * hf {
+            (top, bottom) = (full as f64, full as f64);
+        }
+        CutLine {
+            top: top / wf,
+            bottom: bottom / wf,
+        }
+        .clamped()
+    };
+    Some(SplitLayout::SinglePageCut {
+        left: left.map_or(CutLine::vertical(0.0), |x| line(x, false)),
+        right: right.map_or(CutLine::vertical(1.0), |x| line(x, true)),
+    })
+}
+
+/// For each column of `gray` (every other one, rows `y0..y1`, every other one), the fraction
+/// of its pixels darker than `threshold`; indexed by x / 2.
+fn dark_column_fractions(gray: &GrayImage, threshold: u8, y0: u32, y1: u32) -> Vec<f64> {
+    let w = gray.width();
+    let mut dark = vec![0u32; w.div_ceil(2) as usize];
+    let mut rows = 0;
+    for y in (y0..y1).step_by(2) {
+        rows += 1;
+        for (i, x) in (0..w).step_by(2).enumerate() {
+            if gray.get(x, y) < threshold {
+                dark[i] += 1;
+            }
+        }
+    }
+    dark.iter()
+        .map(|&d| {
+            if rows == 0 {
+                0.0
+            } else {
+                d as f64 / rows as f64
+            }
+        })
+        .collect()
+}
+
+/// Where the paper begins after the dark band along the left edge (or ends before the one
+/// along the right edge, `from_right`), in pixels of the full image; `None` without a band
+/// (`PageFinder::detectEdge`).
+fn dark_edge(fractions: &[f64], gap: usize, from_right: bool) -> Option<usize> {
+    let n = fractions.len();
+    let gap = gap.div_ceil(2);
+    let mut edge = None;
+    let mut light = 0;
+    for i in 0..n {
+        let col = if from_right { n - 1 - i } else { i };
+        if fractions[col] >= DARK_COLUMN {
+            light = 0;
+            edge = Some(col);
+        } else {
+            light += 1;
+            if light > gap {
+                break;
+            }
+        }
+    }
+    // Columns are every other one of the image.
+    edge.map(|c| if from_right { 2 * c } else { 2 * c + 2 })
 }
 
 /// Cutter lines found in the deskewed 150 DPI image (x coordinates).
@@ -533,6 +647,34 @@ mod tests {
             detect_split(&g, 128, LayoutType::Auto),
             SplitLayout::SinglePageUncut
         );
+    }
+
+    #[test]
+    fn a_page_on_a_dark_background_is_cut_at_the_paper() {
+        // A portrait page, 1400 px wide, on a scanner background that makes the image wider
+        // than tall: dark on the left (slanting a little) and on the right.
+        let page = spread(1400, 2000, 700);
+        let (w, h) = (2600, 2000);
+        let mut g = GrayImage::filled(w, h, 15);
+        for y in 0..h {
+            let left = 600 + y / 100;
+            for x in 0..1400 {
+                g.set(left + x, y, page.get(x, y));
+            }
+        }
+        let layout = detect_split(&g, 128, LayoutType::Auto);
+        let SplitLayout::SinglePageCut { left, right } = layout else {
+            panic!("expected one page cut at the paper, got {layout:?}")
+        };
+        let at = |l: CutLine, f: f64| (l.top + (l.bottom - l.top) * f) * w as f64;
+        assert!((at(left, 0.0) - 600.0).abs() < 8.0, "{left:?}");
+        assert!((at(left, 1.0) - 620.0).abs() < 8.0, "{left:?}");
+        assert!((at(right, 0.5) - 2010.0).abs() < 8.0, "{right:?}");
+        // Without dark bands, a wide image is still two pages.
+        assert!(matches!(
+            detect_split(&spread(2400, 1500, 1300), 128, LayoutType::Auto),
+            SplitLayout::TwoPages { .. }
+        ));
     }
 
     #[test]
