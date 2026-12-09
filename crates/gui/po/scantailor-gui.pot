@@ -533,6 +533,12 @@ msgid "output"
 msgstr ""
 
 #: app.rs
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
 msgid "Open Folder"
 msgstr ""
 
@@ -892,6 +898,14 @@ msgstr ""
 
 #: panels.rs
 msgid "Off: the whole page is the content."
+msgstr ""
+
+#: panels.rs
+msgid "Padding:"
+msgstr ""
+
+#: panels.rs
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
 msgstr ""
 
 #: panels.rs

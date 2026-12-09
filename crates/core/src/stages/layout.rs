@@ -17,6 +17,22 @@ pub fn adapt_content_rect(content: Option<RectF>, page_size: (f64, f64)) -> Rect
     }
 }
 
+/// `content` grown by `padding_mm` on each side, within a page of `page_size`.
+pub fn pad_content(content: &RectF, padding_mm: f64, page_size: (f64, f64), dpi: f64) -> RectF {
+    if padding_mm.is_nan() || padding_mm <= 0.0 {
+        return *content;
+    }
+    let d = mm_to_px(padding_mm, dpi);
+    let page = RectF::new(0.0, 0.0, page_size.0, page_size.1);
+    RectF::from_ltrb(
+        content.x - d,
+        content.y - d,
+        content.right() + d,
+        content.bottom() + d,
+    )
+    .intersect(&page)
+}
+
 /// Content plus hard margins, in millimeters.
 pub fn hard_size_mm(content: &RectF, margins: &Margins, dpi: f64) -> (f64, f64) {
     (
@@ -74,6 +90,14 @@ mod tests {
         assert_eq!((m.left, m.right, m.top, m.bottom), (10.0, 10.0, 0.0, 30.0));
         let m = soft_margins_mm((100.0, 200.0), (100.0, 200.0), HAlign::Left, VAlign::Bottom);
         assert_eq!(m, Margins::default());
+    }
+
+    #[test]
+    fn padding_stays_inside_the_page() {
+        let c = RectF::new(10.0, 100.0, 200.0, 300.0);
+        let r = pad_content(&c, 2.54, (1000.0, 1000.0), 1000.0);
+        assert!((r.x).abs() < 1e-9 && (r.y - 0.0).abs() < 1e-9 && (r.right() - 310.0).abs() < 1e-9);
+        assert_eq!(pad_content(&c, 0.0, (1000.0, 1000.0), 1000.0), c);
     }
 
     #[test]

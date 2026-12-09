@@ -76,6 +76,10 @@ struct Cli {
     /// Manual content box <left>x<top>:<width>x<height>, pixels of the deskewed page.
     #[arg(long, value_parser = parse_content_box, value_name = "BOX")]
     content_box: Option<[f64; 4]>,
+    /// Millimeters added around every content box, within the page: what lies there is kept
+    /// too (accents and descenders that a tight box would cut).
+    #[arg(long, value_name = "MM")]
+    content_padding: Option<f64>,
 
     // ---- Stage 5: margins
     /// All margins, millimeters.
@@ -318,6 +322,9 @@ impl Cli {
         }
         if let Some(v) = self.content_detection {
             o.content.detection = v;
+        }
+        if let Some(v) = self.content_padding {
+            o.content.padding = v.max(0.0);
         }
         if let Some(v) = self.content_box {
             o.content.manual_box = Some(v);

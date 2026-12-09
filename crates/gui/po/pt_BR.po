@@ -399,6 +399,11 @@ msgid_plural "{n} errors:"
 msgstr[0] "{n} erro:"
 msgstr[1] "{n} erros:"
 
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "Tinta logo fora da caixa de conteúdo, que pode estar cortando texto, em {n} página (marcada na lista):"
+msgstr[1] "Tinta logo fora da caixa de conteúdo, que pode estar cortando texto, em {n} páginas (marcadas na lista):"
+
 msgid "analysis"
 msgstr "análise"
 
@@ -702,6 +707,12 @@ msgstr "Detecção"
 
 msgid "Off: the whole page is the content."
 msgstr "Desligada: a página inteira é o conteúdo."
+
+msgid "Padding:"
+msgstr "Folga:"
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "Somada em volta de cada caixa de conteúdo, dentro da página: o que estiver ali também é mantido, como acentos e descendentes que uma caixa justa cortaria."
 
 msgid "Top"
 msgstr "Superior"

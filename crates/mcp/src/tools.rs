@@ -59,8 +59,8 @@ pub const INSTRUCTIONS: &str = "\
 Cleans up scanned book pages with the ScanTailor Universal pipeline (Rust port): fix the \
 orientation, split two-page spreads, deskew, find the content, add margins, then write \
 black-and-white or color TIFF/PNG files.
-Typical session: new_project (or open_project) -> analyze -> list_pages, preview_analysis and \
-preview_page to check the results -> correct them with set_page (set_pages for many pages at \
+Typical session: new_project (or open_project) -> analyze -> preview_sheet (many pages at \
+once), list_pages, preview_analysis and preview_page to check the results -> correct them with set_page (set_pages for many pages at \
 once), set_image or set_options -> process -> save_project to keep the settings.
 Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
 Rotations are degrees clockwise, margins millimeters, content boxes [x, y, width, height] in \
@@ -352,12 +352,51 @@ static TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "preview_sheet",
+        title: "Preview many pages",
+        description: "A contact sheet: many pages at once, as small pictures in a grid, each \
+            with its page name under it, to review a book fast. view boxes (default): the \
+            deskewed page with its outline (blue), the content box with its padding (red), the \
+            page with its margins (green), and in orange the sides of the content box with ink \
+            just outside them (the box may cut or leave out text there); gray is outside the \
+            scan. view output: the pages as they will be written. Pages with warnings have an \
+            orange label. Returns the image and, per page, its row, column and warnings. \
+            Shows the given pages, or offset/limit over all the analyzed pages (next_offset \
+            for the next sheet). Reports progress.",
+        read_only: true,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "pages": {
+                        "type": "array", "items": page_schema(), "minItems": 1, "maxItems": 100,
+                        "description": "Pages to show (default: offset and limit over all pages)."
+                    },
+                    "offset": {"type": "integer", "minimum": 0, "description": "First page to show (default 0)."},
+                    "limit": {
+                        "type": "integer", "minimum": 1, "maximum": 100,
+                        "description": "How many pages to show (default 30; fewer when they would not fit 4096 x 4096 pixels)."
+                    },
+                    "columns": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Pictures in a row (default 6)."},
+                    "cell_size": {
+                        "type": "integer", "minimum": 64, "maximum": 800,
+                        "description": "Longest side of each picture, pixels (default 240)."
+                    },
+                    "view": {"enum": ["boxes", "output"], "description": "What to show of each page (default boxes)."},
+                    "format": {"enum": ["auto", "png", "jpeg"], "description": "auto: JPEG."}
+                }
+            })
+        },
+    },
+    Tool {
         name: "process",
         title: "Process pages",
         description: "Renders and writes the output files of all pages, or of the given pages \
             or images, analyzing images where needed (all of them: with match_layout the page \
-            sizes depend on every page). Existing output files are overwritten. Reports \
-            progress.",
+            sizes depend on every page). Existing output files are overwritten. warnings lists \
+            the pages with ink just outside their content box: the box may cut or leave out \
+            text there. Reports progress.",
         read_only: false,
         destructive: true,
         schema: || {

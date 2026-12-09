@@ -9,6 +9,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use scantailor_core::imageproc::{Rect, RectF};
 use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
+use scantailor_core::preview::SheetView;
 use scantailor_core::project::BatchError;
 use scantailor_core::{
     Accelerator, AspectOutlier, ImageOverrides, PageAnalysis, PageId, PageOverrides, PagePlan,
@@ -84,6 +85,7 @@ impl Server {
             "set_image" => self.set_image(&a).map(text),
             "preview_page" => self.preview_page(&a),
             "preview_analysis" => self.preview_analysis(&a),
+            "preview_sheet" => self.preview_sheet(&a, ctx),
             "process" => self.process(&a, ctx).map(text),
             _ => bail!("tool {name} is not implemented"),
         }
@@ -619,6 +621,111 @@ impl Server {
         ])
     }
 
+    fn preview_sheet(&mut self, a: &Args, ctx: &Ctx) -> Result<Vec<Value>> {
+        let view = match a.get::<String>("view")?.as_deref() {
+            None | Some("boxes") => SheetView::Boxes,
+            Some("output") => SheetView::Output,
+            Some(v) => bail!("view must be boxes or output, not {v:?}"),
+        };
+        let png = match a.get::<String>("format")?.as_deref() {
+            None | Some("auto" | "jpeg" | "jpg") => false,
+            Some("png") => true,
+            Some(f) => bail!("format must be auto, png or jpeg, not {f:?}"),
+        };
+        let cell = a.get::<u32>("cell_size")?.unwrap_or(240).clamp(64, 800);
+        // The sheet fits 4096 x 4096 pixels.
+        let max_columns = (4090 / (cell + 6)).max(1);
+        let columns = a.get::<u32>("columns")?.unwrap_or(6).clamp(1, max_columns);
+        let max_cells = (columns * (4090 / (cell + 28)).max(1)).min(100) as usize;
+        let offset = a.get::<usize>("offset")?.unwrap_or(0);
+        let limit = a.get::<usize>("limit")?.unwrap_or(30).clamp(1, max_cells);
+        let ids: Option<Vec<PageId>> = a
+            .get::<Vec<String>>("pages")?
+            .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
+            .transpose()?;
+        if let Some(ids) = &ids {
+            ensure!(
+                !ids.is_empty() && ids.len() <= max_cells,
+                "give 1 to {max_cells} pages for a cell_size of {cell} and {columns} columns"
+            );
+            let p = project(&self.project)?;
+            for id in ids {
+                p.image(id.image)?;
+            }
+            let todo: Vec<usize> = ids
+                .iter()
+                .map(|id| id.image)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter(|&i| p.images[i].analysis.is_none())
+                .collect();
+            let errors = self.analyze_images(&todo, false, ctx)?;
+            if let Some(e) = errors.first() {
+                bail!(
+                    "cannot analyze image {} ({}): {}",
+                    e.image,
+                    e.path.display(),
+                    e.error
+                );
+            }
+        }
+        let p = project(&self.project)?;
+        let plans = p.plan();
+        let total = plans.len();
+        let selected: Vec<PagePlan> = match &ids {
+            Some(ids) => ids
+                .iter()
+                .map(|id| {
+                    plans
+                        .iter()
+                        .find(|pl| pl.id == *id)
+                        .cloned()
+                        .with_context(|| format!("no page {id} (see list_pages)"))
+                })
+                .collect::<Result<_>>()?,
+            None => plans.iter().skip(offset).take(limit).cloned().collect(),
+        };
+        ensure!(
+            !selected.is_empty(),
+            "no pages to show: {total} analyzed pages, offset {offset} (analyze first, or see list_pages)"
+        );
+        let columns = columns.min(selected.len() as u32);
+        let mut progress = |done: usize, of: usize| {
+            ctx.check()?;
+            ctx.progress(done, of, &format!("read {done} of {of} images"));
+            Ok(())
+        };
+        let (sheet, pages) = preview::contact_sheet(
+            p,
+            &self.accel,
+            &selected,
+            view,
+            columns,
+            cell,
+            self.jobs,
+            &mut progress,
+        )?;
+        let mut v = json!({
+            "columns": columns,
+            "total_pages": total,
+            "pages": pages,
+        });
+        if ids.is_none() {
+            v["offset"] = json!(offset);
+            if offset + selected.len() < total {
+                v["next_offset"] = json!(offset + selected.len());
+            }
+        }
+        let unanalyzed = p.unanalyzed();
+        if !unanalyzed.is_empty() {
+            v["unanalyzed_images"] = json!(unanalyzed);
+        }
+        Ok(vec![
+            text_block(v),
+            image_block(&OutputImage::Rgb(sheet), Dpi::square(72), png)?,
+        ])
+    }
+
     // ---- output -----------------------------------------------------------------------------
 
     fn process(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
@@ -701,20 +808,30 @@ impl Server {
         let outputs: Vec<Value> = outputs
             .iter()
             .map(|o| {
-                json!({
+                let mut v = json!({
                     "page": o.page,
                     "file": file_name(&o.output),
                     "kind": o.kind,
                     "size": [o.width, o.height],
                     "millis": o.millis,
-                })
+                });
+                if !o.warnings.is_empty() {
+                    v["warnings"] = json!(o.warnings);
+                }
+                v
             })
+            .collect();
+        let warnings: Vec<Value> = outputs
+            .iter()
+            .filter(|o| o.get("warnings").is_some())
+            .map(|o| json!({"page": o["page"], "warnings": o["warnings"]}))
             .collect();
         Ok(json!({
             "written": outputs.len(),
             "output_dir": p.output_dir,
             "seconds": started.elapsed().as_secs_f64(),
             "errors": errors,
+            "warnings": warnings,
             "accel": self.accel.stats(),
             "outputs": outputs,
         }))

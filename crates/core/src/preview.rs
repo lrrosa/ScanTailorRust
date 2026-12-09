@@ -1,13 +1,15 @@
-//! Small images for people and agents: rendered pages, and the analysis drawn over the oriented
-//! input image.
+//! Small images for people and agents: rendered pages, the analysis drawn over the oriented
+//! input image, and contact sheets of many pages.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use rayon::prelude::*;
 use scantailor_imageproc::{Affine2, PointF, RectF, RgbImage};
+use serde::Serialize;
 
 use crate::accel::Accelerator;
 use crate::geometry::{PageFrame, map_points};
 use crate::io::{Dpi, OutputImage, SourceImage};
-use crate::project::{PageId, Project};
+use crate::project::{InkOutside, PageId, PagePlan, Project};
 
 pub const OUTLINE_COLOR: [u8; 3] = [0, 90, 255];
 pub const CONTENT_COLOR: [u8; 3] = [230, 30, 30];
@@ -116,6 +118,309 @@ pub fn draw_line(img: &mut RgbImage, a: PointF, b: PointF, color: [u8; 3], thick
             for x in x0.max(0)..(x0 + t).min(w) {
                 let i = y as usize * row + x as usize * 3;
                 data[i..i + 3].copy_from_slice(&color);
+            }
+        }
+    }
+}
+
+// ---- contact sheets ---------------------------------------------------------------------------
+
+/// The color of the sides of a content box with ink just outside them.
+pub const INK_OUTSIDE_COLOR: [u8; 3] = [255, 140, 0];
+
+/// A deskewed page with its layout drawn over it, at most `max_size` pixels on its longer side:
+/// the page outline (blue), the content box with its padding (red), the page rect with the
+/// margins (green), and in orange the sides of the content box with ink just outside them.
+pub fn page_overlay(
+    project: &Project,
+    accel: &Accelerator,
+    plan: &PagePlan,
+    src: &SourceImage,
+    max_size: u32,
+    ink: &InkOutside,
+) -> Result<RgbImage> {
+    let p = project.page_analysis(plan.id)?;
+    let (orig_to_page, frame) = project.page_transform(plan.id)?;
+    let page = RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]);
+    let region = page.unite(&plan.page_rect);
+    let s = (max_size.max(16) as f64 / region.w.max(region.h).max(1.0)).min(1.0);
+    let to_thumb = Affine2::translate(-region.x, -region.y).then(&Affine2::scale(s, s));
+    let inv = orig_to_page
+        .then(&to_thumb)
+        .inverse()
+        .context("degenerate page transform")?;
+    let (w, h) = (
+        (region.w * s).round().max(1.0) as u32,
+        (region.h * s).round().max(1.0) as u32,
+    );
+    // Outside the scan: a middle gray, so that white margins show.
+    let mut rgb = match &src.color {
+        Some(c) => accel.warp_rgb(c, &inv, w, h, [150; 3]),
+        None => gray_to_rgb(&accel.warp_gray(&src.gray, &inv, w, h, 150)),
+    };
+    let poly = |r: &RectF| map_points(&to_thumb, &r.corners());
+    draw_polygon(
+        &mut rgb,
+        &map_points(&to_thumb, &frame.outline_in_page()),
+        OUTLINE_COLOR,
+        1,
+    );
+    draw_polygon(&mut rgb, &poly(&plan.page_rect), PAGE_RECT_COLOR, 1);
+    if plan.has_content {
+        let c = poly(&plan.content);
+        draw_polygon(&mut rgb, &c, CONTENT_COLOR, 2);
+        let [tl, tr, br, bl] = [c[0], c[1], c[2], c[3]];
+        for (side, _) in ink.sides() {
+            let (a, b) = match side {
+                "left" => (bl, tl),
+                "top" => (tl, tr),
+                "right" => (tr, br),
+                _ => (br, bl),
+            };
+            draw_line(&mut rgb, a, b, INK_OUTSIDE_COLOR, 4);
+        }
+    }
+    Ok(rgb)
+}
+
+/// What a contact sheet shows of each page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetView {
+    /// The deskewed page with its layout ([`page_overlay`]).
+    Boxes,
+    /// The page as it will be written.
+    Output,
+}
+
+/// A page of a contact sheet: where it is, and what may need a look.
+#[derive(Clone, Debug, Serialize)]
+pub struct SheetPage {
+    pub page: PageId,
+    pub row: u32,
+    pub column: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blank: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The height of the label under each cell of a contact sheet.
+const LABEL: u32 = 22;
+const GAP: u32 = 6;
+
+/// A contact sheet of the pages of `plans`: `columns` cells a row (fewer when there are fewer
+/// pages), each a picture of at most
+/// `cell` pixels with the page's name under it (on orange when the page has warnings). The
+/// images are read `jobs` at a time; `progress(done, total)` is called between them and stops
+/// the work when it fails.
+#[allow(clippy::too_many_arguments)]
+pub fn contact_sheet(
+    project: &Project,
+    accel: &Accelerator,
+    plans: &[PagePlan],
+    view: SheetView,
+    columns: u32,
+    cell: u32,
+    jobs: usize,
+    progress: &mut dyn FnMut(usize, usize) -> Result<()>,
+) -> Result<(RgbImage, Vec<SheetPage>)> {
+    let columns = columns.clamp(1, plans.len().max(1) as u32);
+    let mut pages: Vec<SheetPage> = plans
+        .iter()
+        .enumerate()
+        .map(|(i, plan)| SheetPage {
+            page: plan.id,
+            row: i as u32 / columns,
+            column: i as u32 % columns,
+            blank: !plan.has_content,
+            warnings: Vec::new(),
+            error: None,
+        })
+        .collect();
+    // The pages of each image, in the order of the sheet.
+    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (i, plan) in plans.iter().enumerate() {
+        match groups.iter_mut().find(|g| g.0 == plan.id.image) {
+            Some(g) => g.1.push(i),
+            None => groups.push((plan.id.image, vec![i])),
+        }
+    }
+    let mut thumbs: Vec<Option<RgbImage>> = vec![None; plans.len()];
+    let mut done = 0;
+    for chunk in groups.chunks(jobs.max(1)) {
+        progress(done, groups.len())?;
+        let results: Vec<Vec<(usize, Result<Cell>)>> = chunk
+            .par_iter()
+            .map(|(img, items)| {
+                let src = crate::io::load_image(&project.images[*img].path);
+                items
+                    .iter()
+                    .map(|&i| {
+                        let plan = &plans[i];
+                        let r = match &src {
+                            Ok(src) => sheet_cell(project, accel, plan, src, view, cell),
+                            Err(e) => Err(anyhow::anyhow!("{e:#}")),
+                        };
+                        (i, r)
+                    })
+                    .collect()
+            })
+            .collect();
+        for (i, r) in results.into_iter().flatten() {
+            match r {
+                Ok((thumb, warnings)) => {
+                    thumbs[i] = Some(thumb);
+                    pages[i].warnings = warnings;
+                }
+                Err(e) => pages[i].error = Some(format!("{e:#}")),
+            }
+        }
+        done += chunk.len();
+    }
+    progress(done, groups.len())?;
+
+    let rows = (plans.len() as u32).div_ceil(columns).max(1);
+    let (cw, ch) = (cell + GAP, cell + LABEL + GAP);
+    let (w, h) = (columns * cw + GAP, rows * ch + GAP);
+    let mut sheet = RgbImage::from_raw(w, h, vec![225; (w * h * 3) as usize]);
+    for (page, thumb) in pages.iter().zip(&thumbs) {
+        let (x0, y0) = (GAP + page.column * cw, GAP + page.row * ch);
+        fill(&mut sheet, x0, y0, cell, cell, [255; 3]);
+        if let Some(t) = thumb {
+            let (tw, th) = (t.width().min(cell), t.height().min(cell));
+            blit(&mut sheet, t, x0 + (cell - tw) / 2, y0 + (cell - th) / 2);
+        }
+        let flagged = !page.warnings.is_empty() || page.error.is_some();
+        let bg = if flagged { [255, 190, 110] } else { [255; 3] };
+        fill(&mut sheet, x0, y0 + cell, cell, LABEL, bg);
+        let label = page.page.to_string();
+        let text_w = label.len() as u32 * 12 - 2;
+        draw_text(
+            &mut sheet,
+            &label,
+            x0 + cell.saturating_sub(text_w) / 2,
+            y0 + cell + (LABEL - 14) / 2,
+            2,
+            [0; 3],
+        );
+    }
+    Ok((sheet, pages))
+}
+
+/// The picture of a page in a contact sheet, and its warnings.
+type Cell = (RgbImage, Vec<String>);
+
+/// The picture of one page of a contact sheet, and its warnings.
+fn sheet_cell(
+    project: &Project,
+    accel: &Accelerator,
+    plan: &PagePlan,
+    src: &SourceImage,
+    view: SheetView,
+    cell: u32,
+) -> Result<Cell> {
+    let ink = project.ink_outside(accel, src, plan)?;
+    let thumb = match view {
+        SheetView::Boxes => page_overlay(project, accel, plan, src, cell, &ink)?,
+        SheetView::Output => {
+            let (img, _) = page_preview(project, accel, plan.id, src, cell, 150)?;
+            match img {
+                OutputImage::Rgb(c) => c,
+                other => gray_to_rgb(&other.to_gray()),
+            }
+        }
+    };
+    Ok((thumb, ink.warnings()))
+}
+
+fn fill(img: &mut RgbImage, x0: u32, y0: u32, w: u32, h: u32, color: [u8; 3]) {
+    let (iw, ih) = (img.width(), img.height());
+    let row = iw as usize * 3;
+    let data = img.data_mut();
+    for y in y0..(y0 + h).min(ih) {
+        for x in x0..(x0 + w).min(iw) {
+            let i = y as usize * row + x as usize * 3;
+            data[i..i + 3].copy_from_slice(&color);
+        }
+    }
+}
+
+fn blit(dst: &mut RgbImage, src: &RgbImage, x0: u32, y0: u32) {
+    let (dw, dh) = (dst.width(), dst.height());
+    let w = src.width().min(dw.saturating_sub(x0)) as usize;
+    let src_row = src.width() as usize * 3;
+    let dst_row = dw as usize * 3;
+    let sd = src.data();
+    let dd = dst.data_mut();
+    for y in 0..src.height().min(dh.saturating_sub(y0)) as usize {
+        let s = y * src_row;
+        let d = (y0 as usize + y) * dst_row + x0 as usize * 3;
+        dd[d..d + w * 3].copy_from_slice(&sd[s..s + w * 3]);
+    }
+}
+
+/// Glyphs of 5 x 7 pixels for the names of pages.
+fn glyph(c: char) -> Option<[&'static str; 7]> {
+    Some(match c {
+        '0' => [
+            " ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### ",
+        ],
+        '1' => [
+            "  #  ", " ##  ", "  #  ", "  #  ", "  #  ", "  #  ", " ### ",
+        ],
+        '2' => [
+            " ### ", "#   #", "    #", "   # ", "  #  ", " #   ", "#####",
+        ],
+        '3' => [
+            "#####", "   # ", "  #  ", "   # ", "    #", "#   #", " ### ",
+        ],
+        '4' => [
+            "   # ", "  ## ", " # # ", "#  # ", "#####", "   # ", "   # ",
+        ],
+        '5' => [
+            "#####", "#    ", "#### ", "    #", "    #", "#   #", " ### ",
+        ],
+        '6' => [
+            "  ## ", " #   ", "#    ", "#### ", "#   #", "#   #", " ### ",
+        ],
+        '7' => [
+            "#####", "    #", "   # ", "  #  ", " #   ", " #   ", " #   ",
+        ],
+        '8' => [
+            " ### ", "#   #", "#   #", " ### ", "#   #", "#   #", " ### ",
+        ],
+        '9' => [
+            " ### ", "#   #", "#   #", " ####", "    #", "   # ", " ##  ",
+        ],
+        'L' => [
+            "#    ", "#    ", "#    ", "#    ", "#    ", "#    ", "#####",
+        ],
+        'R' => [
+            "#### ", "#   #", "#   #", "#### ", "# #  ", "#  # ", "#   #",
+        ],
+        _ => return None,
+    })
+}
+
+/// Writes `text` with its top left corner at (`x`, `y`), each glyph pixel `scale` pixels wide.
+fn draw_text(img: &mut RgbImage, text: &str, x: u32, y: u32, scale: u32, color: [u8; 3]) {
+    for (n, c) in text.chars().enumerate() {
+        let Some(g) = glyph(c) else { continue };
+        let gx = x + n as u32 * 6 * scale;
+        for (row, line) in g.iter().enumerate() {
+            for (col, b) in line.bytes().enumerate() {
+                if b == b'#' {
+                    fill(
+                        img,
+                        gx + col as u32 * scale,
+                        y + row as u32 * scale,
+                        scale,
+                        scale,
+                        color,
+                    );
+                }
             }
         }
     }

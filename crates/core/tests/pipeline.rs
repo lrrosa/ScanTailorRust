@@ -434,3 +434,81 @@ fn images_in_another_orientation_are_reported() {
     assert!(project.analyze(&accel, None, false, 2).is_empty());
     assert!(project.aspect_outliers().is_empty());
 }
+
+/// Ink just outside a content box that cuts the text is reported when the page is written, and
+/// in contact sheets; a padding keeps it, and needs no new analysis.
+#[test]
+fn ink_outside_the_content_box() {
+    let tmp = TempDir::new("ink");
+    let input = write_spread(&tmp.0, "a.png", 150, 0.5, false);
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(150);
+    let mut project = Project::new(&[input], &tmp.0.join("out"), options);
+    let accel = Accelerator::cpu();
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    let left = PageId {
+        image: 0,
+        sub: SubPage::Left,
+    };
+    let right = PageId {
+        image: 0,
+        sub: SubPage::Right,
+    };
+    // The box of the left page loses the lower tenth of its text.
+    let c = project.page_analysis(left).unwrap().content_box.unwrap();
+    let cut = PageOverrides {
+        content_box: Some([c.x, c.y, c.w, c.h * 0.9]),
+        ..Default::default()
+    };
+    project.set_page_overrides(left, cut).unwrap();
+
+    let report = project.process(&accel, None, 1);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let of = |id| report.outputs.iter().find(|o| o.page == id).unwrap();
+    let ink = of(left).ink_outside;
+    assert!(ink.bottom > 20.0, "{ink:?}");
+    assert!(
+        ink.top == 0.0 && ink.left == 0.0 && ink.right == 0.0,
+        "{ink:?}"
+    );
+    assert_eq!(of(left).warnings.len(), 1);
+    // A detected box leaves nothing out.
+    assert!(of(right).warnings.is_empty(), "{:?}", of(right).ink_outside);
+
+    let plans = project.plan();
+    let mut calls = 0;
+    let (sheet, pages) = preview::contact_sheet(
+        &project,
+        &accel,
+        &plans,
+        preview::SheetView::Boxes,
+        6,
+        120,
+        2,
+        &mut |_, _| {
+            calls += 1;
+            Ok(())
+        },
+    )
+    .unwrap();
+    // Two pages: two columns.
+    assert_eq!(sheet.size(), (2 * 126 + 6, 120 + 22 + 12));
+    assert!(calls >= 2);
+    assert_eq!((pages[1].row, pages[1].column), (0, 1));
+    assert_eq!(pages[0].warnings.len(), 1);
+    assert!(pages[1].warnings.is_empty() && pages[1].error.is_none());
+
+    // A padding of 3 mm grows every box, without a new analysis; a box that cuts more than
+    // that still leaves ink out.
+    let before = project.plan_for(right).unwrap();
+    let mut options = project.options.clone();
+    options.content.padding = 3.0;
+    project.set_options(options);
+    assert!(project.analysis(0).is_ok());
+    let after = project.plan_for(right).unwrap();
+    let pad = 3.0 * 150.0 / 25.4;
+    assert!((after.content.w - before.content.w - 2.0 * pad).abs() < 0.01);
+    assert!((after.content.x - before.content.x + pad).abs() < 0.01);
+    let report = project.process(&accel, Some(&[left]), 1);
+    assert!(report.outputs[0].ink_outside.bottom > 20.0);
+}

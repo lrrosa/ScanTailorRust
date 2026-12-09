@@ -14,7 +14,7 @@ use scantailor_imageproc::binarize::otsu_threshold_of;
 use scantailor_imageproc::scale::scale_to_gray;
 use scantailor_imageproc::skew::Skew;
 use scantailor_imageproc::transform::rotate_orthogonal_gray;
-use scantailor_imageproc::{Affine2, GrayImage, PointF, RectF};
+use scantailor_imageproc::{Affine2, BWColor, GrayImage, PointF, RectF};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::accel::Accelerator;
@@ -268,6 +268,55 @@ pub struct OutputRecord {
     pub width: u32,
     pub height: u32,
     pub millis: u64,
+    /// What may need a look, such as ink just outside the content box.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// The ink found just outside the content box (in `warnings` too).
+    #[serde(skip)]
+    pub ink_outside: InkOutside,
+}
+
+/// How far outside the content box ink is looked for, millimeters.
+pub const INK_NEAR_MM: f64 = 1.5;
+/// Ink outside a side of the content box over less than this length (millimeters) is ignored.
+pub const INK_MIN_MM: f64 = 0.5;
+
+/// Ink just outside the content box of a page: for each side, the length (millimeters) along
+/// it over which there is ink within [`INK_NEAR_MM`] outside it. The box may cut or leave out
+/// text there, like accents and descenders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct InkOutside {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl InkOutside {
+    /// The sides with ink outside them over [`INK_MIN_MM`] or more.
+    pub fn sides(&self) -> Vec<(&'static str, f64)> {
+        [
+            ("left", self.left),
+            ("top", self.top),
+            ("right", self.right),
+            ("bottom", self.bottom),
+        ]
+        .into_iter()
+        .filter(|(_, mm)| *mm >= INK_MIN_MM)
+        .collect()
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.sides()
+            .into_iter()
+            .map(|(side, mm)| {
+                format!(
+                    "ink just outside the {side} edge of the content box, over {mm:.1} mm: \
+                     the box may cut or leave out text there"
+                )
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -773,16 +822,21 @@ impl Project {
                     .get(&p.sub)
                     .and_then(|o| o.margins)
                     .unwrap_or(lo.margins);
-                let content =
-                    layout::adapt_content_rect(p.content_box, (p.page_size[0], p.page_size[1]));
+                let size = (p.page_size[0], p.page_size[1]);
+                let has_content = p.content_box.is_some_and(|r| !r.is_empty());
                 let dpi = a.work_dpi as f64;
+                let mut content = layout::adapt_content_rect(p.content_box, size);
+                if has_content {
+                    content =
+                        layout::pad_content(&content, self.options.content.padding, size, dpi);
+                }
                 items.push(Item {
                     id: PageId {
                         image: i,
                         sub: p.sub,
                     },
                     content,
-                    has_content: p.content_box.is_some_and(|r| !r.is_empty()),
+                    has_content,
                     margins,
                     dpi,
                     hard: layout::hard_size_mm(&content, &margins, dpi),
@@ -875,6 +929,73 @@ impl Project {
             despeckle: oo.despeckle,
             white_margins: oo.white_margins,
             normalize_illumination: oo.normalize_illumination,
+        })
+    }
+
+    /// Original image pixels -> deskewed page pixels at the work resolution, and the frame of
+    /// the page.
+    pub fn page_transform(&self, id: PageId) -> Result<(Affine2, PageFrame)> {
+        let a = self.analysis(id.image)?;
+        let p = self.page_analysis(id)?;
+        let frame = PageFrame {
+            outline: p.outline.clone(),
+            rotation: p.rotation,
+        };
+        Ok((a.geometry().work().xform.then(&frame.work_to_page()), frame))
+    }
+
+    /// The deskewed page `id` at `dpi`, from its loaded source, gray and white outside the
+    /// image; its outline in the same pixels; and the scale from page pixels at the work
+    /// resolution to these.
+    pub fn page_gray(
+        &self,
+        accel: &Accelerator,
+        src: &SourceImage,
+        id: PageId,
+        dpi: f64,
+    ) -> Result<(GrayImage, Vec<PointF>, f64)> {
+        let a = self.analysis(id.image)?;
+        let p = self.page_analysis(id)?;
+        let (orig_to_page, frame) = self.page_transform(id)?;
+        let c = dpi / a.work_dpi as f64;
+        let scale = Affine2::scale(c, c);
+        let inv = orig_to_page
+            .then(&scale)
+            .inverse()
+            .context("degenerate page transform")?;
+        let (w, h) = (
+            (p.page_size[0] * c).ceil().max(1.0) as u32,
+            (p.page_size[1] * c).ceil().max(1.0) as u32,
+        );
+        let gray = accel.warp_gray(&src.gray, &inv, w, h, 255);
+        Ok((gray, map_points(&scale, &frame.outline_in_page()), c))
+    }
+
+    /// Ink just outside the content box of `plan` (with its padding), from the loaded source.
+    pub fn ink_outside(
+        &self,
+        accel: &Accelerator,
+        src: &SourceImage,
+        plan: &PagePlan,
+    ) -> Result<InkOutside> {
+        if !plan.has_content {
+            return Ok(InkOutside::default());
+        }
+        let dpi = content::CONTENT_DPI as f64;
+        let (gray, outline, c) = self.page_gray(accel, src, plan.id, dpi)?;
+        let bw = content::binarize_page(&gray, &outline, BWColor::White);
+        let r = &plan.content;
+        let boxed = RectF::new(r.x * c, r.y * c, r.w * c, r.h * c).to_rect_outer();
+        let px_per_mm = dpi / crate::geometry::MM_PER_INCH;
+        // The first pixels out are left out: two resamplings of a tight box differ by one.
+        let depth = (INK_NEAR_MM * px_per_mm).round() as u32;
+        let [left, top, right, bottom] =
+            content::ink_outside(&bw, boxed, 2, depth).map(|n| n as f64 / px_per_mm);
+        Ok(InkOutside {
+            left,
+            top,
+            right,
+            bottom,
         })
     }
 
@@ -1019,6 +1140,11 @@ impl Project {
                 oo.tiff_compression,
             )?;
             let (width, height) = rendered.size();
+            let ink_outside = self.ink_outside(accel, &src, plan)?;
+            let warnings = ink_outside.warnings();
+            for w in &warnings {
+                log::warn!("{}: {w}", plan.id);
+            }
             let millis = t.elapsed().as_millis() as u64;
             log::info!(
                 "{} -> {} ({width}x{height}, {} ms)",
@@ -1034,6 +1160,8 @@ impl Project {
                 width,
                 height,
                 millis,
+                warnings,
+                ink_outside,
             });
         }
         Ok(records)

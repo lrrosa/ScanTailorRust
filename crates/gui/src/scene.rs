@@ -235,8 +235,13 @@ pub fn paint_overlays(
             }
         }
         Stage::Margins => {
-            let content = content_box_of(doc, entry);
-            if let Some(plan) = doc.plan(entry) {
+            // The content with its padding.
+            let plan = doc.plan(entry);
+            let content = match &plan {
+                Some(p) => p.has_content.then_some(p.content),
+                None => content_box_of(doc, entry),
+            };
+            if let Some(plan) = plan {
                 let pr = xf.rect(&plan.page_rect);
                 let cr = content.map_or(Rect::NOTHING, |c| xf.rect(&c));
                 if cr.is_positive() {

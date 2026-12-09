@@ -127,7 +127,7 @@ fn session() {
 
     let (list, _) = s.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 15);
+    assert_eq!(tools.len(), 16);
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
     }
@@ -225,6 +225,19 @@ fn session() {
     let report: Value =
         serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(report["written"], 2, "{report}");
+    // The box of 0L leaves most of its text out.
+    assert_eq!(report["warnings"][0]["page"], "0L", "{report}");
+
+    let (content, is_error) = s.call("preview_sheet", json!({"cell_size": 100}));
+    assert!(!is_error, "{content:?}");
+    let sheet: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(sheet["columns"], 2);
+    assert_eq!(sheet["pages"][1]["page"], "0R");
+    assert_eq!(sheet["pages"][1]["column"], 1);
+    assert!(sheet["pages"][0]["warnings"].is_array(), "{sheet}");
+    assert_eq!(content[1]["mimeType"], "image/jpeg");
+    let (content, is_error) = s.call("preview_sheet", json!({"offset": 5}));
+    assert!(is_error && content[0]["text"].as_str().unwrap().contains("no pages"));
     assert!(
         notes
             .iter()

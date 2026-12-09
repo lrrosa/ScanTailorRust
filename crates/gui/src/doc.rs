@@ -144,6 +144,8 @@ pub struct Doc {
     pub view: ViewState,
     /// Pages written in this session.
     pub written: HashSet<PageId>,
+    /// Pages written with ink just outside their content box, the last time.
+    pub ink_outside: HashSet<PageId>,
     /// Rows of the page list on screen.
     pub visible: std::ops::Range<usize>,
     pub scroll_to_current: bool,
@@ -201,6 +203,7 @@ impl Doc {
             live: Live::default(),
             view: ViewState::default(),
             written: HashSet::new(),
+            ink_outside: HashSet::new(),
             visible: 0..0,
             scroll_to_current: true,
             analyze_all: false,
@@ -838,7 +841,14 @@ impl Doc {
                         elapsed,
                     } => {
                         self.batch = None;
-                        self.written.extend(report.outputs.iter().map(|o| o.page));
+                        for o in &report.outputs {
+                            self.written.insert(o.page);
+                            if o.ink_outside.sides().is_empty() {
+                                self.ink_outside.remove(&o.page);
+                            } else {
+                                self.ink_outside.insert(o.page);
+                            }
+                        }
                         let msg = (!report.errors.is_empty()).then(|| {
                             trn!(
                                 "{n} page or image failed",

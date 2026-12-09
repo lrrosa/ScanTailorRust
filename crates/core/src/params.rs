@@ -112,6 +112,20 @@ pub struct ContentOptions {
     /// `--content-box=<x>x<y>:<w>x<h>`: manual content box in pixels of the deskewed page
     /// (at the input resolution). Sets the stage to manual mode.
     pub manual_box: Option<[f64; 4]>,
+    /// Millimeters added on each side of every content box, detected or manual, within the
+    /// page: what lies there is kept too, such as accents and descenders that a tight box would
+    /// cut. The margins are added around it.
+    pub padding: f64,
+}
+
+impl ContentOptions {
+    /// The options the analysis depends on (the padding is applied to its results).
+    fn for_analysis(&self) -> Self {
+        Self {
+            padding: 0.0,
+            ..*self
+        }
+    }
 }
 
 impl Default for ContentOptions {
@@ -120,6 +134,7 @@ impl Default for ContentOptions {
             enabled: true,
             detection: DespeckleLevel::Normal,
             manual_box: None,
+            padding: 0.0,
         }
     }
 }
@@ -365,6 +380,6 @@ impl ProcessingOptions {
             || self.layout != other.layout
             || self.layout_direction != other.layout_direction
             || self.deskew != other.deskew
-            || self.content != other.content
+            || self.content.for_analysis() != other.content.for_analysis()
     }
 }

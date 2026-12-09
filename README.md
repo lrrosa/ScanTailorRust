@@ -55,7 +55,8 @@ The stages are the ones of ScanTailor:
    whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand.
 3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
    angle is not applied to a page without content.
-4. **Select content**: detection of the content box, a manual box, or a page marked blank.
+4. **Select content**: detection of the content box, a manual box, or a page marked blank;
+   optionally with some millimeters of padding around every box.
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
    (`--match-layout`).
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
@@ -201,7 +202,9 @@ the progress and the GPU in use at the bottom.
   page with the round handles, against a grid. Select Content: drag the edges, the corners or
   the inside of the box, or mark the page Blank in the panel (it is written white, with the size
   of the others). Margins: the page with its margins (green) around the content (red).
-  Output: the page as it will be written, rendered at the resolution of the screen. The mouse
+  Output: the page as it will be written, rendered at the resolution of the screen; after
+  writing, an orange mark in the list shows the pages with ink just outside their content box,
+  which may cut text. The mouse
   wheel zooms, dragging the background pans, a double click fits the page.
 - **Background analysis.** The analysis (orientation, split, deskew, content) runs on worker
   threads: the current page first, then the pages in the list on screen, then all the others
@@ -297,6 +300,7 @@ Additions:
 | `--analyze-only` | Run stages 1 to 5 and print what was found, with a warning for the images whose proportions differ from those of most (often a scan in the wrong orientation) |
 | `--json` | Machine-readable results |
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), content boxes (red), pages with margins (green) |
+| `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
 
 ### Project files
@@ -323,7 +327,8 @@ paths and the output directory are relative to the project file:
 ```
 
 The settings of a page are `rotation`, `content_box`, `blank` (no content, whatever the
-detection finds), `margins`, `color_mode` and `threshold_adjustment`.
+detection finds), `margins`, `color_mode` and `threshold_adjustment`. `options.content.padding`
+adds millimeters around every content box.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line.
@@ -347,8 +352,9 @@ one project open and offers these tools:
 | `set_page`, `set_image` | Per-page rotation, content box or blank, margins, color mode, threshold; per-image resolution, orientation, layout, manual split |
 | `set_pages` | `set_page` for a list of pages in one call: all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
 | `preview_page` | The page as it will be written, as an image, optionally zoomed into a region |
+| `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
-| `process` | Write the output files |
+| `process` | Write the output files; warnings for the pages with ink just outside their content box |
 
 Long operations (`analyze`, `process`) report progress notifications when the client asks for
 them and stop when the request is cancelled. Tool calls run one at a time; pings are answered
@@ -383,8 +389,8 @@ files and projects at paths chosen by the agent. With `--allow-dir`, only paths 
 given directories are accepted. The check is on the path as written (`.` and `..` resolved),
 not on where symbolic links point.
 
-A typical session: `new_project` → `analyze` → `list_pages`, `preview_analysis` and
-`preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
+A typical session: `new_project` → `analyze` → `preview_sheet`, `list_pages`,
+`preview_analysis` and `preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
 correct → `process` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
 (`0`, `3L`, `3R`).
 
@@ -442,6 +448,11 @@ Differences:
 - A detected skew is not applied to a page without content (found blank, or marked blank): there
   the detection measures the texture and the edges of the paper. Upstream rotates such pages.
 - A page can be marked blank, whatever the content detection finds.
+- A padding (`content.padding`, `--content-padding`, in millimeters) can be added around every
+  content box: what lies there is kept too.
+- When a page is written, ink found within 1.5 mm outside its content box, over 0.5 mm or more
+  along a side, is reported: the box may cut or leave out text there (CLI log, MCP `process` and
+  `preview_sheet`, GUI).
 - The images whose width/height differs by more than 20% from the median of all are reported
   (CLI, MCP, and in the GUI's Fix Orientation stage): often a scan in the wrong orientation.
   Upstream detects no orientation either.

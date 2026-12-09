@@ -29,8 +29,7 @@ pub fn find_content_box(
     if w == 0 || h == 0 {
         return None;
     }
-    let mut bw = binarize_wolf(gray150, (51, 51), 50, 254, 0.3, 0);
-    fill_except(&mut bw, BWColor::Black, outline150);
+    let bw = binarize_page(gray150, outline150, BWColor::Black);
     crate::debug::gray("content_gray150", gray150);
     crate::debug::binary("content_bw150", &bw);
 
@@ -60,6 +59,44 @@ pub fn find_content_box(
         return None;
     }
     Some(r)
+}
+
+/// The ink of `gray150`, a deskewed page at 150 DPI, as the detection sees it; `outside`: the
+/// color of what lies outside the page `outline150`.
+pub fn binarize_page(gray150: &GrayImage, outline150: &[PointF], outside: BWColor) -> BinaryImage {
+    let mut bw = binarize_wolf(gray150, (51, 51), 50, 254, 0.3, 0);
+    fill_except(&mut bw, outside, outline150);
+    bw
+}
+
+/// For each side of `content` (left, top, right, bottom), the number of pixels along it that
+/// have black pixels of `bw` outside it, at a distance from `skip` to `skip + depth` pixels.
+pub fn ink_outside(bw: &BinaryImage, content: Rect, skip: u32, depth: u32) -> [u32; 4] {
+    let (w, h) = (bw.width() as i32, bw.height() as i32);
+    let c = content.intersect(&Rect::of_size(w as u32, h as u32));
+    if c.is_empty() || depth == 0 {
+        return [0; 4];
+    }
+    let (skip, depth) = (skip as i32, depth as i32);
+    let black = |x: i32, y: i32| x >= 0 && y >= 0 && x < w && y < h && bw.get(x as u32, y as u32);
+    // The band outside one side: positions along the side, and distances out of it.
+    let count = |along: std::ops::Range<i32>, at: &dyn Fn(i32, i32) -> (i32, i32)| {
+        along
+            .filter(|&t| {
+                (skip..skip + depth).any(|d| {
+                    let (x, y) = at(t, d);
+                    black(x, y)
+                })
+            })
+            .count() as u32
+    };
+    let (l, t, r, b) = (c.x, c.y, c.right(), c.bottom());
+    [
+        count(t..b, &|y, d| (l - 1 - d, y)),
+        count(l..r, &|x, d| (x, t - 1 - d)),
+        count(t..b, &|y, d| (r + d, y)),
+        count(l..r, &|x, d| (x, b + d)),
+    ]
 }
 
 /// Clears black pixels connected (4-connectivity) to the image border, up to a distance of a
@@ -166,6 +203,23 @@ mod tests {
             (r.right() - 998).abs() <= 4 && (r.bottom() - 1270).abs() <= 2,
             "{r:?}"
         );
+    }
+
+    #[test]
+    fn ink_outside_counts_each_side() {
+        let mut bw = BinaryImage::new(100, 100);
+        let content = Rect::new(20, 20, 60, 60);
+        // A stroke crossing the bottom edge, 3 pixels wide, and a speck far above the top.
+        for y in 70..90 {
+            for x in 40..43 {
+                bw.set(x, y, true);
+            }
+        }
+        bw.set(50, 2, true);
+        assert_eq!(ink_outside(&bw, content, 0, 5), [0, 0, 0, 3]);
+        // Ink just beyond the edge is skipped.
+        assert_eq!(ink_outside(&bw, content, 11, 5), [0, 0, 0, 0]);
+        assert_eq!(ink_outside(&bw, content, 0, 20), [0, 1, 0, 3]);
     }
 
     #[test]

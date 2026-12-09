@@ -475,6 +475,26 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         }
     });
     hint(ui, tr!("Off: the whole page is the content."));
+    let mut padding = opts.padding;
+    ui.horizontal(|ui| {
+        ui.label(tr!("Padding:"));
+        ui.add(
+            DragValue::new(&mut padding)
+                .range(0.0..=20.0)
+                .speed(0.05)
+                .fixed_decimals(1)
+                .suffix(" mm")
+                .custom_parser(i18n::parse_number),
+        );
+    });
+    hint(
+        ui,
+        tr!(
+            "Added around every content box, inside the page: what lies there is kept too, like \
+             accents and descenders that a tight box would cut."
+        ),
+    );
+    doc.set_options(|o| o.content.padding = padding);
 }
 
 // ---- stage 5 ---------------------------------------------------------------------------------

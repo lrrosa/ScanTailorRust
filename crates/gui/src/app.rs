@@ -1790,6 +1790,29 @@ impl App {
                         }
                     });
                 }
+                let flagged: Vec<String> = report
+                    .outputs
+                    .iter()
+                    .filter(|o| !o.ink_outside.sides().is_empty())
+                    .map(|o| o.page.to_string())
+                    .collect();
+                if !flagged.is_empty() {
+                    ui.add_space(6.0);
+                    ui.colored_label(
+                        WARNING,
+                        trn!(
+                            "Ink just outside the content box, which may cut text, on {n} page \
+                             (marked in the list):",
+                            "Ink just outside the content box, which may cut text, on {n} pages \
+                             (marked in the list):",
+                            flagged.len()
+                        ),
+                    );
+                    ScrollArea::vertical()
+                        .id_salt("ink outside")
+                        .max_height(120.0)
+                        .show(ui, |ui| ui.label(flagged.join(", ")));
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button(tr!("Open Folder")).clicked() {
@@ -2092,6 +2115,16 @@ fn paint_row(
         let dot = mark + vec2((t * 6.0).cos(), (t * 6.0).sin()) * 5.0;
         painter.circle_filled(dot, 2.0, Color32::WHITE);
         ui.ctx().request_repaint_after(Duration::from_millis(50));
+    } else if stage == Stage::Output && doc.ink_outside.contains(&entry) {
+        // Written, with ink just outside the content box.
+        painter.circle_filled(mark, 8.0, WARNING);
+        painter.text(
+            mark,
+            Align2::CENTER_CENTER,
+            "!",
+            FontId::proportional(12.0),
+            Color32::WHITE,
+        );
     } else if stage == Stage::Output && doc.written.contains(&entry) {
         painter.circle_filled(mark, 8.0, DONE);
         paint_check(&painter, mark, 10.0, Stroke::new(2.0, Color32::WHITE));
