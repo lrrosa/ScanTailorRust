@@ -279,11 +279,12 @@ builds of the release workflow install updates. Debug builds read the list of re
 
 ### Languages
 
-The interface is in English, German (`de`), Spanish (`es`), Brazilian Portuguese (`pt-BR`) and
-Russian (`ru`). It starts in the language of the system, if it has it (or one of the same
-language from another country: Spanish for `es-MX`), else in English; View > Language changes it
-at once, and View > Theme picks a light or dark theme. Numbers are written in the way of the
-language (`1,5 mm` in Portuguese) and either decimal separator can be typed.
+The interface is in English, German (`de`), Spanish (`es`), French (`fr`), Italian (`it`),
+Polish (`pl`), Brazilian Portuguese (`pt-BR`) and Russian (`ru`). It starts in the language of
+the system, if it has it (or one of the same language from another country: Spanish for
+`es-MX`), else in English; View > Language changes it at once, and View > Theme picks a light or
+dark theme. Numbers are written in the way of the language (`1,5 mm` in Portuguese) and either
+decimal separator can be typed.
 
 The texts are in English in the code, inside `tr!` (or `trn!` for counts, `trc!` with a
 context), and their translations are gettext catalogs built into the program:

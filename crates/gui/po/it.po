@@ -1,0 +1,909 @@
+# Italian translation of the ScanTailor desktop application.
+# This file is distributed under the same license as ScanTailor (GPL-3.0-or-later).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: scantailor-gui\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "New project: {n} image, output to {folder}"
+msgid_plural "New project: {n} images, output to {folder}"
+msgstr[0] "Nuovo progetto: {n} immagine, output in {folder}"
+msgstr[1] "Nuovo progetto: {n} immagini, output in {folder}"
+
+msgid "{error}; using the CPU"
+msgstr "{error}; si usa la CPU"
+
+msgid "ScanTailor was updated to version {version}"
+msgstr "ScanTailor è stato aggiornato alla versione {version}"
+
+msgid "Opened {path} ({n} image)"
+msgid_plural "Opened {path} ({n} images)"
+msgstr[0] "Aperto: {path} ({n} immagine)"
+msgstr[1] "Aperto: {path} ({n} immagini)"
+
+msgid "No images found."
+msgstr "Nessuna immagine trovata."
+
+msgid "Save Project"
+msgstr "Salva progetto"
+
+msgid "ScanTailor project"
+msgstr "Progetto di ScanTailor"
+
+msgid "Saved {path}"
+msgstr "Salvato: {path}"
+
+msgid "Open Project"
+msgstr "Apri progetto"
+
+msgid "Cannot install the update: {error}"
+msgstr "Impossibile installare l'aggiornamento: {error}"
+
+msgid "All pages are up to date."
+msgstr "Tutte le pagine sono aggiornate."
+
+msgid "Output Folder"
+msgstr "Cartella di output"
+
+msgid "Cancelled after writing {n} page in {seconds} s"
+msgid_plural "Cancelled after writing {n} pages in {seconds} s"
+msgstr[0] "Annullato dopo aver scritto {n} pagina in {seconds} s"
+msgstr[1] "Annullato dopo aver scritto {n} pagine in {seconds} s"
+
+msgid "Wrote {n} page in {seconds} s"
+msgid_plural "Wrote {n} pages in {seconds} s"
+msgstr[0] "{n} pagina scritta in {seconds} s"
+msgstr[1] "{n} pagine scritte in {seconds} s"
+
+msgid "Cannot check for updates: {error}"
+msgstr "Impossibile cercare aggiornamenti: {error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "Impossibile scaricare l'aggiornamento: {error}"
+
+msgid "There is no page {page}."
+msgstr "Non esiste la pagina {page}."
+
+msgid "File"
+msgstr "File"
+
+msgid "New Project…"
+msgstr "Nuovo progetto…"
+
+msgid "Open Project…"
+msgstr "Apri progetto…"
+
+msgid "Open Recent"
+msgstr "Apri recenti"
+
+msgid "Clear List"
+msgstr "Svuota elenco"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save As…"
+msgstr "Salva con nome…"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "Fit Page"
+msgstr "Adatta pagina"
+
+msgid "double click"
+msgstr "doppio clic"
+
+msgid "Analyze All Images in the Background"
+msgstr "Analizza tutte le immagini in background"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Language"
+msgstr "Lingua"
+
+msgid "Tools"
+msgstr "Strumenti"
+
+msgid "Analyze All Images"
+msgstr "Analizza tutte le immagini"
+
+msgid "Write All Pages"
+msgstr "Scrivi tutte le pagine"
+
+msgid "Write Changed Pages"
+msgstr "Scrivi le pagine modificate"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "Le pagine mai scritte, o le cui impostazioni, analisi, layout o input sono cambiati da quando sono state scritte"
+
+msgid "Settings…"
+msgstr "Impostazioni…"
+
+msgid "Log"
+msgstr "Registro"
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "Check for Updates…"
+msgstr "Cerca aggiornamenti…"
+
+msgid "About ScanTailor…"
+msgstr "Informazioni su ScanTailor…"
+
+msgid "System Language: {language}"
+msgstr "Lingua del sistema: {language}"
+
+msgid "{gpu} ({backend}, {kind}), driver {driver} {details}"
+msgstr "{gpu} ({backend}, {kind}), driver {driver} {details}"
+
+msgid "No GPU: {error}"
+msgstr "Nessuna GPU: {error}"
+
+msgid "The GPU is turned off in the settings."
+msgstr "La GPU è disattivata nelle impostazioni."
+
+msgid "{done} of {n} image analyzed"
+msgid_plural "{done} of {n} images analyzed"
+msgstr[0] "{done} di {n} immagine analizzata"
+msgstr[1] "{done} di {n} immagini analizzate"
+
+msgid "{phase} {done} of {total}"
+msgstr "{phase} {done} di {total}"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Click to see the log"
+msgstr "Fai clic per vedere il registro"
+
+msgid "Write all pages"
+msgstr "Scrivi tutte le pagine"
+
+msgid "Analyze all images"
+msgstr "Analizza tutte le immagini"
+
+msgid "No project is open."
+msgstr "Nessun progetto aperto."
+
+msgid "Split, deskew, crop and binarize scanned pages."
+msgstr "Divide, raddrizza, ritaglia e binarizza pagine scansionate."
+
+msgid "or drop images, folders or a project file here"
+msgstr "oppure trascina qui immagini, cartelle o un file di progetto"
+
+msgid "Recent projects"
+msgstr "Progetti recenti"
+
+msgid "Save the changes to “{name}”?"
+msgstr "Salvare le modifiche a “{name}”?"
+
+msgid "They will be lost if you do not save them."
+msgstr "Andranno perse se non le salvi."
+
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "ScanTailor si chiude per installare l'aggiornamento, poi si riavvia."
+
+msgid "Quit Without Saving"
+msgstr "Esci senza salvare"
+
+msgid "Update Without Saving"
+msgstr "Aggiorna senza salvare"
+
+msgid "Don't Save"
+msgstr "Non salvare"
+
+msgid "New Project"
+msgstr "Nuovo progetto"
+
+msgid "Scanned images"
+msgstr "Immagini scansionate"
+
+msgid "Add folders of scans, or image files."
+msgstr "Aggiungi cartelle di scansioni o file di immagine."
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Add Folder…"
+msgstr "Aggiungi cartella…"
+
+msgid "Add Images…"
+msgstr "Aggiungi immagini…"
+
+msgid "{n} image"
+msgid_plural "{n} images"
+msgstr[0] "{n} immagine"
+msgstr[1] "{n} immagini"
+
+msgid "Output folder"
+msgstr "Cartella di output"
+
+msgid "Browse…"
+msgstr "Sfoglia…"
+
+msgid "Resolution of the images that do not record one:"
+msgstr "Risoluzione delle immagini che non la indicano:"
+
+msgid "Create"
+msgstr "Crea"
+
+msgid "Add Folders"
+msgstr "Aggiungi cartelle"
+
+msgid "Add Images"
+msgstr "Aggiungi immagini"
+
+msgid "Images"
+msgstr "Immagini"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Image processing"
+msgstr "Elaborazione delle immagini"
+
+msgid "GPU when available"
+msgstr "GPU quando disponibile"
+
+msgid "CPU only"
+msgstr "Solo CPU"
+
+msgid "In use: {gpu} ({backend})"
+msgstr "In uso: {gpu} ({backend})"
+
+msgid "In use: the CPU"
+msgstr "In uso: la CPU"
+
+msgid "Images processed at the same time:"
+msgstr "Immagini elaborate contemporaneamente:"
+
+msgid "automatic ({n})"
+msgstr "automatico ({n})"
+
+msgid "Pages are being written: wait or cancel to change these."
+msgstr "Ci sono pagine in scrittura: attendi o annulla per cambiare queste opzioni."
+
+msgid "Analyze all images in the background"
+msgstr "Analizza tutte le immagini in background"
+
+msgid "Updates"
+msgstr "Aggiornamenti"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "Cerca aggiornamenti all'avvio di ScanTailor"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Processing on the GPU {gpu}, {n} image at a time"
+msgid_plural "Processing on the GPU {gpu}, {n} images at a time"
+msgstr[0] "Elaborazione sulla GPU {gpu}, {n} immagine alla volta"
+msgstr[1] "Elaborazione sulla GPU {gpu}, {n} immagini alla volta"
+
+msgid "Processing on the CPU, {n} image at a time"
+msgid_plural "Processing on the CPU, {n} images at a time"
+msgstr[0] "Elaborazione sulla CPU, {n} immagine alla volta"
+msgstr[1] "Elaborazione sulla CPU, {n} immagini alla volta"
+
+msgid "About ScanTailor"
+msgstr "Informazioni su ScanTailor"
+
+msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+msgstr "Una versione in Rust di ScanTailor Universal: post-elaborazione di pagine scansionate."
+
+msgid "License: GNU GPL version 3 or later."
+msgstr "Licenza: GNU GPL versione 3 o successiva."
+
+msgid "GPU: not used"
+msgstr "GPU: non usata"
+
+msgid "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}"
+msgstr "Operazioni sulla GPU: {gpu}, sulla CPU: {cpu}, ripieghi dalla GPU alla CPU: {fallbacks}"
+
+msgid "Keyboard and mouse"
+msgstr "Tastiera e mouse"
+
+msgid "previous / next page"
+msgstr "pagina precedente / successiva"
+
+msgid "first / last page"
+msgstr "prima / ultima pagina"
+
+msgid "Ctrl+click, Shift+click"
+msgstr "Ctrl+clic, Shift+clic"
+
+msgid "select pages in the list"
+msgstr "seleziona pagine nell'elenco"
+
+msgid "Mouse wheel"
+msgstr "Rotellina del mouse"
+
+msgid "zoom"
+msgstr "zoom"
+
+msgid "Drag"
+msgstr "Trascina"
+
+msgid "move the page (or the handle under the pointer)"
+msgstr "sposta la pagina (o la maniglia sotto il puntatore)"
+
+msgid "Double click"
+msgstr "Doppio clic"
+
+msgid "fit the page in the window"
+msgstr "adatta la pagina alla finestra"
+
+msgid "new, open, save"
+msgstr "nuovo, apri, salva"
+
+msgid "Checking for Updates"
+msgstr "Ricerca di aggiornamenti"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "Richiesta dell'ultima versione a GitHub…"
+
+msgid "A New Version of ScanTailor"
+msgstr "Una nuova versione di ScanTailor"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "ScanTailor {new} è disponibile. Hai la versione {current}."
+
+msgid "What's new in this version"
+msgstr "Novità di questa versione"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason} Scarica la nuova versione dalla sua pagina."
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "Ci sono pagine in scrittura: attendi o annulla per aggiornare."
+
+msgid "Update Now"
+msgstr "Aggiorna ora"
+
+msgid "Open Download Page"
+msgstr "Apri la pagina di download"
+
+msgid "Later"
+msgstr "Più tardi"
+
+msgid "Skip This Version"
+msgstr "Salta questa versione"
+
+msgid "Updating ScanTailor"
+msgstr "Aggiornamento di ScanTailor"
+
+msgid "Preparing version {version}…"
+msgstr "Preparazione della versione {version}…"
+
+msgid "Downloading version {version}…"
+msgstr "Download della versione {version}…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} di {total} MB"
+
+msgid "Cancelled"
+msgstr "Annullato"
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "{n} page written to {folder} in {seconds} s."
+msgid_plural "{n} pages written to {folder} in {seconds} s."
+msgstr[0] "{n} pagina scritta in {folder} ({seconds} s)."
+msgstr[1] "{n} pagine scritte in {folder} ({seconds} s)."
+
+msgid "{n} error:"
+msgid_plural "{n} errors:"
+msgstr[0] "{n} errore:"
+msgstr[1] "{n} errori:"
+
+msgid "analysis"
+msgstr "analisi"
+
+msgid "output"
+msgstr "output"
+
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "Inchiostro appena fuori dal riquadro del contenuto, che potrebbe tagliare del testo, su {n} pagina (segnata nell'elenco):"
+msgstr[1] "Inchiostro appena fuori dal riquadro del contenuto, che potrebbe tagliare del testo, su {n} pagine (segnate nell'elenco):"
+
+msgid "Open Folder"
+msgstr "Apri cartella"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Clear"
+msgstr "Svuota"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Light"
+msgstr "Chiaro"
+
+msgid "Dark"
+msgstr "Scuro"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "ScanTailor è aggiornato"
+
+msgid "Version {version} is the latest one."
+msgstr "La versione {version} è la più recente."
+
+msgid "Something went wrong"
+msgstr "Qualcosa è andato storto"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n} pagina"
+msgstr[1] "{n} pagine"
+
+msgid "Sort the pages to find those that need a look"
+msgstr "Ordina le pagine per trovare quelle da controllare"
+
+msgid "left"
+msgstr "sinistra"
+
+msgid "right"
+msgstr "destra"
+
+msgid "File order"
+msgstr "Ordine dei file"
+
+msgid "Deskew angle"
+msgstr "Angolo di inclinazione"
+
+msgid "Skew confidence"
+msgstr "Affidabilità dell'inclinazione"
+
+msgid "Content width"
+msgstr "Larghezza del contenuto"
+
+msgid "Content height"
+msgstr "Altezza del contenuto"
+
+msgid "Untitled"
+msgstr "Senza titolo"
+
+msgid "{n} page or image failed"
+msgid_plural "{n} pages or images failed"
+msgstr[0] "{n} pagina o immagine non riuscita"
+msgstr[1] "{n} pagine o immagini non riuscite"
+
+msgid ""
+"Cannot process this image:\n"
+"{error}"
+msgstr ""
+"Impossibile elaborare questa immagine:\n"
+"{error}"
+
+msgid "Loading…"
+msgstr "Caricamento…"
+
+msgid "Waiting…"
+msgstr "In attesa…"
+
+msgid "Updating…"
+msgstr "Aggiornamento…"
+
+msgid "No content (blank page)"
+msgstr "Nessun contenuto (pagina bianca)"
+
+msgid "Cannot render: {error}"
+msgstr "Impossibile creare l'anteprima: {error}"
+
+msgid "Rendering…"
+msgstr "Creazione dell'anteprima…"
+
+msgid "Right click to remove this area"
+msgstr "Clic destro per rimuovere quest'area"
+
+msgid "Remove this area"
+msgstr "Rimuovi quest'area"
+
+msgid ""
+"Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
+"\n"
+"Opens a project file, or makes a new project from images and folders of images.\n"
+"\n"
+"Options:\n"
+"  --accel auto|cpu|gpu   where the heavy image work runs (default: as in the settings)\n"
+"  --jobs N               images processed at the same time\n"
+"  --output DIR           output folder of a new project (default: out, next to the images)\n"
+"  --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              page to show: 3, 3L or 3R (images are counted from 0)\n"
+"  --lang CODE            language of the interface: {languages}\n"
+"                         (default: as chosen in the View menu, or the one of the system)\n"
+"  --size WxH             size of the window, in points\n"
+"  --screenshot FILE.png  once the page is shown, save a picture of the window and quit\n"
+"  -h, --help             print this help\n"
+"  -V, --version          print the version\n"
+msgstr ""
+"Uso: scantailor-gui [OPZIONI] [PROGETTO.json | IMMAGINI E CARTELLE...]\n"
+"\n"
+"Apre un file di progetto, o crea un nuovo progetto da immagini e cartelle di immagini.\n"
+"\n"
+"Opzioni:\n"
+"  --accel auto|cpu|gpu   dove si svolge il lavoro pesante sulle immagini (predefinito:\n"
+"                         come nelle impostazioni)\n"
+"  --jobs N               immagini elaborate contemporaneamente\n"
+"  --output CARTELLA      cartella di output di un nuovo progetto (predefinito: out,\n"
+"                         accanto alle immagini)\n"
+"  --stage N              fase da mostrare: da 1 a 6, o un nome (orientation, split,\n"
+"                         deskew, content, margins, output)\n"
+"  --page ID              pagina da mostrare: 3, 3L o 3R (le immagini si contano da 0)\n"
+"  --lang CODICE          lingua dell'interfaccia: {languages}\n"
+"                         (predefinita: scelta nel menu Visualizza, o quella del sistema)\n"
+"  --size LxA             dimensione della finestra, in punti\n"
+"  --screenshot FILE.png  quando la pagina è mostrata, salva un'immagine della finestra\n"
+"                         ed esce\n"
+"  -h, --help             mostra questo aiuto\n"
+"  -V, --version          mostra la versione\n"
+
+msgid "invalid {option} {value} (see --help)"
+msgstr "valore non valido per {option}: {value} (vedi --help)"
+
+msgid "{option} needs a value (see --help)"
+msgstr "{option} richiede un valore (vedi --help)"
+
+msgid "unknown option {option} (see --help)"
+msgstr "opzione sconosciuta: {option} (vedi --help)"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui: impossibile avviare la nuova versione: {error}"
+
+msgid "scantailor-gui: cannot open the window: {error}"
+msgstr "scantailor-gui: impossibile aprire la finestra: {error}"
+
+msgid "Apply to {n} selected"
+msgid_plural "Apply to {n} selected"
+msgstr[0] "Applica a {n} selezionata"
+msgstr[1] "Applica a {n} selezionate"
+
+msgid "none"
+msgstr "nessuna"
+
+msgid "90° clockwise"
+msgstr "90° in senso orario"
+
+msgid "90° counter-clockwise"
+msgstr "90° in senso antiorario"
+
+msgid "This image"
+msgstr "Questa immagine"
+
+msgid "Rotate left"
+msgstr "Ruota a sinistra"
+
+msgid "Rotate right"
+msgstr "Ruota a destra"
+
+msgid "Reset"
+msgstr "Ripristina"
+
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "Torna all'orientamento trovato nel testo, oppure a quello di tutte le immagini"
+
+msgid "Rotation: {angle}"
+msgstr "Rotazione: {angle}"
+
+msgid "Found in the text of the image."
+msgstr "Trovato nel testo dell'immagine."
+
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "Il suo rapporto larghezza/altezza ({aspect}) è diverso da quello della maggior parte delle immagini ({median}): controllane l'orientamento."
+
+msgid "Apply to all images"
+msgstr "Applica a tutte le immagini"
+
+msgid "All images"
+msgstr "Tutte le immagini"
+
+msgid "Find the orientation in the text"
+msgstr "Trova l'orientamento dal testo"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "Ruota le immagini le cui righe di testo vanno verso l'alto o verso il basso, o che sono capovolte. Le immagini con poco testo mantengono l'orientamento applicato a tutte le immagini."
+
+msgctxt "layout"
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "One page"
+msgstr "Una pagina"
+
+msgid "One page with offcut"
+msgstr "Una pagina con scarto"
+
+msgid "Two pages"
+msgstr "Due pagine"
+
+msgid "Split line: set by hand."
+msgstr "Linea di taglio: impostata a mano."
+
+msgid "Detect again"
+msgstr "Rileva di nuovo"
+
+msgid "Split line: detected."
+msgstr "Linea di taglio: rilevata."
+
+msgid "Split line: not detected yet."
+msgstr "Linea di taglio: non ancora rilevata."
+
+msgid "Drag a line or its ends in the view to move it."
+msgstr "Trascina una linea o le sue estremità nella vista per spostarla."
+
+msgid "Apply layout to all images"
+msgstr "Applica il layout a tutte le immagini"
+
+msgid "Use this split line for all images"
+msgstr "Usa questa linea di taglio per tutte le immagini"
+
+msgid "For scans taken with the same setup."
+msgstr "Per scansioni fatte con la stessa configurazione."
+
+msgid "Page order:"
+msgstr "Ordine delle pagine:"
+
+msgid "Left to right"
+msgstr "Da sinistra a destra"
+
+msgid "Right to left"
+msgstr "Da destra a sinistra"
+
+msgid "This page"
+msgstr "Questa pagina"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "Manual"
+msgstr "Manuale"
+
+msgid "Rotation:"
+msgstr "Rotazione:"
+
+msgid "Detected: {angle}° (confidence {confidence})"
+msgstr "Rilevato: {angle}° (affidabilità {confidence})"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "Rilevato: {angle}° (affidabilità {confidence}), non applicato a una pagina senza contenuto"
+
+msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
+msgstr "Rilevato: {angle}° (affidabilità {confidence}, troppo bassa per applicarlo)"
+
+msgid "Detected: not yet."
+msgstr "Rilevato: non ancora."
+
+msgid "Drag the round handles in the view to rotate the page."
+msgstr "Trascina le maniglie rotonde nella vista per ruotare la pagina."
+
+msgid "Apply to all pages"
+msgstr "Applica a tutte le pagine"
+
+msgid "All pages"
+msgstr "Tutte le pagine"
+
+msgid "Largest angle searched:"
+msgstr "Angolo massimo cercato:"
+
+msgid "Off"
+msgstr "Disattivata"
+
+msgid "Cautious"
+msgstr "Prudente"
+
+msgid "Normal"
+msgstr "Normale"
+
+msgid "Aggressive"
+msgstr "Aggressiva"
+
+msgid "Blank"
+msgstr "Pagina bianca"
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "Pagina bianca: scritta tutta bianca, con le dimensioni delle altre pagine, e non raddrizzata."
+
+msgid "Content: {width} × {height} mm, at {x}, {y} mm"
+msgstr "Contenuto: {width} × {height} mm, in {x}; {y} mm"
+
+msgid "No content found: a blank page."
+msgstr "Nessun contenuto trovato: pagina bianca."
+
+msgid "Not analyzed yet."
+msgstr "Non ancora analizzata."
+
+msgid "Drag the edges, the corners or the inside of the box in the view."
+msgstr "Trascina i bordi, gli angoli o l'interno del riquadro nella vista."
+
+msgid "Detection"
+msgstr "Rilevazione"
+
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Disattivata: tutta la pagina è il contenuto, o solo la carta quando un bordo scuro la circonda."
+
+msgid "Padding:"
+msgstr "Margine extra:"
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "Aggiunto attorno a ogni riquadro del contenuto, dentro la pagina: anche ciò che vi si trova viene conservato, come gli accenti e i discendenti che un riquadro stretto taglierebbe."
+
+msgid "Top"
+msgstr "Sopra"
+
+msgid "Bottom"
+msgstr "Sotto"
+
+msgid "Left"
+msgstr "Sinistra"
+
+msgid "Right"
+msgstr "Destra"
+
+msgid "Same margin on every side"
+msgstr "Stesso margine su tutti i lati"
+
+msgid "Use the margins of all pages"
+msgstr "Usa i margini di tutte le pagine"
+
+msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
+msgstr "Pagina: {width} × {height} mm, {columns} × {rows} pixel"
+
+msgid "Give all pages the size of the largest one"
+msgstr "Dai a tutte le pagine le dimensioni della più grande"
+
+msgid "Alignment of the content on larger pages:"
+msgstr "Allineamento del contenuto sulle pagine più grandi:"
+
+msgid "Keep the horizontal position on the paper"
+msgstr "Mantieni la posizione orizzontale sulla carta"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "La larghezza in più va a sinistra e a destra del contenuto nella proporzione della carta alla sua sinistra e alla sua destra nella scansione"
+
+msgid "Keep the vertical position on the paper"
+msgstr "Mantieni la posizione verticale sulla carta"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "L'altezza in più va sopra e sotto il contenuto nella proporzione della carta sopra e sotto di esso nella scansione"
+
+msgid "Black and white"
+msgstr "Bianco e nero"
+
+msgid "Color / grayscale"
+msgstr "Colore / scala di grigi"
+
+msgid "Mixed"
+msgstr "Misto"
+
+msgid "None"
+msgstr "Nessuna"
+
+msgid "Thickness:"
+msgstr "Spessore:"
+
+msgid "File: {name}"
+msgstr "File: {name}"
+
+msgid "written"
+msgstr "scritto"
+
+msgid "written, before the last changes"
+msgstr "scritto prima delle ultime modifiche"
+
+msgid "written, but the file is gone"
+msgstr "scritto, ma il file non c'è più"
+
+msgid "Write this page"
+msgstr "Scrivi questa pagina"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "Aree riempite di bianco (macchie, fori, timbri): {count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "Tieni premuto Ctrl e trascina sulla pagina per aggiungerne una; fai clic destro su un'area per rimuoverla."
+
+msgid "Remove the areas of this page"
+msgstr "Rimuovi le aree di questa pagina"
+
+msgid "Resolution:"
+msgstr "Risoluzione:"
+
+msgid "Threshold:"
+msgstr "Soglia:"
+
+msgid "Window:"
+msgstr "Finestra:"
+
+msgid "Coefficient:"
+msgstr "Coefficiente:"
+
+msgid "Suggested values"
+msgstr "Valori suggeriti"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "Finestra di {window} px, coefficiente {coef}"
+
+msgid "Despeckle:"
+msgstr "Rimozione macchie:"
+
+msgid "White margins (color pages)"
+msgstr "Margini bianchi (pagine a colori)"
+
+msgid "Even out the illumination"
+msgstr "Uniforma l'illuminazione"
+
+msgid "Format:"
+msgstr "Formato:"
+
+msgid "Folder:"
+msgstr "Cartella:"
+
+msgid "Change…"
+msgstr "Cambia…"
+
+msgid "Fix Orientation"
+msgstr "Correggi orientamento"
+
+msgid "Split Pages"
+msgstr "Dividi pagine"
+
+msgid "Deskew"
+msgstr "Raddrizza"
+
+msgid "Select Content"
+msgstr "Seleziona contenuto"
+
+msgid "Margins"
+msgstr "Margini"
+
+msgid "Output"
+msgstr "Output"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "Questa copia di ScanTailor è stata compilata dai sorgenti."
+
+msgid "The release has no download for this system."
+msgstr "La release non ha un download per questo sistema."
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "ScanTailor non può scrivere in {folder}."
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "ScanTailor non riesce a capire dove è installato: {error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "La release non ha un checksum per {file}."
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "Il download è danneggiato: il suo checksum non corrisponde a quello della release."
+
+msgid "Starting"
+msgstr "Avvio"
+
+msgid "Analyzing"
+msgstr "Analisi"
+
+msgid "Writing"
+msgstr "Scrittura"
+
+msgid "Cancelling"
+msgstr "Annullamento"
+
+msgid "internal error (see the log)"
+msgstr "errore interno (vedi il registro)"

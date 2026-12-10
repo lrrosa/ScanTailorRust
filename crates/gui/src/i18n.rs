@@ -57,6 +57,36 @@ pub const LANGUAGES: &[Language] = &[
         decimal_point: ',',
     },
     Language {
+        code: "fr",
+        name: "Français",
+        po: include_str!("../po/fr.po"),
+        plural: |n| usize::from(n > 1),
+        decimal_point: ',',
+    },
+    Language {
+        code: "it",
+        name: "Italiano",
+        po: include_str!("../po/it.po"),
+        plural: |n| usize::from(n != 1),
+        decimal_point: ',',
+    },
+    Language {
+        code: "pl",
+        name: "Polski",
+        po: include_str!("../po/pl.po"),
+        // One for 1 alone; a few for 2–4, 22–24…; many for the rest, 12–14 and 21 included.
+        plural: |n| {
+            if n == 1 {
+                0
+            } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+                1
+            } else {
+                2
+            }
+        },
+        decimal_point: ',',
+    },
+    Language {
         code: "pt-BR",
         name: "Português (Brasil)",
         po: include_str!("../po/pt_BR.po"),
@@ -751,6 +781,27 @@ msgstr "Duas\nlinhas"
     }
 
     #[test]
+    fn polish_plurals() {
+        let pl = LANGUAGES.iter().position(|l| l.code == "pl").unwrap();
+        let page = |n| translation_in(pl, "", "{n} page", Some(n)).unwrap();
+        for (n, form) in [
+            (0, "{n} stron"),
+            (1, "{n} strona"),
+            (2, "{n} strony"),
+            (4, "{n} strony"),
+            (5, "{n} stron"),
+            (12, "{n} stron"),
+            (21, "{n} stron"),
+            (22, "{n} strony"),
+            (101, "{n} stron"),
+            (112, "{n} stron"),
+            (122, "{n} strony"),
+        ] {
+            assert_eq!(page(n), form, "n = {n}");
+        }
+    }
+
+    #[test]
     fn russian_plurals() {
         let ru = LANGUAGES.iter().position(|l| l.code == "ru").unwrap();
         let page = |n| translation_in(ru, "", "{n} page", Some(n)).unwrap();
@@ -795,6 +846,9 @@ msgstr "Duas\nlinhas"
         assert_eq!(code("es-MX"), Some("es"));
         assert_eq!(code("de_AT.UTF-8"), Some("de"));
         assert_eq!(code("ru-RU"), Some("ru"));
+        assert_eq!(code("fr-CA"), Some("fr"));
+        assert_eq!(code("it_CH.UTF-8"), Some("it"));
+        assert_eq!(code("pl-PL"), Some("pl"));
         assert_eq!(code("C"), None);
         assert_eq!(code(""), None);
     }

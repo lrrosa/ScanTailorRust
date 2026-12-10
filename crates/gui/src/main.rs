@@ -303,6 +303,6 @@ mod tests {
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--lang", "xx"]).is_err());
         assert!(parse(&["--help"]).unwrap().help);
-        assert!(usage().contains("en, de, es, pt-BR, ru"));
+        assert!(usage().contains("en, de, es, fr, it, pl, pt-BR, ru"));
     }
 }
