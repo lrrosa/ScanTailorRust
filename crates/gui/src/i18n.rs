@@ -11,7 +11,8 @@
 //! To add a language, copy `po/scantailor-gui.pot` to `po/<code>.po`, translate it (Poedit and
 //! the like edit these files), and add it to [`LANGUAGES`]. The tests check that each catalog
 //! translates every text of the code, with the same `{names}`, in characters the fonts of the
-//! interface have, and that the template is up to date.
+//! interface have (egui's, and the fonts of the system for Chinese, Japanese and Korean: see
+//! `fonts.rs`), and that the template is up to date.
 
 use std::collections::HashMap;
 use std::fmt::{Display, Write as _};
@@ -405,12 +406,13 @@ fn unquote(s: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
     use eframe::egui;
 
     use super::*;
+    use crate::fonts;
 
     const TEMPLATE: &str = "po/scantailor-gui.pot";
     const TEMPLATE_HEADER: &str = r#"# Template of the translations of the ScanTailor desktop application.
@@ -829,20 +831,32 @@ msgstr "Duas\nlinhas"
         );
     }
 
-    /// The characters outside ASCII in the texts of the interface must be in the default fonts:
-    /// a missing one shows as a box.
+    /// The characters outside ASCII in the texts of the interface must be in the fonts built into
+    /// the program (egui's), or be Chinese, Japanese or Korean, which come from the fonts of the
+    /// system (`fonts.rs`): a missing one shows as a box. Where the system has fonts for these
+    /// languages, as Windows and macOS do, they must have the characters too.
     #[test]
     fn texts_have_glyphs() {
+        // egui's fonts, without those of the system.
         let ctx = egui::Context::default();
         let font = egui::FontId::proportional(14.0);
         let mut problems = Vec::new();
-        let mut check = |what: &str, text: &str| {
+        // The characters left to the fonts of the system, by language: where each is.
+        let mut from_system: BTreeMap<&str, BTreeMap<char, String>> = BTreeMap::new();
+        let mut check = |lang: &'static str, what: &str, text: &str| {
             for c in text.chars().filter(|c| !c.is_ascii()) {
-                if !ctx.fonts_mut(|f| f.has_glyph(&font, c)) {
-                    problems.push(format!(
-                        "{what}: no glyph for U+{:04X} in {text:?}",
-                        c as u32
-                    ));
+                if ctx.fonts_mut(|f| f.has_glyph(&font, c)) {
+                    continue;
+                }
+                let place = format!("{what}: U+{:04X} in {text:?}", c as u32);
+                if fonts::from_system(c) {
+                    from_system
+                        .entry(lang)
+                        .or_default()
+                        .entry(c)
+                        .or_insert(place);
+                } else {
+                    problems.push(format!("{place} is in no font of the program"));
                 }
             }
         };
@@ -850,18 +864,32 @@ msgstr "Duas\nlinhas"
         for (file, source) in sources() {
             for line in source.lines().filter(|l| !l.trim_start().starts_with("//")) {
                 for s in line.split('"').skip(1).step_by(2) {
-                    check(&file, s);
+                    check("en", &file, s);
                 }
             }
         }
         for lang in LANGUAGES {
-            check(lang.code, lang.name);
+            check(lang.code, lang.code, lang.name);
             for e in parse_po(lang.po).unwrap_or_default() {
                 if e.id.is_empty() {
                     continue;
                 }
                 for f in &e.forms {
-                    check(lang.code, f);
+                    check(lang.code, lang.code, f);
+                }
+            }
+        }
+        // The fonts of the system, chosen as for each language.
+        for (lang, chars) in from_system {
+            let ctx = egui::Context::default();
+            fonts::SystemFonts::install(&ctx, lang);
+            if !fonts::has_cjk(&ctx) {
+                eprintln!("{lang}: no font of the system for Chinese, Japanese and Korean");
+                continue;
+            }
+            for (c, place) in chars {
+                if !ctx.fonts_mut(|f| f.has_glyph(&font, c)) {
+                    problems.push(format!("{place} is in no font of the system"));
                 }
             }
         }

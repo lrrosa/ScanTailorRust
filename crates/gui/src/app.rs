@@ -19,6 +19,7 @@ use scantailor_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::doc::{Doc, Order};
+use crate::fonts::SystemFonts;
 use crate::i18n::{self, Language, tr, trn};
 use crate::interact;
 use crate::panels::{self, Action};
@@ -252,6 +253,8 @@ pub struct App {
     goto_page: Option<PageId>,
     /// The language comes from the command line, not from the settings.
     lang_override: bool,
+    /// The fonts of the system for the characters egui lacks, chosen for the language.
+    fonts: SystemFonts,
     shot: Option<Shot>,
     updater: Updater,
     /// A new version found when the program started, offered once no dialog is open.
@@ -276,6 +279,7 @@ impl App {
             .or_else(|| settings.language.as_deref().and_then(i18n::find))
             .unwrap_or_else(i18n::system);
         i18n::set_language(lang);
+        let fonts = SystemFonts::install(&cc.egui_ctx, lang.code);
         cc.egui_ctx.all_styles_mut(|s| {
             s.number_formatter = egui::style::NumberFormatter::new(i18n::format_number);
         });
@@ -324,6 +328,7 @@ impl App {
             title: String::new(),
             goto_page: startup.page,
             lang_override: startup.lang.is_some(),
+            fonts,
             shot: startup.screenshot.map(|path| Shot {
                 path,
                 started: Instant::now(),
@@ -1049,6 +1054,7 @@ impl App {
             self.settings.language = choice.map(|l| l.code.to_string());
             self.lang_override = false;
             i18n::set_language(choice.unwrap_or(system));
+            self.fonts.follow(ui.ctx(), i18n::current().code);
             ui.ctx().request_repaint();
         }
     }

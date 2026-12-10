@@ -33,6 +33,11 @@ eframe = { version = "0.38", default-features = false, features = [
     "wayland",
     "x11",
 ] }
+# The fonts of the system for the characters egui's own lack: Chinese, Japanese and Korean (see
+# src/fonts.rs). eframe's `system_fonts` feature would install it too, but with the language of
+# the system; the GUI installs it itself, with the language of the interface. Same version as
+# eframe.
+egui_system_font_provider = "0.38"
 rfd = "0.18"
 # The language of the system, for the interface.
 sys-locale = "0.3"

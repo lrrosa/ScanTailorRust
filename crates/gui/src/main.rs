@@ -5,6 +5,7 @@
 
 mod app;
 mod doc;
+mod fonts;
 mod i18n;
 mod interact;
 mod panels;
@@ -222,6 +223,9 @@ fn main() -> ExitCode {
         persist_window: !shot && args.size.is_none(),
         // Screenshots must not depend on (or change) what the user's runs remember.
         persistence_path: shot.then(|| std::env::temp_dir().join("scantailor-gui-screenshot")),
+        // The application installs the fonts of the system itself, for the language of the
+        // interface (fonts.rs).
+        system_font_fallback: false,
         ..Default::default()
     };
     let startup = args.startup;

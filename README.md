@@ -291,9 +291,19 @@ to `po/<code>.po`, translate it (with Poedit, for example), and add the language
 in `crates/gui/src/i18n.rs`, with its plural rule and decimal separator. The tests fail when a
 catalog lacks a text of the code, keeps one the code no longer has, or changes its `{names}`,
 and when the template is out of date; after changing texts, update it with
-`SCANTAILOR_UPDATE_POT=1 cargo test -p scantailor-gui template`. A language whose letters the
-default fonts lack (Chinese, Japanese or Arabic, for example) will also need a font that has
-them; a test checks that every character of the catalogs has a glyph.
+`SCANTAILOR_UPDATE_POT=1 cargo test -p scantailor-gui template`.
+
+The fonts built into the program (egui's) cover Latin, Greek and Cyrillic. Chinese, Japanese and
+Korean, in a catalog or in the name of a file or folder, are drawn with the fonts of the system,
+looked up when a text first needs them (`crates/gui/src/fonts.rs`): Windows and macOS have them,
+and Linux has them with Noto Sans CJK (the `fonts-noto-cjk` package of Debian and Ubuntu,
+`noto-fonts-cjk` of Arch), for example. Since the three languages draw some of the same
+ideographs differently, the fonts are those of the language of the interface when it is one of
+them, else of the first of them among the languages of the system. A test checks that every
+character of the catalogs is in the fonts of the program or is Chinese, Japanese or Korean, and
+then, where the system has fonts for these, in them too. A language in another script the
+built-in fonts lack (Arabic or Hindi, for example) fails that test: it would first need to be
+tried in the interface.
 
 ## Command line
 
