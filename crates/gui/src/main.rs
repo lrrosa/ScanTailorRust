@@ -46,8 +46,8 @@ Options:
   --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,
                          content, margins, output)
   --page ID              page to show: 3, 3L or 3R (images are counted from 0)
-  --lang CODE            language of the interface: {languages} (default: as chosen in
-                         the View menu, or the one of the system)
+  --lang CODE            language of the interface: {languages}
+                         (default: as chosen in the View menu, or the one of the system)
   --size WxH             size of the window, in points
   --screenshot FILE.png  once the page is shown, save a picture of the window and quit
   -h, --help             print this help
@@ -303,6 +303,6 @@ mod tests {
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--lang", "xx"]).is_err());
         assert!(parse(&["--help"]).unwrap().help);
-        assert!(usage().contains("en, pt-BR"));
+        assert!(usage().contains("en, de, es, pt-BR, ru"));
     }
 }

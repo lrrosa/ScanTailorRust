@@ -279,14 +279,15 @@ builds of the release workflow install updates. Debug builds read the list of re
 
 ### Languages
 
-The interface is in English and Brazilian Portuguese (`pt-BR`). It starts in the language of
-the system, if it has it, else in English; View > Language changes it at once, and View > Theme
-picks a light or dark theme. Numbers are written in the way of the language (`1,5 mm` in
-Portuguese) and either decimal separator can be typed.
+The interface is in English, German (`de`), Spanish (`es`), Brazilian Portuguese (`pt-BR`) and
+Russian (`ru`). It starts in the language of the system, if it has it (or one of the same
+language from another country: Spanish for `es-MX`), else in English; View > Language changes it
+at once, and View > Theme picks a light or dark theme. Numbers are written in the way of the
+language (`1,5 mm` in Portuguese) and either decimal separator can be typed.
 
 The texts are in English in the code, inside `tr!` (or `trn!` for counts, `trc!` with a
 context), and their translations are gettext catalogs built into the program:
-`crates/gui/po/pt_BR.po`. To add a language, copy the template `crates/gui/po/scantailor-gui.pot`
+`crates/gui/po/<language>.po`. To add a language, copy the template `crates/gui/po/scantailor-gui.pot`
 to `po/<code>.po`, translate it (with Poedit, for example), and add the language to `LANGUAGES`
 in `crates/gui/src/i18n.rs`, with its plural rule and decimal separator. The tests fail when a
 catalog lacks a text of the code, keeps one the code no longer has, or changes its `{names}`,

@@ -43,10 +43,40 @@ pub const LANGUAGES: &[Language] = &[
         decimal_point: '.',
     },
     Language {
+        code: "de",
+        name: "Deutsch",
+        po: include_str!("../po/de.po"),
+        plural: |n| usize::from(n != 1),
+        decimal_point: ',',
+    },
+    Language {
+        code: "es",
+        name: "Español",
+        po: include_str!("../po/es.po"),
+        plural: |n| usize::from(n != 1),
+        decimal_point: ',',
+    },
+    Language {
         code: "pt-BR",
         name: "Português (Brasil)",
         po: include_str!("../po/pt_BR.po"),
         plural: |n| usize::from(n > 1),
+        decimal_point: ',',
+    },
+    Language {
+        code: "ru",
+        name: "Русский",
+        po: include_str!("../po/ru.po"),
+        // One for 1, 21, 31…; a few for 2–4, 22–24…; many for the rest, 11–14 included.
+        plural: |n| {
+            if n % 10 == 1 && n % 100 != 11 {
+                0
+            } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+                1
+            } else {
+                2
+            }
+        },
         decimal_point: ',',
     },
 ];
@@ -721,6 +751,31 @@ msgstr "Duas\nlinhas"
     }
 
     #[test]
+    fn russian_plurals() {
+        let ru = LANGUAGES.iter().position(|l| l.code == "ru").unwrap();
+        let page = |n| translation_in(ru, "", "{n} page", Some(n)).unwrap();
+        for (n, form) in [
+            (0, "{n} страниц"),
+            (1, "{n} страница"),
+            (2, "{n} страницы"),
+            (4, "{n} страницы"),
+            (5, "{n} страниц"),
+            (11, "{n} страниц"),
+            (12, "{n} страниц"),
+            (14, "{n} страниц"),
+            (21, "{n} страница"),
+            (22, "{n} страницы"),
+            (25, "{n} страниц"),
+            (101, "{n} страница"),
+            (111, "{n} страниц"),
+            (112, "{n} страниц"),
+            (122, "{n} страницы"),
+        ] {
+            assert_eq!(page(n), form, "n = {n}");
+        }
+    }
+
+    #[test]
     fn fills_in_values() {
         assert_eq!(
             fill("{done} of {total}", &[("total", &10), ("done", &3)]),
@@ -737,6 +792,9 @@ msgstr "Duas\nlinhas"
         assert_eq!(code("pt_BR.UTF-8"), Some("pt-BR"));
         assert_eq!(code("pt-PT"), Some("pt-BR"));
         assert_eq!(code("en-US"), Some("en"));
+        assert_eq!(code("es-MX"), Some("es"));
+        assert_eq!(code("de_AT.UTF-8"), Some("de"));
+        assert_eq!(code("ru-RU"), Some("ru"));
         assert_eq!(code("C"), None);
         assert_eq!(code(""), None);
     }
