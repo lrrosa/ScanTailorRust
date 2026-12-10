@@ -601,7 +601,7 @@ mod tests {
 
     use super::*;
     use crate::view::FIT_MARGIN;
-    use crate::worker::Phase;
+    use crate::worker::{BatchPages, Phase};
 
     /// A project with one analyzed spread, shown in a headless egui context.
     struct Fixture {
@@ -620,22 +620,35 @@ mod tests {
     }
 
     fn fixture(name: &str) -> Fixture {
+        fixture_with(name, 1)
+    }
+
+    /// `images` copies of the spread, of which only the first is analyzed.
+    fn fixture_with(name: &str, images: usize) -> Fixture {
         let dir = std::env::temp_dir().join(format!("st-gui-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("spread.png");
         let img = OutputImage::Gray(sample::spread(150, 1.5, false).to_gray());
-        save_image(
-            &img,
-            &path,
-            OutputFormat::Png,
-            Dpi::square(150),
-            TiffCompression::Lzw,
-        )
-        .unwrap();
+        let paths: Vec<PathBuf> = (0..images)
+            .map(|i| {
+                let path = match i {
+                    0 => dir.join("spread.png"),
+                    _ => dir.join(format!("spread{i}.png")),
+                };
+                save_image(
+                    &img,
+                    &path,
+                    OutputFormat::Png,
+                    Dpi::square(150),
+                    TiffCompression::Lzw,
+                )
+                .unwrap();
+                path
+            })
+            .collect();
         let accel = Arc::new(Accelerator::cpu());
-        let mut project = Project::new(&[path], &dir.join("out"), ProcessingOptions::default());
-        assert!(project.analyze(&accel, None, false, 1).is_empty());
+        let mut project = Project::new(&paths, &dir.join("out"), ProcessingOptions::default());
+        assert!(project.analyze(&accel, Some(&[0]), false, 1).is_empty());
         let ctx = Context::default();
         let workers = Workers::new(ctx.clone(), accel, 1);
         Fixture {
@@ -713,7 +726,7 @@ mod tests {
     #[test]
     fn writing_all_pages_in_the_background() {
         let mut f = fixture("batch");
-        f.doc.start_batch(&f.workers, None, 2);
+        f.doc.start_batch(&f.workers, BatchPages::All, 2);
         assert!(f.doc.batch.is_some());
         let (report, cancelled) = finish_batch(&mut f);
         assert!(
@@ -727,7 +740,7 @@ mod tests {
         assert!(f.doc.dirty);
 
         // A cancelled batch ends too, and says so.
-        f.doc.start_batch(&f.workers, None, 1);
+        f.doc.start_batch(&f.workers, BatchPages::All, 1);
         f.doc.cancel_batch();
         assert_eq!(
             f.doc.batch.as_ref().map(|b| b.phase),
@@ -735,6 +748,37 @@ mod tests {
         );
         let (_, cancelled) = finish_batch(&mut f);
         assert!(cancelled);
+    }
+
+    #[test]
+    fn writing_the_changed_pages_includes_the_images_not_analyzed_yet() {
+        let mut f = fixture_with("changed", 2);
+        // The pages of the first image are written; the second image is not analyzed yet, so
+        // its pages are not known.
+        let accel = Accelerator::cpu();
+        let plans = f.doc.project.plan();
+        let report = f.doc.project.render_pages(&accel, &plans, 1);
+        assert_eq!(report.outputs.len(), 2, "{:?}", report.errors);
+        f.doc.project.record_outputs(&report.outputs);
+        assert!(f.doc.project.images[1].analysis.is_none());
+        assert!(f.doc.changed_pages().is_empty());
+
+        f.doc.start_batch(&f.workers, BatchPages::Changed, 1);
+        let (report, cancelled) = finish_batch(&mut f);
+        assert!(
+            !cancelled && report.errors.is_empty(),
+            "{:?}",
+            report.errors
+        );
+        let mut written: Vec<String> = report.outputs.iter().map(|o| o.page.to_string()).collect();
+        written.sort();
+        assert_eq!(written, ["1L", "1R"]);
+        assert!(f.doc.changed_pages().is_empty());
+
+        // In another output folder, no page is written yet.
+        f.doc.set_output_dir(f.dir.join("elsewhere"));
+        assert_eq!(f.doc.changed_pages().len(), 4);
+        assert!(f.doc.dirty);
     }
 
     #[test]

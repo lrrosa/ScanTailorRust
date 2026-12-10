@@ -625,7 +625,7 @@ fn options_schema() -> Value {
                 "type": "object",
                 "description": "Stage 4, content selection.",
                 "properties": {
-                    "enabled": {"type": "boolean", "description": "false: the whole page is the content."},
+                    "enabled": {"type": "boolean", "description": "false: the whole page is the content, or only the paper when a dark border surrounds it."},
                     "detection": {"enum": ["cautious", "normal", "aggressive"]},
                     "manual_box": {
                         "type": ["array", "null"], "items": {"type": "number"}, "minItems": 4, "maxItems": 4,

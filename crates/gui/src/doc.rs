@@ -20,8 +20,8 @@ use crate::i18n::{tr, trn};
 use crate::stage::Stage;
 use crate::view::ViewState;
 use crate::worker::{
-    self, BatchEvent, Generations, ImageInfo, ImageRequest, Needs, Phase, PreviewRequest, Reply,
-    Tex, Workers,
+    self, BatchEvent, BatchPages, Generations, ImageInfo, ImageRequest, Needs, Phase,
+    PreviewRequest, Reply, Tex, Workers,
 };
 
 /// View textures kept at the same time.
@@ -514,7 +514,19 @@ impl Doc {
         map.get(&id).copied().unwrap_or(OutputStatus::NotWritten)
     }
 
-    /// The pages whose output files are not up to date, in the order of the list.
+    /// Sets the folder the output files are written to.
+    pub fn set_output_dir(&mut self, dir: PathBuf) {
+        if dir == self.project.output_dir {
+            return;
+        }
+        self.project.output_dir = dir;
+        // The statuses are those of the files of the old folder.
+        self.statuses = None;
+        self.dirty = true;
+    }
+
+    /// The pages whose output files are not up to date, in the order of the list. The pages of
+    /// the images not analyzed yet are not known.
     pub fn changed_pages(&mut self) -> Vec<PageId> {
         let entries = self.entries.clone();
         entries
@@ -915,8 +927,8 @@ impl Doc {
         }
     }
 
-    /// Writes the output of `pages` (all when `None`) in the background.
-    pub fn start_batch(&mut self, workers: &Workers, pages: Option<Vec<PageId>>, jobs: usize) {
+    /// Writes the output of `pages` in the background.
+    pub fn start_batch(&mut self, workers: &Workers, pages: BatchPages, jobs: usize) {
         if self.batch.is_some() {
             return;
         }

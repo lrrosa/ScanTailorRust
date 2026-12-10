@@ -71,7 +71,7 @@ struct Cli {
     max_skew_angle: Option<f64>,
 
     // ---- Stage 4: select content
-    /// The whole page is the content.
+    /// The whole page is the content, or only the paper when a dark border surrounds it.
     #[arg(long)]
     disable_content_detection: bool,
 

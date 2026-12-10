@@ -40,10 +40,16 @@ const MIN_BAND: usize = 3;
 /// The letters whose nearest neighbor is along the lines must outnumber the ones whose nearest
 /// neighbor is across them by this much.
 const MIN_LINE_RATIO: f64 = 2.0;
+/// Down to this ratio the lines are still taken to run that way, with a clearer asymmetry
+/// ([`WEAK_LINES_SCORE`]): in typewritten text the letters stand far apart, and the ratio is
+/// often between this and [`MIN_LINE_RATIO`].
+const WEAK_LINE_RATIO: f64 = 1.5;
 /// The [`OrientationEvidence::score`] needed to tell which way is up. Turning a page upside
 /// down needs much more, and a clear [`OrientationEvidence::asymmetry`] too: the page was most
 /// likely right, and texts in other scripts reach scores of 3 by chance.
 const MIN_SCORE: f64 = 2.5;
+/// The score needed when the direction of the lines is less clear ([`WEAK_LINE_RATIO`]).
+const WEAK_LINES_SCORE: f64 = 3.0;
 const UPSIDE_DOWN_SCORE: f64 = 5.0;
 const UPSIDE_DOWN_ASYMMETRY: f64 = 0.3;
 
@@ -70,24 +76,38 @@ impl OrientationEvidence {
 
     /// The orientation that puts the text upright, or `None` when the evidence is too weak.
     pub fn orientation(&self) -> Option<Orientation> {
+        if self.lines == 0 {
+            return None;
+        }
         let score = self.score();
-        if self.line_ratio >= MIN_LINE_RATIO {
-            if score >= MIN_SCORE {
+        // How clearly the lines run across the image (a ratio above 1) or down it sets the
+        // score needed.
+        let across = self.line_ratio >= 1.0;
+        let clarity = if across {
+            self.line_ratio
+        } else {
+            1.0 / self.line_ratio
+        };
+        let min_score = if clarity >= MIN_LINE_RATIO {
+            MIN_SCORE
+        } else if clarity >= WEAK_LINE_RATIO {
+            WEAK_LINES_SCORE
+        } else {
+            return None;
+        };
+        if across {
+            if score >= min_score {
                 Some(Orientation::None)
             } else if score <= -UPSIDE_DOWN_SCORE && self.asymmetry <= -UPSIDE_DOWN_ASYMMETRY {
                 Some(Orientation::UpsideDown)
             } else {
                 None
             }
-        } else if self.line_ratio <= 1.0 / MIN_LINE_RATIO {
+        } else if score >= min_score {
             // Tops pointing left: the page was turned counter-clockwise.
-            if score >= MIN_SCORE {
-                Some(Orientation::Right)
-            } else if score <= -MIN_SCORE {
-                Some(Orientation::Left)
-            } else {
-                None
-            }
+            Some(Orientation::Right)
+        } else if score <= -min_score {
+            Some(Orientation::Left)
         } else {
             None
         }
@@ -414,5 +434,26 @@ mod tests {
         let e = measure(&g, 150, 128);
         assert!(e.line_ratio > MIN_LINE_RATIO, "{e:?}");
         assert_eq!(e.orientation(), None, "{e:?}");
+    }
+
+    #[test]
+    fn lines_less_clear_need_a_clearer_asymmetry() {
+        let evidence = |line_ratio, asymmetry| OrientationEvidence {
+            line_ratio,
+            asymmetry,
+            lines: 270,
+        };
+        // A sideways typewritten page: the lines run down, less clearly than in print.
+        assert_eq!(evidence(0.55, -0.32).orientation(), Some(Orientation::Left));
+        assert_eq!(evidence(0.55, 0.25).orientation(), Some(Orientation::Right));
+        // A score of 2.6 is enough with clear lines only.
+        assert_eq!(evidence(0.45, -0.16).orientation(), Some(Orientation::Left));
+        assert_eq!(evidence(0.55, -0.16).orientation(), None);
+        assert_eq!(evidence(1.8, 0.16).orientation(), None);
+        assert_eq!(evidence(1.8, 0.2).orientation(), Some(Orientation::None));
+        // Lines without a direction.
+        assert_eq!(evidence(0.8, -0.32).orientation(), None);
+        assert_eq!(evidence(1.3, 0.32).orientation(), None);
+        assert_eq!(OrientationEvidence::default().orientation(), None);
     }
 }

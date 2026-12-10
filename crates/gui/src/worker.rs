@@ -504,14 +504,24 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
     }
 }
 
-/// Processing of all pages (or `pages`) in the background: the analysis of the images that need
-/// it, then the output files, `jobs` images at a time, until done or `cancel` is set.
+/// The pages a batch writes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BatchPages {
+    All,
+    Only(Vec<PageId>),
+    /// The pages whose output files are not up to date ([`Project::output_status`]), found
+    /// once the images are analyzed: those of the images not analyzed yet are not known before.
+    Changed,
+}
+
+/// Processing of the `pages` in the background: the analysis of the images that need it, then
+/// the output files, `jobs` images at a time, until done or `cancel` is set.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_batch(
     epoch: u64,
     mut project: Project,
     gens: Vec<u64>,
-    pages: Option<Vec<PageId>>,
+    pages: BatchPages,
     accel: Arc<Accelerator>,
     jobs: usize,
     tx: Sender<Reply>,
@@ -576,10 +586,11 @@ pub fn spawn_batch(
         }
 
         if !cancelled() {
-            let plans = project
-                .plan()
-                .into_iter()
-                .filter(|p| pages.as_ref().is_none_or(|ps| ps.contains(&p.id)));
+            let plans = project.plan().into_iter().filter(|p| match &pages {
+                BatchPages::All => true,
+                BatchPages::Only(ps) => ps.contains(&p.id),
+                BatchPages::Changed => project.output_status(p).changed(),
+            });
             // Consecutive plans of the same image go together.
             let mut groups: Vec<Vec<PagePlan>> = Vec::new();
             for p in plans {

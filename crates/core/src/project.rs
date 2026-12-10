@@ -821,7 +821,9 @@ impl Project {
         if dpi_source == DpiSource::Estimated {
             let d = self.options.default_input_dpi;
             log::warn!(
-                "{}: the file gives no usable resolution, and at the default {}x{} DPI the image                  would be smaller than a page; assuming {}x{} DPI instead (set the image's                  resolution if it is another one)",
+                "{}: the file gives no usable resolution, and at the default {}x{} DPI the image \
+                 would be smaller than a page; assuming {}x{} DPI instead (set the image's \
+                 resolution if it is another one)",
                 pimg.path.display(),
                 d.x,
                 d.y,

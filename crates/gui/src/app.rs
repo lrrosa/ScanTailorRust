@@ -26,7 +26,7 @@ use crate::scene;
 use crate::stage::Stage;
 use crate::update::{self, Updater};
 use crate::view::{Xf, elide, paint_check, paint_play};
-use crate::worker::Workers;
+use crate::worker::{BatchPages, Workers};
 
 const SETTINGS_KEY: &str = "settings";
 const MAX_RECENT: usize = 10;
@@ -565,7 +565,7 @@ impl App {
             return;
         };
         if s == Stage::Output {
-            doc.start_batch(&self.workers, None, self.jobs);
+            doc.start_batch(&self.workers, BatchPages::All, self.jobs);
         } else {
             doc.analyze_all = true;
         }
@@ -576,26 +576,25 @@ impl App {
             return;
         };
         match action {
-            Action::WriteAll => doc.start_batch(&self.workers, None, self.jobs),
+            Action::WriteAll => doc.start_batch(&self.workers, BatchPages::All, self.jobs),
             Action::WriteChanged => {
-                let pages = doc.changed_pages();
-                if pages.is_empty() {
+                // The pages of the images not analyzed yet are found by the batch.
+                if doc.project.unanalyzed().is_empty() && doc.changed_pages().is_empty() {
                     self.message(tr!("All pages are up to date."));
                 } else {
-                    doc.start_batch(&self.workers, Some(pages), self.jobs);
+                    doc.start_batch(&self.workers, BatchPages::Changed, self.jobs);
                 }
             }
-            Action::WritePages(pages) => doc.start_batch(&self.workers, Some(pages), self.jobs),
+            Action::WritePages(pages) => {
+                doc.start_batch(&self.workers, BatchPages::Only(pages), self.jobs)
+            }
             Action::ChooseOutputDir => {
                 let dir = rfd::FileDialog::new()
                     .set_title(tr!("Output Folder"))
                     .set_directory(&doc.project.output_dir)
                     .pick_folder();
-                if let Some(dir) = dir
-                    && dir != doc.project.output_dir
-                {
-                    doc.project.output_dir = dir;
-                    doc.dirty = true;
+                if let Some(dir) = dir {
+                    doc.set_output_dir(dir);
                 }
             }
         }

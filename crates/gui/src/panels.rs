@@ -500,7 +500,13 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
             o.content.detection = l;
         }
     });
-    hint(ui, tr!("Off: the whole page is the content."));
+    hint(
+        ui,
+        tr!(
+            "Off: the whole page is the content, or only the paper when a dark border \
+             surrounds it."
+        ),
+    );
     let mut padding = opts.padding;
     ui.horizontal(|ui| {
         ui.label(tr!("Padding:"));

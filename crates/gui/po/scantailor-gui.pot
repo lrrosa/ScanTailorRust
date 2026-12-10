@@ -933,7 +933,7 @@ msgid "Detection"
 msgstr ""
 
 #: panels.rs
-msgid "Off: the whole page is the content."
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
 msgstr ""
 
 #: panels.rs

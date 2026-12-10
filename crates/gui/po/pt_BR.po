@@ -717,8 +717,8 @@ msgstr "Arraste as bordas, os cantos ou o interior da caixa na visualização."
 msgid "Detection"
 msgstr "Detecção"
 
-msgid "Off: the whole page is the content."
-msgstr "Desligada: a página inteira é o conteúdo."
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Desligada: a página inteira é o conteúdo, ou só o papel quando uma borda escura o cerca."
 
 msgid "Padding:"
 msgstr "Folga:"
