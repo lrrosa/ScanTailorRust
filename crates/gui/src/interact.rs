@@ -597,7 +597,9 @@ mod tests {
 
     use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput};
     use scantailor_core::io::{OutputImage, TiffCompression, save_image};
-    use scantailor_core::{Accelerator, Dpi, OutputFormat, ProcessingOptions, Project, sample};
+    use scantailor_core::{
+        Accelerator, Dpi, OutputFormat, OutputStatus, ProcessingOptions, Project, sample,
+    };
 
     use super::*;
     use crate::view::FIT_MARGIN;
@@ -779,6 +781,26 @@ mod tests {
         f.doc.set_output_dir(f.dir.join("elsewhere"));
         assert_eq!(f.doc.changed_pages().len(), 4);
         assert!(f.doc.dirty);
+    }
+
+    #[test]
+    fn output_files_deleted_outside_show_once_looked_at_again() {
+        let mut f = fixture("deleted");
+        let accel = Accelerator::cpu();
+        let plans = f.doc.project.plan();
+        let report = f.doc.project.render_pages(&accel, &plans, 1);
+        assert_eq!(report.outputs.len(), 2, "{:?}", report.errors);
+        f.doc.project.record_outputs(&report.outputs);
+        let page = report.outputs[0].page;
+        assert_eq!(f.doc.output_status(page), OutputStatus::UpToDate);
+
+        std::fs::remove_file(&report.outputs[0].output).unwrap();
+        // The statuses are kept while nothing changes in the project...
+        assert_eq!(f.doc.output_status(page), OutputStatus::UpToDate);
+        // ...until they are looked at again, as when the window gets the focus back.
+        f.doc.refresh_statuses();
+        assert_eq!(f.doc.output_status(page), OutputStatus::Missing);
+        assert_eq!(f.doc.changed_pages(), [page]);
     }
 
     #[test]

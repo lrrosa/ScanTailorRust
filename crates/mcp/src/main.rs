@@ -45,7 +45,8 @@ Options:
                           client: claude (Claude Code, for all your projects) or codex
                           (OpenAI Codex); runs `claude mcp add` or `codex mcp add`,
                           replacing an earlier registration (repeatable)
-  --unregister <client>   Take this server out of claude or codex (repeatable)
+  --unregister <client>   Take this server out of claude or codex (repeatable); fails
+                          when it is not there to take out
   --print-config          Print the commands that register this server, with the other
                           options given, in Claude Code and Codex, and its entry for the
                           configuration files of Claude Desktop, Codex and other clients
@@ -199,11 +200,19 @@ fn parse_args() -> Result<Option<Config>> {
         return Ok(None);
     }
     if !register.is_empty() || !unregister.is_empty() {
+        // Every client is tried; the uninstaller tells the user when one was not reached.
+        let mut missed = Vec::new();
         for client in unregister {
-            unregister_from(client)?;
+            if let Err(e) = unregister_from(client) {
+                eprintln!("scantailor-mcp: {e:#}");
+                missed.push(client.name());
+            }
         }
         for client in register {
             register_in(client, &cfg.server_args)?;
+        }
+        if !missed.is_empty() {
+            bail!("{SERVER_NAME} was not taken out of {}", missed.join(", "));
         }
         return Ok(None);
     }
@@ -359,18 +368,17 @@ fn register_in(client: Client, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `--unregister`: takes this server out of `client`, when it and the server are there.
+/// `--unregister`: takes this server out of `client`. An error when the client or the server
+/// is not there: registered for another account, for instance.
 fn unregister_from(client: Client) -> Result<()> {
     let Some(program) = find_program(client) else {
-        println!("{} ({}) not found", client.name(), client.program());
-        return Ok(());
+        bail!("{} ({}) not found", client.name(), client.program());
     };
     let (ok, text) = run_client(&program, &client.remove_args())?;
-    if ok {
-        println!("Removed {SERVER_NAME} from {}", client.name());
-    } else {
-        println!("{}: {text}", client.name());
+    if !ok {
+        bail!("{} did not remove {SERVER_NAME}: {text}", client.name());
     }
+    println!("Removed {SERVER_NAME} from {}", client.name());
     Ok(())
 }
 

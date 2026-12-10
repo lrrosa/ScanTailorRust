@@ -21,8 +21,8 @@ pub use params::{
 };
 pub use project::{
     AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, InkOutside,
-    OrientationSource, OutputRecord, OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan,
-    Project, ProjectImage, SkewInfo, aspect_outliers,
+    OrientationSource, OutputFiles, OutputRecord, OutputStatus, PageAnalysis, PageId,
+    PageOverrides, PagePlan, Project, ProjectImage, SkewInfo, aspect_outliers,
 };
 pub use stages::split::{CutLine, SplitLayout, SubPage};
 

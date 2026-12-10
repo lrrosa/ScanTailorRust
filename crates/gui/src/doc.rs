@@ -504,14 +504,21 @@ impl Doc {
             .is_none_or(|(c, w, _)| (*c, *w) != key)
         {
             let plans: Vec<PagePlan> = self.plans().values().cloned().collect();
+            let files = self.project.output_files();
             let map = plans
                 .iter()
-                .map(|plan| (plan.id, self.project.output_status(plan)))
+                .map(|plan| (plan.id, files.status(plan)))
                 .collect();
             self.statuses = Some((key.0, key.1, map));
         }
         let map = &self.statuses.as_ref().unwrap().2;
         map.get(&id).copied().unwrap_or(OutputStatus::NotWritten)
+    }
+
+    /// Looks at the output files again when their statuses are next asked for: they may have
+    /// been deleted or changed outside the program.
+    pub fn refresh_statuses(&mut self) {
+        self.statuses = None;
     }
 
     /// Sets the folder the output files are written to.
@@ -521,7 +528,7 @@ impl Doc {
         }
         self.project.output_dir = dir;
         // The statuses are those of the files of the old folder.
-        self.statuses = None;
+        self.refresh_statuses();
         self.dirty = true;
     }
 

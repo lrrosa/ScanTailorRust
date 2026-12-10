@@ -2,7 +2,7 @@
 //! results of the analysis stages (orientation, split, deskew, content). Serializable as JSON:
 //! it is the project file of the CLI and the state of the MCP server.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -25,7 +25,10 @@ use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
 
-pub const PROJECT_VERSION: u32 = 1;
+/// The version of the project files this program writes; it reads the ones up to it. 2: settings
+/// that version 1 does not know (the original alignment, fill zones, pages marked blank, content
+/// padding, the record of the files written), which a program of version 1 would drop on saving.
+pub const PROJECT_VERSION: u32 = 2;
 
 /// Resolution of the image the split and deskew stages analyze (`to300DpiBinary`).
 pub const ANALYSIS_DPI: u32 = 300;
@@ -383,6 +386,82 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
+/// What tells apart the output files of two inputs: the stem of the file, ignoring case.
+fn stem_key(path: &Path) -> Option<String> {
+    path.file_stem().map(|s| s.to_string_lossy().to_lowercase())
+}
+
+/// The output files of the pages of a project ([`Project::output_files`]).
+pub struct OutputFiles<'a> {
+    project: &'a Project,
+    /// The [`stem_key`]s of more than one input.
+    shared: HashSet<Option<String>>,
+}
+
+impl OutputFiles<'_> {
+    /// `<output_dir>/<input stem><_1L|_2R>.<ext>`; the image index is appended to the stem when
+    /// two inputs share it.
+    pub fn path(&self, id: PageId) -> PathBuf {
+        let p = self.project;
+        let img = &p.images[id.image];
+        let mut stem = img
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("page{}", id.image));
+        if self.shared.contains(&stem_key(&img.path)) {
+            stem = format!("{stem}_{}", id.image);
+        }
+        p.output_dir.join(format!(
+            "{stem}{}.{}",
+            id.sub.file_suffix(),
+            p.options.output.format.extension()
+        ))
+    }
+
+    /// A fingerprint of what the output file of `plan` is made of: everything its rendering
+    /// depends on (the analysis, the settings of the page, the layout of the book, the output
+    /// options), the output file name, and the size and time of the input file.
+    pub fn stamp(&self, plan: &PagePlan) -> Result<String> {
+        let p = self.project;
+        let job = p.render_job(plan, None)?;
+        let img = p.image(plan.id.image)?;
+        let input = std::fs::metadata(&img.path).ok().map(|m| {
+            let time = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos());
+            (m.len(), time)
+        });
+        let text = format!(
+            "{job:?}|{:?}|{}|{input:?}",
+            p.options.output,
+            self.path(plan.id).display()
+        );
+        Ok(format!("{:016x}", fnv1a(text.as_bytes())))
+    }
+
+    /// Whether the output file of `plan` is the one its current settings give.
+    pub fn status(&self, plan: &PagePlan) -> OutputStatus {
+        let Some(old) = self
+            .project
+            .images
+            .get(plan.id.image)
+            .and_then(|i| i.written.get(&plan.id.sub))
+        else {
+            return OutputStatus::NotWritten;
+        };
+        match self.stamp(plan) {
+            Ok(s) if s == *old => match self.path(plan.id).exists() {
+                true => OutputStatus::UpToDate,
+                false => OutputStatus::Missing,
+            },
+            _ => OutputStatus::Outdated,
+        }
+    }
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -551,14 +630,26 @@ impl Project {
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
-        let mut p: Project = serde_json::from_str(&text)
+        // The version first: a newer file may hold what this program cannot read.
+        #[derive(Deserialize)]
+        struct Header {
+            #[serde(default)]
+            version: u32,
+        }
+        let header: Header = serde_json::from_str(&text)
             .with_context(|| format!("invalid project file {}", path.display()))?;
-        if p.version > PROJECT_VERSION {
+        if header.version > PROJECT_VERSION {
             bail!(
-                "project version {} is newer than supported ({PROJECT_VERSION})",
-                p.version
+                "{} was saved by a newer version of the program (project version {}; this one \
+                 reads up to {PROJECT_VERSION})",
+                path.display(),
+                header.version
             );
         }
+        let mut p: Project = serde_json::from_str(&text)
+            .with_context(|| format!("invalid project file {}", path.display()))?;
+        // Saved again, the file is in the format of this version.
+        p.version = PROJECT_VERSION;
         let base = project_dir(path);
         for img in &mut p.images {
             if img.path.is_relative() {
@@ -1268,69 +1359,37 @@ impl Project {
     }
 
     /// `<output_dir>/<input stem><_1L|_2R>.<ext>`; the image index is appended to the stem when
-    /// two inputs share it.
+    /// two inputs share it. It looks at every image: for many pages, [`Project::output_files`].
     pub fn output_path(&self, id: PageId) -> PathBuf {
-        let stem_of = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
-        let img = &self.images[id.image];
-        let mut stem = img
-            .path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("page{}", id.image));
-        let own = stem_of(&img.path);
-        if self
-            .images
-            .iter()
-            .enumerate()
-            .any(|(j, o)| j != id.image && stem_of(&o.path) == own)
-        {
-            stem = format!("{stem}_{}", id.image);
-        }
-        self.output_dir.join(format!(
-            "{stem}{}.{}",
-            id.sub.file_suffix(),
-            self.options.output.format.extension()
-        ))
+        self.output_files().path(id)
     }
 
-    /// A fingerprint of what the output file of `plan` is made of: everything its rendering
-    /// depends on (the analysis, the settings of the page, the layout of the book, the output
-    /// options), the output file name, and the size and time of the input file.
+    /// The output files of the pages, for many of them at a time: what they are named from
+    /// (the stems shared by inputs) is found once.
+    pub fn output_files(&self) -> OutputFiles<'_> {
+        let mut seen = HashSet::new();
+        let mut shared = HashSet::new();
+        for img in &self.images {
+            let key = stem_key(&img.path);
+            if !seen.insert(key.clone()) {
+                shared.insert(key);
+            }
+        }
+        OutputFiles {
+            project: self,
+            shared,
+        }
+    }
+
+    /// A fingerprint of what the output file of `plan` is made of ([`OutputFiles::stamp`]).
     pub fn output_stamp(&self, plan: &PagePlan) -> Result<String> {
-        let job = self.render_job(plan, None)?;
-        let img = self.image(plan.id.image)?;
-        let input = std::fs::metadata(&img.path).ok().map(|m| {
-            let time = m
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_nanos());
-            (m.len(), time)
-        });
-        let text = format!(
-            "{job:?}|{:?}|{}|{input:?}",
-            self.options.output,
-            self.output_path(plan.id).display()
-        );
-        Ok(format!("{:016x}", fnv1a(text.as_bytes())))
+        self.output_files().stamp(plan)
     }
 
-    /// Whether the output file of `plan` is the one its current settings give.
+    /// Whether the output file of `plan` is the one its current settings give
+    /// ([`OutputFiles::status`]).
     pub fn output_status(&self, plan: &PagePlan) -> OutputStatus {
-        let Some(old) = self
-            .images
-            .get(plan.id.image)
-            .and_then(|i| i.written.get(&plan.id.sub))
-        else {
-            return OutputStatus::NotWritten;
-        };
-        match self.output_stamp(plan) {
-            Ok(s) if s == *old => match self.output_path(plan.id).exists() {
-                true => OutputStatus::UpToDate,
-                false => OutputStatus::Missing,
-            },
-            _ => OutputStatus::Outdated,
-        }
+        self.output_files().status(plan)
     }
 
     /// Remembers what the files of `outputs` were written from, for [`Project::output_status`].
@@ -1353,11 +1412,12 @@ impl Project {
         jobs: usize,
     ) -> BatchReport {
         let errors = self.analyze(accel, None, false, jobs);
+        let files = self.output_files();
         let (plans, up_to_date): (Vec<PagePlan>, Vec<PagePlan>) = self
             .plan()
             .into_iter()
             .filter(|plan| pages.is_none_or(|ps| ps.contains(&plan.id)))
-            .partition(|plan| !only_changed || self.output_status(plan).changed());
+            .partition(|plan| !only_changed || files.status(plan).changed());
         let mut report = self.render_pages(accel, &plans, jobs);
         self.record_outputs(&report.outputs);
         report.errors = errors.into_iter().chain(report.errors).collect();
@@ -1398,10 +1458,11 @@ impl Project {
                 .push(plan.clone());
         }
         let groups: Vec<(usize, Vec<PagePlan>)> = by_image.into_iter().collect();
+        let files = self.output_files();
         for chunk in groups.chunks(jobs.max(1)) {
             let results: Vec<(usize, Result<Vec<OutputRecord>>)> = chunk
                 .par_iter()
-                .map(|(i, plans)| (*i, self.render_and_save(accel, *i, plans)))
+                .map(|(i, plans)| (*i, self.render_and_save(accel, &files, *i, plans)))
                 .collect();
             for (i, r) in results {
                 match r {
@@ -1424,6 +1485,7 @@ impl Project {
     fn render_and_save(
         &self,
         accel: &Accelerator,
+        files: &OutputFiles,
         idx: usize,
         plans: &[PagePlan],
     ) -> Result<Vec<OutputRecord>> {
@@ -1433,14 +1495,14 @@ impl Project {
         let mut records = Vec::new();
         for plan in plans {
             let t = Instant::now();
-            let path = self.output_path(plan.id);
+            let path = files.path(plan.id);
             if same_file(&path, &img.path) {
                 bail!(
                     "the output {} would overwrite the input; choose another output directory",
                     path.display()
                 );
             }
-            let stamp = self.output_stamp(plan)?;
+            let stamp = files.stamp(plan)?;
             let job = self.render_job(plan, None)?;
             let rendered = output::render(accel, &src, &job);
             io::save_image(
@@ -1605,20 +1667,54 @@ mod tests {
                 PathBuf::from("a/001.png"),
                 PathBuf::from("b/001.tif"),
                 PathBuf::from("c/002.jpg"),
+                PathBuf::from("d/Abc.png"),
+                PathBuf::from("e/aBC.png"),
             ],
             Path::new("out"),
             ProcessingOptions::default(),
         );
+        let files = p.output_files();
         let name = |i, sub| {
-            p.output_path(PageId { image: i, sub })
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
+            let id = PageId { image: i, sub };
+            let path = p.output_path(id);
+            assert_eq!(files.path(id), path);
+            path.file_name().unwrap().to_string_lossy().into_owned()
         };
         assert_eq!(name(0, SubPage::Single), "001_0.tif");
         assert_eq!(name(1, SubPage::Left), "001_1_1L.tif");
         assert_eq!(name(2, SubPage::Right), "002_2R.tif");
+        // Stems that differ in case only are shared too.
+        assert_eq!(name(3, SubPage::Single), "Abc_3.tif");
+        assert_eq!(name(4, SubPage::Single), "aBC_4.tif");
+    }
+
+    #[test]
+    fn project_files_of_newer_versions_are_refused_before_being_read() {
+        let tmp = std::env::temp_dir().join(format!("st-proj-ver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("book.json");
+        // A later version may write values this one does not know.
+        let newer = format!(
+            r#"{{"version": {}, "options": {{"page_layout": {{"horizontal": "somewhere"}}}}}}"#,
+            PROJECT_VERSION + 1
+        );
+        std::fs::write(&file, newer).unwrap();
+        let e = format!("{:#}", Project::load(&file).unwrap_err());
+        assert!(e.contains("newer version of the program"), "{e}");
+
+        // A file of version 1 is read, and saved again in the format of this version.
+        std::fs::write(
+            &file,
+            r#"{"version": 1, "output_dir": "out", "images": []}"#,
+        )
+        .unwrap();
+        let p = Project::load(&file).unwrap();
+        p.save(&file).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(json["version"], PROJECT_VERSION);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// Paths inside the project folder are saved relative to it, so the folder can move.

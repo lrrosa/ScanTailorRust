@@ -101,8 +101,16 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'ScanTailor Rust'
           $log = Join-Path $env:RUNNER_TEMP 'setup.log'
           function Get-UserPath { (Get-ItemProperty HKCU:\Environment).Path -split ';' }
+          # A stand-in for Claude Code that writes down what it is asked, first in the PATH of
+          # the setup and of the uninstaller (RegisterMcp and UnregisterMcp).
+          $stub = Join-Path $env:RUNNER_TEMP 'stub'
+          New-Item -ItemType Directory -Force $stub | Out-Null
+          Set-Content -Path "$stub\claude.cmd" -Encoding ascii -Value "@echo off`r`necho %*>> `"%~dp0calls.txt`""
+          $env:PATH = "$stub;$env:PATH"
+          function Get-Calls { @(Get-Content "$stub\calls.txt" -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() }) }
+          $mcpKey = 'HKCU:\Software\ScanTailor Rust'
 
-          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath', "/DIR=`"$dir`"", "/LOG=`"$log`""
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath,registerclaude', "/DIR=`"$dir`"", "/LOG=`"$log`""
           if ($p.ExitCode) { Get-Content $log; throw "setup failed with code $($p.ExitCode)" }
           & "$dir\scantailor-cli.exe" --version
           & "$dir\scantailor-mcp.exe" --version
@@ -110,6 +118,8 @@ jobs:
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ScanTailor Rust.lnk")) { throw 'no Start menu shortcut' }
           if ((Get-UserPath) -notcontains $dir) { throw "$dir was not added to the PATH" }
           if (Select-String -Path $log -SimpleMatch '-- Run entry --' -Quiet) { throw 'the installation started a program' }
+          if (-not (Get-Calls | Where-Object { $_ -like 'mcp add --scope user scantailor -- *' })) { Get-Content $log; throw "the MCP server was not registered: $(Get-Calls)" }
+          if ((Get-ItemProperty "$mcpKey\Mcp" -ErrorAction SilentlyContinue).claude -ne 1) { throw 'the registration of the MCP server was not recorded' }
 
           # An update as the application runs it (crates/gui/src/update.rs): the same folder, the
           # PATH as it was, and the application started again.
@@ -133,6 +143,8 @@ jobs:
           for ($i = 0; $i -lt 60 -and (Test-Path "$dir\scantailor-gui.exe"); $i++) { Start-Sleep 1 }
           if (Test-Path "$dir\scantailor-gui.exe") { throw 'scantailor-gui.exe was not uninstalled' }
           if ((Get-UserPath) -contains $dir) { throw "$dir was not removed from the PATH" }
+          if ((Get-Calls)[-1] -ne 'mcp remove --scope user scantailor') { throw "the MCP server was not taken out of Claude Code: $(Get-Calls)" }
+          if (Test-Path $mcpKey) { throw "$mcpKey was left behind" }
 
       - uses: actions/upload-artifact@v7
         with:

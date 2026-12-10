@@ -537,6 +537,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         let plans = project.plan();
         let odd = warn_aspects(&project);
         if cli.json {
+            let files = project.output_files();
             let pages: Vec<serde_json::Value> = plans
                 .iter()
                 .map(|plan| {
@@ -545,8 +546,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         "input": project.images[plan.id.image].path,
                         "analysis": project.page_analysis(plan.id).ok(),
                         "plan": plan,
-                        "output": project.output_path(plan.id),
-                        "output_status": project.output_status(plan),
+                        "output": files.path(plan.id),
+                        "output_status": files.status(plan),
                     })
                 })
                 .collect();

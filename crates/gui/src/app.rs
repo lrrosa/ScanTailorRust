@@ -245,6 +245,8 @@ pub struct App {
     dialog: Option<Dialog>,
     /// The window may close even with unsaved changes.
     allow_close: bool,
+    /// The window had the focus in the last frame.
+    focused: bool,
     title: String,
     /// A page to show once its image is analyzed (from the command line).
     goto_page: Option<PageId>,
@@ -318,6 +320,7 @@ impl App {
             log,
             dialog: None,
             allow_close: false,
+            focused: true,
             title: String::new(),
             goto_page: startup.page,
             lang_override: startup.lang.is_some(),
@@ -751,6 +754,16 @@ impl App {
                 };
             self.request(ctx, next);
         }
+
+        // Output files may have been deleted or changed while another program had the focus.
+        let focused = ctx.input(|i| i.focused);
+        if focused
+            && !self.focused
+            && let Some(doc) = &mut self.doc
+        {
+            doc.refresh_statuses();
+        }
+        self.focused = focused;
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             if self.doc.as_ref().is_some_and(|d| d.dirty) {

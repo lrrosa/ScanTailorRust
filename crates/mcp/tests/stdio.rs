@@ -396,17 +396,21 @@ fn register_runs_the_client() {
     );
 
     // Codex is not there: registering fails and tells how to do it by hand; unregistering
-    // has nothing to do.
+    // fails too, so that the uninstaller can tell, after taking the server out of the others.
     let out = run(&["--register", "codex"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("codex mcp add scantailor -- "), "{stderr}");
     let out = run(&["--unregister", "codex", "--unregister", "claude"]);
-    assert!(out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("not taken out of Codex"), "{stderr}");
     let log = std::fs::read_to_string(&calls).unwrap();
     assert_eq!(
         log.lines().last().unwrap().trim(),
         "mcp remove --scope user scantailor"
     );
+    let out = run(&["--unregister", "claude"]);
+    assert!(out.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -20,6 +20,9 @@
 #define AppName "ScanTailor Rust"
 #define AppExe "scantailor-gui.exe"
 #define Repository "https://github.com/lrrosa/ScanTailorRust"
+; Registry keys of the installation (under HKLM or HKCU).
+#define AppKey "Software\" + AppName
+#define McpKey AppKey + "\Mcp"
 
 [Setup]
 ; Identifies the application for upgrades and the uninstaller: never change it.
@@ -63,15 +66,17 @@ english.Mcp=MCP server (scantailor-mcp), for AI agents:
 english.RegisterClaude=Register it in Claude Code (claude mcp add)
 english.RegisterCodex=Register it in Codex (codex mcp add)
 english.RegisterFailed=The MCP server could not be registered in %1 (is it installed?). You can do it later with:%n%n"%2" --register %3
+english.UnregisterFailed=The MCP server could not be removed from %1 for this account. If it was registered for another account, remove it there with:%n%n%2
 brazilianportuguese.Mcp=Servidor MCP (scantailor-mcp), para agentes de IA:
 brazilianportuguese.RegisterClaude=Registrar no Claude Code (claude mcp add)
 brazilianportuguese.RegisterCodex=Registrar no Codex (codex mcp add)
 brazilianportuguese.RegisterFailed=Falha ao registrar o servidor MCP no %1: confira se ele foi instalado. Para registrar depois, use:%n%n"%2" --register %3
+brazilianportuguese.UnregisterFailed=Falha ao remover o servidor MCP do %1 nesta conta. Se ele foi registrado em outra conta, remova-o nela com:%n%n%2
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:CommandLine}"; Flags: unchecked
-; See RegisterMcp below; the uninstaller takes the registration out again.
+; See RegisterMcp below; the uninstaller takes the registration out again (UnregisterMcp).
 Name: "registerclaude"; Description: "{cm:RegisterClaude}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked
 Name: "registercodex"; Description: "{cm:RegisterCodex}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked
 
@@ -90,16 +95,16 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; The PATH of the user, or of the system for an installation for all users (HKA).
 Root: HKA; Subkey: "{code:EnvironmentKey}"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath('{app}')
+; The clients the MCP server was registered in, for the uninstaller (UnregisterMcp).
+Root: HKA; Subkey: "{#AppKey}"; Flags: uninsdeletekeyifempty; Tasks: registerclaude or registercodex
+Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "claude"; ValueData: 1; Flags: uninsdeletekey; Tasks: registerclaude
+Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "codex"; ValueData: 1; Flags: uninsdeletekey; Tasks: registercodex
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 ; The application again after an update it ran (see crates/gui/src/update.rs), as the user who
 ; ran it rather than as an administrator.
 Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RelaunchAfterUpdate
-
-[UninstallRun]
-Filename: "{app}\scantailor-mcp.exe"; Parameters: "--unregister claude"; Flags: runhidden; RunOnceId: "UnregisterClaude"; Tasks: registerclaude
-Filename: "{app}\scantailor-mcp.exe"; Parameters: "--unregister codex"; Flags: runhidden; RunOnceId: "UnregisterCodex"; Tasks: registercodex
 
 [Code]
 // The application runs the installer of a new version silently, with /RELAUNCH=1: then the
@@ -165,12 +170,38 @@ begin
   Result := Pos(';' + Uppercase(ExpandConstant(Param)) + ';', ';' + Uppercase(Path) + ';') = 0;
 end;
 
-// Takes the installation folder out of the PATH again when uninstalling.
+// Takes the MCP server out of the client Client (claude or codex) when the installation
+// registered it there, with Command telling how to do it by hand. The uninstaller runs as the
+// account that started it, as an administrator for an installation for all users, and Inno
+// Setup cannot run anything as the original user then: when the server was registered for
+// another account, the user is told how to take it out there.
+procedure UnregisterMcp(Client, Name, Command: String);
+var
+  ResultCode: Integer;
+begin
+  if not RegValueExists(EnvironmentRoot, '{#McpKey}', Client) then
+    exit;
+  if Exec(ExpandConstant('{app}\scantailor-mcp.exe'), '--unregister ' + Client, '', SW_HIDE,
+      ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    exit;
+  Log(Format('Removing the MCP server from %s failed (%d)', [Name, ResultCode]));
+  if IsAdminInstallMode and not UninstallSilent then
+    MsgBox(FmtMessage(CustomMessage('UnregisterFailed'), [Name, Command]), mbInformation, MB_OK);
+end;
+
+// Takes the MCP server out of its clients before the files go, and the installation folder out
+// of the PATH again after.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Dir, Path: String;
   P: Integer;
 begin
+  if CurUninstallStep = usUninstall then
+  begin
+    UnregisterMcp('claude', 'Claude Code', 'claude mcp remove --scope user scantailor');
+    UnregisterMcp('codex', 'Codex', 'codex mcp remove scantailor');
+    exit;
+  end;
   if CurUninstallStep <> usPostUninstall then
     exit;
   if not RegQueryStringValue(EnvironmentRoot, EnvironmentKey(''), 'Path', Path) then

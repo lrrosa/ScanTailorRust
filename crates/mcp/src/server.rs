@@ -12,8 +12,8 @@ use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
-    Accelerator, AspectOutlier, ImageOverrides, OrientationSource, PageAnalysis, PageId,
-    PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, preview,
+    Accelerator, AspectOutlier, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
+    PageId, PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -351,15 +351,16 @@ impl Server {
         let p = project(&self.project)?;
         let plans = p.plan();
         let odd = p.aspect_outliers();
+        let files = p.output_files();
         let pages: Vec<Value> = plans
             .iter()
             .skip(offset)
             .take(limit)
-            .map(|plan| page_entry(p, plan, &odd))
+            .map(|plan| page_entry(p, &files, plan, &odd))
             .collect();
         let changed = plans
             .iter()
-            .filter(|plan| p.output_status(plan).changed())
+            .filter(|plan| files.status(plan).changed())
             .count();
         Ok(json!({
             "output_dir": p.output_dir,
@@ -506,11 +507,12 @@ impl Server {
 
         let p = project(&self.project)?;
         let odd = p.aspect_outliers();
+        let files = p.output_files();
         let pages: Vec<Value> = p
             .plan()
             .iter()
             .filter(|plan| changes.contains_key(&plan.id))
-            .map(|plan| page_entry(p, plan, &odd))
+            .map(|plan| page_entry(p, &files, plan, &odd))
             .collect();
         Ok(json!({
             "changed": changes.len(),
@@ -815,9 +817,10 @@ impl Server {
                 bail!("no such page(s): {} (see list_pages)", missing.join(", "));
             }
         }
+        let files = p.output_files();
         let (plans, up_to_date): (Vec<PagePlan>, Vec<PagePlan>) = plans
             .into_iter()
-            .partition(|plan| !only_changed || p.output_status(plan).changed());
+            .partition(|plan| !only_changed || files.status(plan).changed());
         let mut by_image: BTreeMap<usize, Vec<PagePlan>> = BTreeMap::new();
         for plan in plans {
             by_image.entry(plan.id.image).or_default().push(plan);
@@ -999,7 +1002,7 @@ fn parse_color(c: &Value) -> Result<[u8; 3]> {
 }
 
 /// A page in `list_pages` and `set_pages`.
-fn page_entry(p: &Project, plan: &PagePlan, odd: &[AspectOutlier]) -> Value {
+fn page_entry(p: &Project, files: &OutputFiles, plan: &PagePlan, odd: &[AspectOutlier]) -> Value {
     let pa = p.page_analysis(plan.id).ok();
     let mut v = json!({
         "page": plan.id,
@@ -1009,8 +1012,8 @@ fn page_entry(p: &Project, plan: &PagePlan, odd: &[AspectOutlier]) -> Value {
         "blank": !plan.has_content,
         "size_mm": plan.size_mm,
         "output_size": plan.output_size,
-        "output": file_name(&p.output_path(plan.id)),
-        "output_status": p.output_status(plan),
+        "output": file_name(&files.path(plan.id)),
+        "output_status": files.status(plan),
     });
     let o = p.page_overrides(plan.id);
     if o != PageOverrides::default() {

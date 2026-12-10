@@ -586,10 +586,11 @@ pub fn spawn_batch(
         }
 
         if !cancelled() {
+            let files = project.output_files();
             let plans = project.plan().into_iter().filter(|p| match &pages {
                 BatchPages::All => true,
                 BatchPages::Only(ps) => ps.contains(&p.id),
-                BatchPages::Changed => project.output_status(p).changed(),
+                BatchPages::Changed => files.status(p).changed(),
             });
             // Consecutive plans of the same image go together.
             let mut groups: Vec<Vec<PagePlan>> = Vec::new();
