@@ -1,0 +1,81 @@
+# Checks every push and pull request to main: the formatting, clippy and the tests, on Linux
+# and Windows.
+#
+# Run from the Actions tab (Run workflow), it checks another branch before it is merged.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch (or pull request) cancels the run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --no-self-update
+          rustup default stable
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+  check:
+    name: Clippy and tests (${{ matrix.name }})
+    strategy:
+      # A failure on one system does not stop the other: they fail for different reasons.
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+          - name: Windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    # Without a cache (a new Cargo.lock or Rust) the dependencies take most of it.
+    timeout-minutes: 60
+    defaults:
+      run:
+        # Git Bash on Windows: a failing command fails the step, as on Linux.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+
+      # The registry and the builds of the dependencies. Saved by main only: the other
+      # branches and the pull requests start from its cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: cargo clippy
+        id: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # Also when clippy failed: the tests tell what else is wrong. The runners have no GPU:
+      # the tests of the GPU code skip themselves, the rest runs on the CPU.
+      - name: cargo test
+        if: success() || steps.clippy.outcome == 'failure'
+        run: cargo test --workspace --locked --no-fail-fast
