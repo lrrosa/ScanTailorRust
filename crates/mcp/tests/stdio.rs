@@ -352,7 +352,8 @@ fn register_runs_the_client() {
         std::fs::write(dir.join("claude.cmd"), script).unwrap();
     } else {
         let path = dir.join("claude");
-        let script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/calls.txt\"\n";
+        // Not dirname: the PATH of the server below has only this folder.
+        let script = "#!/bin/sh\necho \"$@\" >> \"${0%/*}/calls.txt\"\n";
         std::fs::write(&path, script).unwrap();
         #[cfg(unix)]
         {
