@@ -33,6 +33,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: app.rs
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr ""
+
+#: app.rs
 msgid "No images found."
 msgstr ""
 

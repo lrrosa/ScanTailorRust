@@ -12,6 +12,7 @@ use eframe::egui::{
     Sense, Stroke, Ui, ViewportCommand, pos2, vec2,
 };
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
+use scantailor_core::project::{NewerProjectVersion, PROJECT_VERSION};
 use scantailor_core::{
     AccelMode, Accelerator, BatchReport, Dpi, OutputStatus, PageId, ProcessingOptions, Project,
     SubPage,
@@ -415,7 +416,17 @@ impl App {
                     path = path.display()
                 ));
             }
-            Err(e) => self.fail(format!("{e:#}")),
+            Err(e) => match e.downcast_ref::<NewerProjectVersion>() {
+                Some(newer) => self.fail(tr!(
+                    "{path} was saved by a newer version of ScanTailor (project version \
+                     {version}; this one reads up to {supported}). Help > Check for Updates… \
+                     finds the new version.",
+                    path = newer.path.display(),
+                    version = newer.version,
+                    supported = PROJECT_VERSION
+                )),
+                None => self.fail(format!("{e:#}")),
+            },
         }
     }
 

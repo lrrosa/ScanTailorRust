@@ -28,6 +28,9 @@ msgstr[0] "Открыт {path} ({n} изображение)"
 msgstr[1] "Открыт {path} ({n} изображения)"
 msgstr[2] "Открыт {path} ({n} изображений)"
 
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} сохранён более новой версией ScanTailor (версия проекта {version}; эта читает до версии {supported}). Справка > Проверить обновления… найдёт новую версию."
+
 msgid "No images found."
 msgstr "Изображения не найдены."
 

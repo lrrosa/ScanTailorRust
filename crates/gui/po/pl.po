@@ -28,6 +28,9 @@ msgstr[0] "Otwarto {path} ({n} obraz)"
 msgstr[1] "Otwarto {path} ({n} obrazy)"
 msgstr[2] "Otwarto {path} ({n} obrazów)"
 
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} zapisano w nowszej wersji ScanTailor (wersja projektu {version}; ta odczytuje do wersji {supported}). Pomoc > Sprawdź aktualizacje… znajdzie nową wersję."
+
 msgid "No images found."
 msgstr "Nie znaleziono obrazów."
 

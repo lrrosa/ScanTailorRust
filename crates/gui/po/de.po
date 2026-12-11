@@ -26,6 +26,9 @@ msgid_plural "Opened {path} ({n} images)"
 msgstr[0] "Geöffnet: {path} ({n} Bild)"
 msgstr[1] "Geöffnet: {path} ({n} Bilder)"
 
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} wurde mit einer neueren Version von ScanTailor gespeichert (Projektversion {version}; diese liest bis Version {supported}). Hilfe > Nach Updates suchen… findet die neue Version."
+
 msgid "No images found."
 msgstr "Keine Bilder gefunden."
 

@@ -30,6 +30,29 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// padding, the record of the files written), which a program of version 1 would drop on saving.
 pub const PROJECT_VERSION: u32 = 2;
 
+/// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
+/// this one cannot read: its own type, so that the GUI can say it in the user's language.
+#[derive(Debug)]
+pub struct NewerProjectVersion {
+    pub path: PathBuf,
+    /// The version of the file; this program reads up to [`PROJECT_VERSION`].
+    pub version: u32,
+}
+
+impl fmt::Display for NewerProjectVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} was saved by a newer version of the program (project version {}; this one reads \
+             up to {PROJECT_VERSION})",
+            self.path.display(),
+            self.version
+        )
+    }
+}
+
+impl std::error::Error for NewerProjectVersion {}
+
 /// Resolution of the image the split and deskew stages analyze (`to300DpiBinary`).
 pub const ANALYSIS_DPI: u32 = 300;
 
@@ -639,12 +662,11 @@ impl Project {
         let header: Header = serde_json::from_str(&text)
             .with_context(|| format!("invalid project file {}", path.display()))?;
         if header.version > PROJECT_VERSION {
-            bail!(
-                "{} was saved by a newer version of the program (project version {}; this one \
-                 reads up to {PROJECT_VERSION})",
-                path.display(),
-                header.version
-            );
+            return Err(NewerProjectVersion {
+                path: path.to_path_buf(),
+                version: header.version,
+            }
+            .into());
         }
         let mut p: Project = serde_json::from_str(&text)
             .with_context(|| format!("invalid project file {}", path.display()))?;
@@ -1700,8 +1722,15 @@ mod tests {
             PROJECT_VERSION + 1
         );
         std::fs::write(&file, newer).unwrap();
-        let e = format!("{:#}", Project::load(&file).unwrap_err());
+        let err = Project::load(&file).unwrap_err();
+        let e = format!("{err:#}");
         assert!(e.contains("newer version of the program"), "{e}");
+        // The GUI recognizes it, to say it in the user's language.
+        let newer = err.downcast_ref::<NewerProjectVersion>().unwrap();
+        assert_eq!(
+            (newer.path.as_path(), newer.version),
+            (file.as_path(), PROJECT_VERSION + 1)
+        );
 
         // A file of version 1 is read, and saved again in the format of this version.
         std::fs::write(
