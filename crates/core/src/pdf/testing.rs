@@ -30,8 +30,19 @@ pub struct TestPage {
 
 /// The bytes of a PDF of `pages`.
 pub fn pdf(pages: &[TestPage]) -> Vec<u8> {
+    build(pages, None)
+}
+
+/// The bytes of a PDF of `pages`, each with a stamp annotation over the whole page, drawn by
+/// the content stream `stamp`.
+pub fn pdf_with_stamp(pages: &[TestPage], stamp: &str) -> Vec<u8> {
+    build(pages, Some(stamp))
+}
+
+fn build(pages: &[TestPage], stamp: Option<&str>) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = Vec::new();
-    // 1: catalog, 2: pages, 3: font; then for each page: the page, its content, its images.
+    // 1: catalog, 2: pages, 3: font; then for each page: the page, its content, its images,
+    // and its stamp and the stamp's appearance.
     let mut kids = Vec::new();
     let mut next = 4;
     let mut page_objects = Vec::new();
@@ -40,6 +51,10 @@ pub fn pdf(pages: &[TestPage]) -> Vec<u8> {
         let content_id = next + 1;
         let image_ids: Vec<usize> = (0..p.images.len()).map(|i| next + 2 + i).collect();
         next += 2 + p.images.len();
+        let stamp_id = next;
+        if stamp.is_some() {
+            next += 2;
+        }
         kids.push(format!("{page_id} 0 R"));
         let xobjects: String = image_ids
             .iter()
@@ -53,6 +68,9 @@ pub fn pdf(pages: &[TestPage]) -> Vec<u8> {
         );
         if p.rotate != 0 {
             write!(page, " /Rotate {}", p.rotate).unwrap();
+        }
+        if stamp.is_some() {
+            write!(page, " /Annots [{stamp_id} 0 R]").unwrap();
         }
         page.push_str(" >>");
         let mut objs = vec![page.into_bytes(), stream("", p.content.as_bytes())];
@@ -71,6 +89,20 @@ pub fn pdf(pages: &[TestPage]) -> Vec<u8> {
                 write!(dict, " /DecodeParms {d}").unwrap();
             }
             objs.push(stream(&dict, &img.data));
+        }
+        if let Some(content) = stamp {
+            let (w, h) = p.size;
+            objs.push(
+                format!(
+                    "<< /Type /Annot /Subtype /Stamp /Rect [0 0 {w} {h}] /AP << /N {} 0 R >> >>",
+                    stamp_id + 1
+                )
+                .into_bytes(),
+            );
+            objs.push(stream(
+                &format!("/Type /XObject /Subtype /Form /BBox [0 0 {w} {h}]"),
+                content.as_bytes(),
+            ));
         }
         page_objects.push(objs);
     }

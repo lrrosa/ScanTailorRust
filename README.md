@@ -607,7 +607,10 @@ Every page of a PDF is an image too. A scanned page, whose content is one image 
 most of it, gives that image as it is stored in the file (JPEG, CCITT G3/G4, JBIG2, JPEG 2000,
 Flate, ...), turned upright as the page shows it, at the resolution it has on the page: its size
 in pixels against its size in points (a usual resolution when it is within 1% of one). The text
-that OCR programs put over the scan (invisible) or under it is ignored. This is what the
+that OCR programs put over the scan (invisible) or under it is ignored, and so is what a clip
+hides: Adobe Acrobat's Paper Capture (Recognize Text) keeps the rules and pictures it found in a
+scan over it, under an empty clip. The annotations of a page (comments, stamps, form fields) are
+left out, from rendered pages too: they were put on the page, not scanned. This is what the
 scantailor-deviant fork does with MuPDF, rather than rendering every page at a fixed 144 DPI as
 scantailor-pdf-plus does; a PDF exported by this program reads back as the pages it was made
 from. Any other page (visible text, drawings, several images) is rendered at the resolution of
@@ -623,6 +626,10 @@ files protected by a password are not read.
 - `--overlay-dir` (CLI) and `preview_analysis` (MCP) show what the analysis found.
 - `cargo run -p scantailor-core --example make_sample -- sample.png [dpi] [angle] [color]`
   writes a synthetic open book to try the pipeline on.
+- `cargo run --release -p scantailor-core --example pdf_probe -- book.pdf ...` reads PDF files
+  as the programs do and tells, file by file, how many pages gave their scanned image and how
+  many were rendered, at what resolutions (`--dump <dir>` writes the pages as PNG files,
+  `RUST_LOG=info` names the pages rendered).
 
 ## License
 

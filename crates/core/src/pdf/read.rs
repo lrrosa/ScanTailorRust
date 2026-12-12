@@ -3,10 +3,13 @@
 //! A scanned page, whose only content is one image covering most of it (and maybe the text of
 //! OCR, invisible or under the image), gives that image as it is stored in the file, turned
 //! upright as the page shows it, at the resolution it has on the page: its size in pixels
-//! against its size in points.
+//! against its size in points. What a clip hides does not count: Adobe Acrobat's Paper Capture
+//! keeps the rules and pictures it found in a scan under an empty clip, over the scan.
 //! Any other page (text, drawings, several images) is rendered, at the resolution of its
 //! images or else [`RENDER_DPI`]. This is what the ScanTailor Deviant fork does with MuPDF;
 //! here the files are read, their images decoded and the pages rendered by `hayro`.
+//! The annotations of the pages (comments, stamps, form fields) are left out: they were put
+//! over the scan, and are not part of it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -16,8 +19,9 @@ use std::time::SystemTime;
 use anyhow::{Context as _, Result, anyhow, bail};
 use hayro::hayro_interpret::{BlendMode, font::GlyphRun};
 use hayro::hayro_interpret::{
-    ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageData, ImageDrawProps,
-    InterpreterCache, InterpreterSettings, Paint, SoftMask, TransformExt, interpret_page,
+    ClipPath, Context, Device, DrawMode, DrawProps, FillRule, Image, ImageData, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, Paint, RenderContent, SoftMask, TransformExt,
+    interpret_page,
 };
 use hayro::hayro_syntax::page::Page;
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
@@ -73,9 +77,19 @@ pub fn load_page(path: &Path, page: u32) -> Result<PdfPage> {
         .and_then(|i| pages.get(i as usize))
         .ok_or_else(|| anyhow!("{} has no page {page} (it has {n})", path.display()))?;
     // A broken file must not take the program down with it.
-    catch_unwind(AssertUnwindSafe(|| read_page(p)))
-        .map_err(|_| anyhow!("the PDF reader failed on this page"))?
-        .with_context(|| format!("page {page} of {}", path.display()))
+    let read = catch_unwind(AssertUnwindSafe(|| read_page(p)))
+        .map_err(|_| anyhow!("the PDF reader failed on this page"))
+        .and_then(|r| r)
+        .with_context(|| format!("page {page} of {}", path.display()))?;
+    if read.rendered {
+        log::info!(
+            "page {page} of {} holds more than a scanned image (text, drawings or several \
+             images): rendered at {} DPI",
+            path.display(),
+            read.dpi.x
+        );
+    }
+    Ok(read)
 }
 
 /// The scan of a page, or else the page rendered.
@@ -85,10 +99,6 @@ fn read_page(page: &Page<'_>) -> Result<PdfPage> {
     if let Some(scan) = survey.into_scan()? {
         return Ok(scan);
     }
-    log::info!(
-        "a page holds more than a scanned image (text, drawings or several images): rendering \
-         it at {dpi} DPI"
-    );
     Ok(render(page, dpi))
 }
 
@@ -157,6 +167,31 @@ struct Drawn {
     coverage: f64,
 }
 
+/// How pages are interpreted: their content, without their annotations.
+fn settings() -> InterpreterSettings {
+    InterpreterSettings {
+        render_content: RenderContent::PAGE,
+        ..Default::default()
+    }
+}
+
+/// A clip path in force, on the page as shown.
+struct Clip {
+    path: BezPath,
+    fill: FillRule,
+    bounds: Rect,
+}
+
+impl Clip {
+    fn contains(&self, p: Point) -> bool {
+        let w = self.path.winding(p);
+        match self.fill {
+            FillRule::NonZero => w != 0,
+            FillRule::EvenOdd => w % 2 != 0,
+        }
+    }
+}
+
 /// What a page draws, found by running its content through [`Survey`] as a device.
 struct Survey {
     /// The page as shown, points.
@@ -171,6 +206,8 @@ struct Survey {
     under: Vec<Rect>,
     /// Visible text, or drawings other than a white background under the images.
     other: bool,
+    /// The clip paths in force.
+    clips: Vec<Clip>,
 }
 
 fn survey(page: &Page<'_>) -> Survey {
@@ -182,7 +219,7 @@ fn survey(page: &Page<'_>) -> Survey {
         bbox,
         &cache,
         page.xref(),
-        InterpreterSettings::default(),
+        settings(),
     );
     let mut survey = Survey {
         page: bbox,
@@ -191,6 +228,7 @@ fn survey(page: &Page<'_>) -> Survey {
         undecodable: false,
         under: Vec::new(),
         other: false,
+        clips: Vec::new(),
     };
     interpret_page(page, &mut ctx, &mut survey);
     survey
@@ -267,8 +305,31 @@ impl Survey {
         r.intersect(self.page).area().max(0.0) / area
     }
 
-    /// Text or a drawing that shows, within `bounds`.
+    /// Whether what is painted within `bounds` shows through the clips in force: in points of
+    /// the page that are inside all of them, at a grid across the area.
+    fn shows(&self, bounds: Rect) -> bool {
+        let mut r = bounds.inflate(0.5, 0.5).intersect(self.page);
+        for c in &self.clips {
+            r = r.intersect(c.bounds);
+        }
+        if r.width() <= 0.0 || r.height() <= 0.0 {
+            return false;
+        }
+        const N: usize = 8;
+        let at = |i: usize, from: f64, extent: f64| from + (i as f64 + 0.5) * extent / N as f64;
+        (0..N).any(|i| {
+            (0..N).any(|j| {
+                let p = Point::new(at(i, r.x0, r.width()), at(j, r.y0, r.height()));
+                self.clips.iter().all(|c| c.contains(p))
+            })
+        })
+    }
+
+    /// Text or a drawing within `bounds`, if it shows.
     fn mark(&mut self, bounds: Rect) {
+        if !self.shows(bounds) {
+            return;
+        }
         if self.images.is_empty() {
             self.under.push(bounds);
         } else {
@@ -306,7 +367,13 @@ impl<'a> Device<'a> for Survey {
         }
     }
 
-    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_clip_path(&mut self, clip: &ClipPath) {
+        self.clips.push(Clip {
+            path: clip.path.clone(),
+            fill: clip.fill,
+            bounds: clip.path.bounding_box(),
+        });
+    }
 
     fn push_transparency_group(
         &mut self,
@@ -336,6 +403,13 @@ impl<'a> Device<'a> for Survey {
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
         let size = (image.width(), image.height());
+        let bounds =
+            props
+                .transform
+                .transform_rect_bbox(Rect::new(0.0, 0.0, size.0 as f64, size.1 as f64));
+        if !self.shows(bounds) {
+            return;
+        }
         let coverage = self.coverage(&props.transform, size);
         let mut opaque = false;
         if self.images.is_empty() && !self.other && coverage >= SCAN_COVERAGE {
@@ -348,10 +422,7 @@ impl<'a> Device<'a> for Survey {
         }
         // An opaque image at right angles hides what was drawn under it.
         if opaque && Axes::of(&props.transform).is_some() {
-            let area = props
-                .transform
-                .transform_rect_bbox(Rect::new(0.0, 0.0, size.0 as f64, size.1 as f64))
-                .inflate(0.5, 0.5);
+            let area = bounds.inflate(0.5, 0.5);
             self.under.retain(|r| !contains(area, *r));
         }
         self.images.push(Drawn {
@@ -361,7 +432,9 @@ impl<'a> Device<'a> for Survey {
         });
     }
 
-    fn pop_clip(&mut self) {}
+    fn pop_clip(&mut self) {
+        self.clips.pop();
+    }
 
     fn pop_transparency_group(&mut self) {}
 }
@@ -523,7 +596,7 @@ fn render(page: &Page<'_>, dpi: u32) -> PdfPage {
     let pixmap = hayro::render(
         page,
         &RenderCache::new(),
-        &InterpreterSettings::default(),
+        &settings(),
         &RenderSettings::default(),
         &PixmapSettings {
             x_scale: scale,
@@ -831,6 +904,98 @@ mod tests {
             load_page(&path, 7).unwrap().rendered,
             "text beside the image"
         );
+    }
+
+    /// What Adobe Acrobat's Paper Capture writes over a scan: the rules and pictures it found,
+    /// under an empty clip (two equal rectangles, even-odd), and the text, invisible. None of
+    /// it shows, and the page is its scan; and so is a page with a stamp put on it in a viewer.
+    #[test]
+    fn what_does_not_show_leaves_a_page_its_scan() {
+        let (w, h) = (30, 20);
+        let size = (w as f64 * 72.0 / 300.0, h as f64 * 72.0 / 300.0);
+        let data = pattern(w, h);
+        let img = |w: u32, h: u32, data: Vec<u8>| TestImage {
+            width: w,
+            height: h,
+            color_space: "/DeviceGray",
+            bits: 8,
+            filter: None,
+            decode_parms: None,
+            extra: "",
+            data,
+        };
+        let (pw, ph) = size;
+        let empty_clip = format!("0 0 {pw} {ph} re 0 0 {pw} {ph} re W* n");
+        let hidden = format!(
+            "{} 1 1 cm q {empty_clip} 0.5 w 1 1 m {} 1 l S q 2 0 0 2 1 1 cm /Im1 Do Q Q \
+             BT 3 Tr /F1 4 Tf 1 3 Td (Searchable) Tj ET",
+            full_page(size),
+            pw - 2.0
+        );
+        let page = |content: String, images| TestPage {
+            size,
+            rotate: 0,
+            images,
+            content,
+        };
+        let path = write(
+            "hidden.pdf",
+            &pdf(&[
+                page(hidden, vec![img(w, h, data.clone()), img(1, 1, vec![0])]),
+                // The same drawings, in a clip that shows them.
+                page(
+                    format!(
+                        "{} q 0 0 {pw} {ph} re W n 0.5 w 1 1 m {} 1 l S Q",
+                        full_page(size),
+                        pw - 2.0
+                    ),
+                    vec![img(w, h, data.clone())],
+                ),
+            ]),
+        );
+        let scan = load_page(&path, 1).unwrap();
+        assert!(!scan.rendered);
+        assert_eq!(scan.dpi, Dpi::square(300));
+        assert_eq!(gray(&scan).data(), &data[..]);
+        assert!(load_page(&path, 2).unwrap().rendered, "a rule that shows");
+
+        let stamped = write(
+            "stamped.pdf",
+            &pdf_with_stamp(
+                &[page(full_page(size), vec![img(w, h, data.clone())])],
+                "0 g 1 1 4 4 re f",
+            ),
+        );
+        let scan = load_page(&stamped, 1).unwrap();
+        assert!(!scan.rendered, "a stamp");
+        assert_eq!(gray(&scan).data(), &data[..]);
+    }
+
+    /// A page rendered leaves its annotations out too.
+    #[test]
+    fn rendered_pages_leave_out_their_stamps() {
+        let path = write(
+            "stamped_text.pdf",
+            &pdf_with_stamp(
+                &[TestPage {
+                    size: (72.0, 72.0),
+                    rotate: 0,
+                    images: vec![],
+                    content: "BT /F1 10 Tf 2 60 Td (Text) Tj ET".into(),
+                }],
+                "0 g 0 0 72 30 re f",
+            ),
+        );
+        let page = load_page(&path, 1).unwrap();
+        assert!(page.rendered);
+        let Pixels::Rgb(img) = &page.pixels else {
+            panic!("a rendered page is RGB")
+        };
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        // The stamp would cover the lower part of the page: it is white.
+        let low = &img.data()[(h - h / 4) * w * 3..];
+        assert!(low.iter().all(|&v| v == 255));
+        assert!(img.data().iter().any(|&v| v < 100), "the text shows");
     }
 
     #[test]

@@ -4091,6 +4091,7 @@ name = "scantailor-core"
 version = "0.1.2"
 dependencies = [
  "anyhow",
+ "env_logger",
  "fax",
  "flate2",
  "hayro",

@@ -24,3 +24,6 @@ flate2 = "1"
 # scans (pure Rust).
 hayro = "0.10"
 fax = "0.2"
+
+[dev-dependencies]
+env_logger.workspace = true
