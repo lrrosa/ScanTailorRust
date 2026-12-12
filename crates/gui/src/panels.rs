@@ -1,7 +1,6 @@
 //! The options of each stage, for the current page and for all pages.
 
 use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, Ui};
-use scantailor_core::imageproc::RectF;
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
     OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, SplitLayout,
@@ -428,28 +427,38 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         .display
         .as_ref()
         .map_or(300.0, |a| a.work_dpi as f64);
+    let whole = doc.whole_page(id);
     section(ui, tr!("This page"));
     let before = ContentMode::of(&po);
     let mut mode = before;
     ui.horizontal_wrapped(|ui| {
-        ui.radio_value(&mut mode, ContentMode::Automatic, tr!("Automatic"));
+        ui.radio_value(&mut mode, ContentMode::Automatic, tr!("Automatic"))
+            .on_hover_text(tr!("The Delete key also brings the page back to it."));
         ui.radio_value(&mut mode, ContentMode::Manual, tr!("Manual"));
         ui.radio_value(&mut mode, ContentMode::Blank, tr!("Blank"));
     });
+    // A new manual content box, or none (automatic or blank), when it changes.
+    let mut new_box = None;
     if mode != before {
-        let b = if mode == ContentMode::Manual {
-            let whole = page
-                .as_ref()
-                .map(|p| RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]));
-            page.as_ref()
-                .and_then(|p| p.content_box)
-                .or(whole)
-                .map(|r| [r.x, r.y, r.w, r.h])
+        new_box = Some(if mode == ContentMode::Manual {
+            page.as_ref().and_then(|p| p.content_box).or(whole)
         } else {
             None
-        };
+        });
+    }
+    if ui
+        .add_enabled(whole.is_some(), egui::Button::new(tr!("Whole page")))
+        .on_hover_text(tr!(
+            "The whole page is the content, or only the paper when a dark border surrounds it."
+        ))
+        .clicked()
+    {
+        mode = ContentMode::Manual;
+        new_box = Some(whole);
+    }
+    if let Some(b) = new_box {
         doc.update_page(id, |o| {
-            o.content_box = b;
+            o.content_box = b.map(|r| [r.x, r.y, r.w, r.h]);
             o.blank = mode == ContentMode::Blank;
         });
     }

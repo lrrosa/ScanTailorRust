@@ -118,6 +118,9 @@ msgstr "Тема"
 msgid "Language"
 msgstr "Язык"
 
+msgid "Select"
+msgstr "Выбор"
+
 msgid "Tools"
 msgstr "Инструменты"
 
@@ -337,6 +340,22 @@ msgstr "Ctrl+щелчок, Shift+щелчок"
 msgid "select pages in the list"
 msgstr "выбор страниц в списке"
 
+msgid "select all pages"
+msgstr "выбор всех страниц"
+
+msgid "Right click in the list"
+msgstr "Правый щелчок в списке"
+
+msgid "select the following pages, or every other page"
+msgstr "выбор следующих страниц или каждой второй страницы"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Область контента: возврат к автоматической рамке контента"
+
 msgid "Mouse wheel"
 msgstr "Колесо мыши"
 
@@ -468,6 +487,24 @@ msgstr[2] "{n} страниц"
 
 msgid "Sort the pages to find those that need a look"
 msgstr "Отсортируйте страницы, чтобы найти те, что требуют внимания"
+
+msgid "Select All"
+msgstr "Выбрать все"
+
+msgid "Select This and the Following Images"
+msgstr "Выбрать это изображение и следующие"
+
+msgid "Select This and the Following Pages"
+msgstr "Выбрать эту страницу и следующие"
+
+msgid "Select Every Other Image from This One"
+msgstr "Выбрать каждое второе изображение, начиная с этого"
+
+msgid "Select Every Other Page from This One"
+msgstr "Выбрать каждую вторую страницу, начиная с этой"
+
+msgid "Invert Selection"
+msgstr "Инвертировать выбор"
 
 msgid "left"
 msgstr "левая"
@@ -729,8 +766,17 @@ msgstr "Обычное"
 msgid "Aggressive"
 msgstr "Агрессивное"
 
+msgid "The Delete key also brings the page back to it."
+msgstr "Клавиша Delete тоже возвращает страницу в этот режим."
+
 msgid "Blank"
 msgstr "Пустая"
+
+msgid "Whole page"
+msgstr "Вся страница"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Контентом считается вся страница или только бумага, если её окружает тёмная кайма."
 
 msgid "A blank page: written white, with the size of the other pages, and not deskewed."
 msgstr "Пустая страница: записывается белой, размером с остальные страницы и без компенсации наклона."

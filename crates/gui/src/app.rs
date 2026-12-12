@@ -19,9 +19,9 @@ use scantailor_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::doc::{Doc, Order};
+use crate::doc::{Doc, Order, Pick};
 use crate::fonts::SystemFonts;
-use crate::i18n::{self, Language, tr, trn};
+use crate::i18n::{self, Language, tr, trc, trn};
 use crate::interact;
 use crate::panels::{self, Action};
 use crate::scene;
@@ -815,6 +815,7 @@ impl App {
         if quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
+        // Not while a text is edited, where these keys act on the text.
         if ctx.egui_wants_keyboard_input() {
             return;
         }
@@ -826,7 +827,22 @@ impl App {
                 i.key_pressed(Key::End),
             )
         });
+        let (select_all, delete) = ctx.input_mut(|i| {
+            (
+                i.consume_shortcut(&shortcut(Key::A)),
+                // Backspace is the Delete key of Mac keyboards.
+                i.consume_key(Modifiers::NONE, Key::Delete)
+                    | i.consume_key(Modifiers::NONE, Key::Backspace),
+            )
+        });
         if let Some(doc) = &mut self.doc {
+            if select_all {
+                doc.pick(Pick::All, self.stage);
+            }
+            if delete && self.stage == Stage::Content {
+                // Back to the automatic content box.
+                doc.update_page(doc.current, |o| o.content_box = None);
+            }
             let delta = match (prev, next, first, last) {
                 (true, ..) => -1,
                 (_, true, ..) => 1,
@@ -988,6 +1004,15 @@ impl App {
                     ui.separator();
                     ui.menu_button(tr!("Theme"), theme_menu);
                     ui.menu_button(tr!("Language"), |ui| self.language_menu(ui));
+                });
+                ui.add_enabled_ui(has_doc, |ui| {
+                    ui.menu_button(tr!("Select"), |ui| {
+                        if let Some(pick) = pick_menu(ui, self.stage)
+                            && let Some(doc) = &mut self.doc
+                        {
+                            doc.pick(pick, self.stage);
+                        }
+                    });
                 });
                 ui.menu_button(tr!("Tools"), |ui| {
                     if ui
@@ -1622,6 +1647,15 @@ impl App {
                             tr!("Ctrl+click, Shift+click"),
                             tr!("select pages in the list"),
                         ),
+                        ("Ctrl+A", tr!("select all pages")),
+                        (
+                            tr!("Right click in the list"),
+                            tr!("select the following pages, or every other page"),
+                        ),
+                        (
+                            trc!("key", "Delete"),
+                            tr!("Select Content: back to the automatic content box"),
+                        ),
                         (tr!("Mouse wheel"), tr!("zoom")),
                         (
                             tr!("Drag"),
@@ -2014,6 +2048,8 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
     }
     doc.scroll_to_current = false;
     let mut clicked = None;
+    let mut right_clicked = None;
+    let mut picked = None;
     let out = area.show_rows(ui, ROW_HEIGHT, list.len(), |ui, range| {
         for i in range.clone() {
             let entry = list[i];
@@ -2036,6 +2072,14 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
             if resp.clicked() {
                 clicked = Some((i, ui.input(|inp| inp.modifiers)));
             }
+            if resp.secondary_clicked() {
+                right_clicked = Some(i);
+            }
+            resp.context_menu(|ui| {
+                if let Some(p) = pick_menu(ui, stage) {
+                    picked = Some(p);
+                }
+            });
         }
         range
     });
@@ -2043,6 +2087,56 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
     if let Some((i, m)) = clicked {
         click_entry(doc, &list, i, m, stage);
     }
+    if let Some(i) = right_clicked {
+        // The menu acts from the row clicked, as the current one. Outside the selection, the
+        // click selects that row alone, as in file managers.
+        if !doc.selection.contains(&list[i]) {
+            doc.selection.clear();
+        }
+        doc.select(list[i], stage);
+        doc.scroll_to_current = false;
+    }
+    if let Some(p) = picked {
+        doc.pick(p, stage);
+    }
+}
+
+/// The items that select several entries of the page list at once, from the current one; the
+/// one clicked.
+fn pick_menu(ui: &mut Ui, stage: Stage) -> Option<Pick> {
+    let images = stage.per_image();
+    let items = [
+        (Pick::All, tr!("Select All")),
+        (
+            Pick::Following,
+            if images {
+                tr!("Select This and the Following Images")
+            } else {
+                tr!("Select This and the Following Pages")
+            },
+        ),
+        (
+            Pick::EveryOther,
+            if images {
+                tr!("Select Every Other Image from This One")
+            } else {
+                tr!("Select Every Other Page from This One")
+            },
+        ),
+        (Pick::Invert, tr!("Invert Selection")),
+    ];
+    let select_all = ui.ctx().format_shortcut(&shortcut(Key::A));
+    let mut picked = None;
+    for (pick, text) in items {
+        let mut b = Button::new(text);
+        if pick == Pick::All {
+            b = b.shortcut_text(select_all.clone());
+        }
+        if ui.add(b).clicked() {
+            picked = Some(pick);
+        }
+    }
+    picked
 }
 
 fn click_entry(doc: &mut Doc, list: &[PageId], i: usize, m: Modifiers, stage: Stage) {

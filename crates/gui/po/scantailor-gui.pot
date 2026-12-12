@@ -149,6 +149,10 @@ msgid "Language"
 msgstr ""
 
 #: app.rs
+msgid "Select"
+msgstr ""
+
+#: app.rs
 msgid "Tools"
 msgstr ""
 
@@ -433,6 +437,27 @@ msgid "select pages in the list"
 msgstr ""
 
 #: app.rs
+msgid "select all pages"
+msgstr ""
+
+#: app.rs
+msgid "Right click in the list"
+msgstr ""
+
+#: app.rs
+msgid "select the following pages, or every other page"
+msgstr ""
+
+#: app.rs
+msgctxt "key"
+msgid "Delete"
+msgstr ""
+
+#: app.rs
+msgid "Select Content: back to the automatic content box"
+msgstr ""
+
+#: app.rs
 msgid "Mouse wheel"
 msgstr ""
 
@@ -598,6 +623,30 @@ msgstr[1] ""
 
 #: app.rs
 msgid "Sort the pages to find those that need a look"
+msgstr ""
+
+#: app.rs
+msgid "Select All"
+msgstr ""
+
+#: app.rs
+msgid "Select This and the Following Images"
+msgstr ""
+
+#: app.rs
+msgid "Select This and the Following Pages"
+msgstr ""
+
+#: app.rs
+msgid "Select Every Other Image from This One"
+msgstr ""
+
+#: app.rs
+msgid "Select Every Other Page from This One"
+msgstr ""
+
+#: app.rs
+msgid "Invert Selection"
 msgstr ""
 
 #: app.rs
@@ -909,7 +958,19 @@ msgid "Aggressive"
 msgstr ""
 
 #: panels.rs
+msgid "The Delete key also brings the page back to it."
+msgstr ""
+
+#: panels.rs
 msgid "Blank"
+msgstr ""
+
+#: panels.rs
+msgid "Whole page"
+msgstr ""
+
+#: panels.rs
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
 msgstr ""
 
 #: panels.rs

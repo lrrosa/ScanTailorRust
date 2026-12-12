@@ -114,6 +114,9 @@ msgstr "Tema"
 msgid "Language"
 msgstr "Idioma"
 
+msgid "Select"
+msgstr "Selección"
+
 msgid "Tools"
 msgstr "Herramientas"
 
@@ -329,6 +332,22 @@ msgstr "Ctrl+clic, Shift+clic"
 msgid "select pages in the list"
 msgstr "seleccionar páginas en la lista"
 
+msgid "select all pages"
+msgstr "seleccionar todas las páginas"
+
+msgid "Right click in the list"
+msgstr "Clic derecho en la lista"
+
+msgid "select the following pages, or every other page"
+msgstr "seleccionar las páginas siguientes, o páginas alternas"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Supr"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Seleccionar contenido: volver a la caja de contenido automática"
+
 msgid "Mouse wheel"
 msgstr "Rueda del ratón"
 
@@ -456,6 +475,24 @@ msgstr[1] "{n} páginas"
 
 msgid "Sort the pages to find those that need a look"
 msgstr "Ordena las páginas para encontrar las que necesitan revisión"
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Select This and the Following Images"
+msgstr "Seleccionar esta imagen y las siguientes"
+
+msgid "Select This and the Following Pages"
+msgstr "Seleccionar esta página y las siguientes"
+
+msgid "Select Every Other Image from This One"
+msgstr "Seleccionar imágenes alternas a partir de esta"
+
+msgid "Select Every Other Page from This One"
+msgstr "Seleccionar páginas alternas a partir de esta"
+
+msgid "Invert Selection"
+msgstr "Invertir la selección"
 
 msgid "left"
 msgstr "izquierda"
@@ -715,8 +752,17 @@ msgstr "Normal"
 msgid "Aggressive"
 msgstr "Agresiva"
 
+msgid "The Delete key also brings the page back to it."
+msgstr "La tecla Supr también devuelve la página a este modo."
+
 msgid "Blank"
 msgstr "En blanco"
+
+msgid "Whole page"
+msgstr "Página entera"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Toda la página es el contenido, o solo el papel cuando lo rodea un borde oscuro."
 
 msgid "A blank page: written white, with the size of the other pages, and not deskewed."
 msgstr "Página en blanco: se escribe toda blanca, con el tamaño de las demás páginas y sin enderezar."

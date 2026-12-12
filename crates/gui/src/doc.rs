@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use scantailor_core::imageproc::RectF;
 use scantailor_core::project::DpiSource;
 use scantailor_core::{
     AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OrientationSource,
@@ -76,6 +77,19 @@ impl Order {
             Order::ContentHeight => tr!("Content height"),
         }
     }
+}
+
+/// A way to select entries of the page list at once (`Doc::pick`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    All,
+    /// The current entry and those after it in the list.
+    Following,
+    /// The current entry, the one two rows down, and so on to the end: the odd or the even
+    /// pages, depending on where it starts.
+    EveryOther,
+    /// The entries not selected.
+    Invert,
 }
 
 pub struct Preview {
@@ -413,6 +427,32 @@ impl Doc {
         self.selection.clear();
     }
 
+    /// Selects entries of the list of `stage` at once, from the current one, to apply its
+    /// settings to them with "Apply to N selected".
+    pub fn pick(&mut self, pick: Pick, stage: Stage) {
+        let list = self.list(stage);
+        if list.is_empty() {
+            return;
+        }
+        let c = self.current_in(&list, stage).unwrap_or(0);
+        self.selection = match pick {
+            Pick::All => list.iter().copied().collect(),
+            Pick::Following => list[c..].iter().copied().collect(),
+            Pick::EveryOther => list[c..].iter().step_by(2).copied().collect(),
+            Pick::Invert => {
+                // Nothing selected stands for the current entry alone.
+                let mut selected = self.selection.clone();
+                if selected.is_empty() {
+                    selected.insert(list[c]);
+                }
+                list.iter()
+                    .copied()
+                    .filter(|e| !selected.contains(e))
+                    .collect()
+            }
+        };
+    }
+
     /// The images whose proportions differ from those of most images, among those whose size
     /// is known, with their current orientation.
     pub fn aspect_outliers(&self) -> Vec<AspectOutlier> {
@@ -429,6 +469,17 @@ impl Doc {
 
     pub fn display_page(&self, id: PageId) -> Option<&PageAnalysis> {
         self.images.get(id.image)?.display.as_ref()?.page(id.sub)
+    }
+
+    /// The content box of a whole page, as with the content detection off: only the paper when
+    /// a dark border (the background of the scanner) surrounds it, as the border is not part of
+    /// the page, and the deskewed page otherwise.
+    pub fn whole_page(&self, id: PageId) -> Option<RectF> {
+        let p = self.display_page(id)?;
+        Some(
+            p.paper_box
+                .unwrap_or(RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1])),
+        )
     }
 
     /// The rotation of a page as shown: being dragged, set by hand, or from the analysis.

@@ -114,6 +114,9 @@ msgstr "Tema"
 msgid "Language"
 msgstr "Lingua"
 
+msgid "Select"
+msgstr "Selezione"
+
 msgid "Tools"
 msgstr "Strumenti"
 
@@ -329,6 +332,22 @@ msgstr "Ctrl+clic, Shift+clic"
 msgid "select pages in the list"
 msgstr "seleziona pagine nell'elenco"
 
+msgid "select all pages"
+msgstr "seleziona tutte le pagine"
+
+msgid "Right click in the list"
+msgstr "Clic destro nell'elenco"
+
+msgid "select the following pages, or every other page"
+msgstr "seleziona le pagine successive, o una pagina su due"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Canc"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Seleziona contenuto: torna al riquadro del contenuto automatico"
+
 msgid "Mouse wheel"
 msgstr "Rotellina del mouse"
 
@@ -456,6 +475,24 @@ msgstr[1] "{n} pagine"
 
 msgid "Sort the pages to find those that need a look"
 msgstr "Ordina le pagine per trovare quelle da controllare"
+
+msgid "Select All"
+msgstr "Seleziona tutto"
+
+msgid "Select This and the Following Images"
+msgstr "Seleziona questa immagine e le successive"
+
+msgid "Select This and the Following Pages"
+msgstr "Seleziona questa pagina e le successive"
+
+msgid "Select Every Other Image from This One"
+msgstr "Seleziona un'immagine su due a partire da questa"
+
+msgid "Select Every Other Page from This One"
+msgstr "Seleziona una pagina su due a partire da questa"
+
+msgid "Invert Selection"
+msgstr "Inverti la selezione"
 
 msgid "left"
 msgstr "sinistra"
@@ -716,8 +753,17 @@ msgstr "Normale"
 msgid "Aggressive"
 msgstr "Aggressiva"
 
+msgid "The Delete key also brings the page back to it."
+msgstr "Anche il tasto Canc riporta la pagina a questa modalità."
+
 msgid "Blank"
 msgstr "Pagina bianca"
+
+msgid "Whole page"
+msgstr "Pagina intera"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Tutta la pagina è il contenuto, o solo la carta quando un bordo scuro la circonda."
 
 msgid "A blank page: written white, with the size of the other pages, and not deskewed."
 msgstr "Pagina bianca: scritta tutta bianca, con le dimensioni delle altre pagine, e non raddrizzata."

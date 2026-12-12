@@ -118,6 +118,9 @@ msgstr "Motyw"
 msgid "Language"
 msgstr "Język"
 
+msgid "Select"
+msgstr "Zaznaczenie"
+
 msgid "Tools"
 msgstr "Narzędzia"
 
@@ -337,6 +340,22 @@ msgstr "Ctrl+klik, Shift+klik"
 msgid "select pages in the list"
 msgstr "zaznaczanie stron na liście"
 
+msgid "select all pages"
+msgstr "zaznaczanie wszystkich stron"
+
+msgid "Right click in the list"
+msgstr "Kliknięcie prawym przyciskiem na liście"
+
+msgid "select the following pages, or every other page"
+msgstr "zaznaczanie następnych stron albo co drugiej strony"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Wybierz zawartość: powrót do automatycznej ramki zawartości"
+
 msgid "Mouse wheel"
 msgstr "Kółko myszy"
 
@@ -468,6 +487,24 @@ msgstr[2] "{n} stron"
 
 msgid "Sort the pages to find those that need a look"
 msgstr "Posortuj strony, aby znaleźć te, które wymagają uwagi"
+
+msgid "Select All"
+msgstr "Zaznacz wszystko"
+
+msgid "Select This and the Following Images"
+msgstr "Zaznacz ten obraz i następne"
+
+msgid "Select This and the Following Pages"
+msgstr "Zaznacz tę stronę i następne"
+
+msgid "Select Every Other Image from This One"
+msgstr "Zaznacz co drugi obraz, zaczynając od tego"
+
+msgid "Select Every Other Page from This One"
+msgstr "Zaznacz co drugą stronę, zaczynając od tej"
+
+msgid "Invert Selection"
+msgstr "Odwróć zaznaczenie"
 
 msgid "left"
 msgstr "lewa"
@@ -728,8 +765,17 @@ msgstr "Normalne"
 msgid "Aggressive"
 msgstr "Agresywne"
 
+msgid "The Delete key also brings the page back to it."
+msgstr "Klawisz Delete również przywraca stronę do tego trybu."
+
 msgid "Blank"
 msgstr "Pusta"
+
+msgid "Whole page"
+msgstr "Cała strona"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Całą stronę uznaje się za zawartość albo tylko papier, gdy otacza go ciemna ramka."
 
 msgid "A blank page: written white, with the size of the other pages, and not deskewed."
 msgstr "Pusta strona: zapisywana na biało, w rozmiarze pozostałych stron i bez prostowania."

@@ -114,6 +114,9 @@ msgstr "Farbschema"
 msgid "Language"
 msgstr "Sprache"
 
+msgid "Select"
+msgstr "Auswahl"
+
 msgid "Tools"
 msgstr "Werkzeuge"
 
@@ -329,6 +332,22 @@ msgstr "Ctrl+Klick, Shift+Klick"
 msgid "select pages in the list"
 msgstr "Seiten in der Liste auswählen"
 
+msgid "select all pages"
+msgstr "alle Seiten auswählen"
+
+msgid "Right click in the list"
+msgstr "Rechtsklick in der Liste"
+
+msgid "select the following pages, or every other page"
+msgstr "die folgenden Seiten oder jede zweite Seite auswählen"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Entf"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Inhalt auswählen: zurück zum automatischen Inhaltsrahmen"
+
 msgid "Mouse wheel"
 msgstr "Mausrad"
 
@@ -456,6 +475,24 @@ msgstr[1] "{n} Seiten"
 
 msgid "Sort the pages to find those that need a look"
 msgstr "Die Seiten sortieren, um die zu finden, die geprüft werden sollten"
+
+msgid "Select All"
+msgstr "Alles auswählen"
+
+msgid "Select This and the Following Images"
+msgstr "Dieses und die folgenden Bilder auswählen"
+
+msgid "Select This and the Following Pages"
+msgstr "Diese und die folgenden Seiten auswählen"
+
+msgid "Select Every Other Image from This One"
+msgstr "Jedes zweite Bild ab diesem auswählen"
+
+msgid "Select Every Other Page from This One"
+msgstr "Jede zweite Seite ab dieser auswählen"
+
+msgid "Invert Selection"
+msgstr "Auswahl umkehren"
 
 msgid "left"
 msgstr "links"
@@ -716,8 +753,17 @@ msgstr "Normal"
 msgid "Aggressive"
 msgstr "Aggressiv"
 
+msgid "The Delete key also brings the page back to it."
+msgstr "Auch die Taste Entf setzt die Seite darauf zurück."
+
 msgid "Blank"
 msgstr "Leer"
+
+msgid "Whole page"
+msgstr "Ganze Seite"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Die ganze Seite ist der Inhalt, oder nur das Papier, wenn ein dunkler Rand es umgibt."
 
 msgid "A blank page: written white, with the size of the other pages, and not deskewed."
 msgstr "Eine leere Seite: wird weiß geschrieben, in der Größe der anderen Seiten und nicht begradigt."

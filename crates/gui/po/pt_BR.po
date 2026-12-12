@@ -111,6 +111,9 @@ msgstr "Tema"
 msgid "Language"
 msgstr "Idioma"
 
+msgid "Select"
+msgstr "Seleção"
+
 msgid "Tools"
 msgstr "Ferramentas"
 
@@ -320,6 +323,22 @@ msgstr "Ctrl+clique, Shift+clique"
 msgid "select pages in the list"
 msgstr "selecionar páginas na lista"
 
+msgid "select all pages"
+msgstr "selecionar todas as páginas"
+
+msgid "Right click in the list"
+msgstr "Clique com o botão direito na lista"
+
+msgid "select the following pages, or every other page"
+msgstr "selecionar as páginas seguintes, ou páginas alternadas"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Selecionar conteúdo: volta à caixa de conteúdo automática"
+
 msgid "Mouse wheel"
 msgstr "Roda do mouse"
 
@@ -447,6 +466,24 @@ msgstr[1] "{n} páginas"
 
 msgid "Sort the pages to find those that need a look"
 msgstr "Ordene as páginas para achar as que precisam de atenção"
+
+msgid "Select All"
+msgstr "Selecionar tudo"
+
+msgid "Select This and the Following Images"
+msgstr "Selecionar esta imagem e as seguintes"
+
+msgid "Select This and the Following Pages"
+msgstr "Selecionar esta página e as seguintes"
+
+msgid "Select Every Other Image from This One"
+msgstr "Selecionar imagens alternadas a partir desta"
+
+msgid "Select Every Other Page from This One"
+msgstr "Selecionar páginas alternadas a partir desta"
+
+msgid "Invert Selection"
+msgstr "Inverter a seleção"
 
 msgid "left"
 msgstr "esquerda"
@@ -663,6 +700,12 @@ msgstr "Manual"
 msgid "Blank"
 msgstr "Em branco"
 
+msgid "Whole page"
+msgstr "Página inteira"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "A página inteira é o conteúdo, ou só o papel quando uma borda escura o cerca."
+
 msgid "Rotation:"
 msgstr "Rotação:"
 
@@ -701,6 +744,9 @@ msgstr "Normal"
 
 msgid "Aggressive"
 msgstr "Agressiva"
+
+msgid "The Delete key also brings the page back to it."
+msgstr "A tecla Delete também volta a página para este modo."
 
 msgid "Content: {width} × {height} mm, at {x}, {y} mm"
 msgstr "Conteúdo: {width} × {height} mm, na posição {x}; {y} mm"

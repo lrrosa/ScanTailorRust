@@ -602,6 +602,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::doc::Pick;
     use crate::view::FIT_MARGIN;
     use crate::worker::{BatchPages, Phase};
 
@@ -938,5 +939,69 @@ mod tests {
         let shown = f.doc.display_page(id).and_then(|p| p.content_box).unwrap();
         assert!((shown.w - w).abs() < 1e-3, "{shown:?}");
         assert!(f.doc.is_analyzed(id.image));
+    }
+
+    #[test]
+    fn picking_pages_from_the_current_one() {
+        // The pages of the spread, then an entry for each image not analyzed yet.
+        let mut f = fixture_with("pick", 3);
+        let stage = Stage::Content;
+        let list = f.doc.list(stage);
+        assert_eq!(list.len(), 4);
+        let picked = |doc: &Doc, rows: &[usize]| {
+            let want: Vec<PageId> = rows.iter().map(|&i| list[i]).collect();
+            assert_eq!(doc.selection.iter().copied().collect::<Vec<_>>(), want);
+        };
+        f.doc.select(list[1], stage);
+        f.doc.pick(Pick::EveryOther, stage);
+        picked(&f.doc, &[1, 3]);
+        f.doc.pick(Pick::Invert, stage);
+        picked(&f.doc, &[0, 2]);
+        f.doc.pick(Pick::Following, stage);
+        picked(&f.doc, &[1, 2, 3]);
+        f.doc.pick(Pick::All, stage);
+        picked(&f.doc, &[0, 1, 2, 3]);
+        // Nothing selected stands for the current page alone.
+        f.doc.selection.clear();
+        f.doc.pick(Pick::Invert, stage);
+        picked(&f.doc, &[0, 2, 3]);
+
+        // In the stages of images, every other image.
+        let images = f.doc.list(Stage::Orientation);
+        assert_eq!(images.len(), 3);
+        f.doc.pick(Pick::EveryOther, Stage::Orientation);
+        assert_eq!(
+            f.doc.selection.iter().copied().collect::<Vec<_>>(),
+            [images[0], images[2]]
+        );
+    }
+
+    #[test]
+    fn the_whole_page_leaves_out_a_dark_border() {
+        let mut f = fixture("whole");
+        let (left, right) = (f.doc.entries[0], f.doc.entries[1]);
+        // The spread has the dark border of the scanner on the left only.
+        let paper = f
+            .doc
+            .display_page(left)
+            .and_then(|p| p.paper_box)
+            .expect("paper inside the border");
+        assert_eq!(f.doc.whole_page(left), Some(paper));
+        let p = f.doc.display_page(right).unwrap();
+        assert_eq!(p.paper_box, None);
+        let page = RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]);
+        assert_eq!(f.doc.whole_page(right), Some(page));
+
+        // As a manual content box, applied at once; then back to the automatic one.
+        let detected = f.doc.display_page(left).and_then(|p| p.content_box);
+        assert_ne!(detected, Some(paper));
+        f.doc.update_page(left, |o| {
+            o.content_box = Some([paper.x, paper.y, paper.w, paper.h])
+        });
+        let shown = f.doc.display_page(left).and_then(|p| p.content_box);
+        assert_eq!(shown, Some(paper));
+        assert!(f.doc.is_analyzed(left.image));
+        f.doc.update_page(left, |o| o.content_box = None);
+        assert_eq!(f.doc.project.page_overrides(left).content_box, None);
     }
 }

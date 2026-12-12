@@ -219,8 +219,11 @@ the progress and the GPU in use at the bottom.
 
 - **Editing in the view.** Split Pages: drag a cutter line or one of its ends. Deskew: turn the
   page with the round handles, against a grid. Select Content: drag the edges, the corners or
-  the inside of the box, or mark the page Blank in the panel (it is written white, with the size
-  of the others). Margins: the page with its margins (green) around the content (red).
+  the inside of the box; in the panel, Whole page makes the whole page the content of this page
+  (only the paper when a dark border, the scanner's background, surrounds it, as with the
+  detection off), Blank marks it blank (it is written white, with the size of the others), and
+  the Delete key, like Automatic, drops a box set by hand. Margins: the page with its margins
+  (green) around the content (red).
   Output: the page as it will be written, rendered at the resolution of the screen; Ctrl+drag
   on it adds an area filled with white (a stain, a hole, a stamp), a right click on one removes
   it. After writing, an orange mark in the list shows the pages with ink just outside their
@@ -231,20 +234,24 @@ the progress and the GPU in use at the bottom.
   threads: the current page first, then the pages in the list on screen, then all the others
   (View > Analyze All Images in the Background). A change shows at once and the pages it affects
   are analyzed again; a manual content box needs no new analysis.
-- **Many pages at once.** Ctrl+click and Shift+click select pages in the list; the panels then
-  offer to apply a setting to the selected pages, besides the current one or all. The list can
-  be sorted by deskew angle, skew confidence, or content width or height, to find the pages that
-  need a look. In Fix Orientation, a question mark marks the images whose proportions differ
-  from those of most images and whose orientation was neither found in their text nor set by
-  hand: often a scan in the wrong orientation.
+- **Many pages at once.** Ctrl+click and Shift+click select pages in the list; Ctrl+A, the Select
+  menu and the menu of a right click on a page in the list (which makes it the current page)
+  select all pages, the current page and the following ones, every other page from the current
+  one (from an odd page, the odd pages; from an even one, the even pages), or the pages not
+  selected. The panels then offer to apply a setting to the selected pages, besides the current
+  one or all. The list can be sorted by deskew angle, skew confidence, or content width or
+  height, to find the pages that need a look. In Fix Orientation, a question mark marks the
+  images whose proportions differ from those of most images and whose orientation was neither
+  found in their text nor set by hand: often a scan in the wrong orientation.
 - **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
   pages (stage 6), in the background, with progress and a Cancel button. Tools > Write Changed
   Pages writes only the pages never written, or changed since.
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
   prepared by an agent and checked in the GUI, or the other way round.
 
-Keys: Page Up / Page Down (previous / next page), Home / End, Ctrl+N, Ctrl+O, Ctrl+S,
-Ctrl+Shift+S, Ctrl+Q.
+Keys: Page Up / Page Down (previous / next page), Home / End, Ctrl+A (select all pages), Delete
+(in Select Content, back to the automatic content box), Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S,
+Ctrl+Q.
 
 Options: `--accel auto|cpu|gpu`, `--jobs <n>`, `--output <dir>` (of a new project), `--stage
 <1-6 or name>` and `--page <id>` (what to show first), `--lang <code>` (the language of this
