@@ -1132,6 +1132,9 @@ fn image_entry(p: &Project, i: usize) -> Value {
     if let Some(n) = img.page {
         v["page"] = json!(n);
     }
+    if let Some(label) = &img.label {
+        v["label"] = json!(label);
+    }
     if let Some(a) = &img.analysis {
         v["split"] = json!(a.split)["type"].clone();
         v["pages"] = json!(
@@ -1403,9 +1406,7 @@ struct SourceCache {
 
 impl SourceCache {
     fn get(&mut self, input: &InputImage) -> Result<Arc<SourceImage>> {
-        let modified = std::fs::metadata(&input.path)
-            .and_then(|m| m.modified())
-            .ok();
+        let modified = io::input_signature(&input.path).and_then(|(_, time)| time);
         if let Some((i, m, src)) = &self.entry
             && i == input
             && *m == modified

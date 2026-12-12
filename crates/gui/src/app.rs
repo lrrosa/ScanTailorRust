@@ -11,6 +11,7 @@ use eframe::egui::{
     KeyboardShortcut, Layout, Modifiers, Panel, ProgressBar, Rect, Response, RichText, ScrollArea,
     Sense, Stroke, Ui, ViewportCommand, pos2, vec2,
 };
+use scantailor_core::finereader;
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
 use scantailor_core::pdf::write::SkipCause;
 use scantailor_core::project::{NewerProjectVersion, PROJECT_VERSION};
@@ -178,6 +179,12 @@ impl NewProject {
     }
 }
 
+/// Whether `path` is a project file to open: a file that is not an image, and not the batch
+/// file of a FineReader project (whose pages make a new project).
+fn is_project_file(path: &Path) -> bool {
+    path.is_file() && !is_supported_input(path) && finereader::project_dir(path).is_none()
+}
+
 fn new_project_message(n: usize, out: &Path) -> String {
     trn!(
         "New project: {n} image, output to {folder}",
@@ -187,8 +194,14 @@ fn new_project_message(n: usize, out: &Path) -> String {
     )
 }
 
-/// `out` next to the first input.
+/// `out` next to the first input; for a FineReader project, which is only read, a folder beside
+/// it: `<project> (ScanTailor)`.
 fn default_output(inputs: &[PathBuf]) -> PathBuf {
+    if let Some(fr) = inputs.first().and_then(|p| finereader::project_of(p)) {
+        let name = fr.file_name().unwrap_or_default().to_string_lossy();
+        let beside = fr.parent().unwrap_or(&fr);
+        return beside.join(format!("{name} (ScanTailor)"));
+    }
     let dir = match inputs.first() {
         Some(p) if p.is_dir() => p.clone(),
         Some(p) => p.parent().map(Path::to_path_buf).unwrap_or_default(),
@@ -407,6 +420,13 @@ impl App {
     }
 
     fn open_project(&mut self, path: &Path) {
+        if finereader::project_dir(path).is_some() {
+            // Its pages make a new project, whose output folder the dialog asks for.
+            self.dialog = Some(Dialog::NewProject(NewProject::new(vec![
+                path.to_path_buf(),
+            ])));
+            return;
+        }
         match Project::load(path) {
             Ok(p) => {
                 let n = p.images.len();
@@ -433,9 +453,10 @@ impl App {
         }
     }
 
-    /// Opens what the command line names: a project file, or images and folders.
+    /// Opens what the command line names: a project file, or images and folders (FineReader
+    /// projects among them).
     fn open_args(&mut self, paths: &[PathBuf], output: Option<&Path>) {
-        if paths.len() == 1 && paths[0].is_file() && !is_supported_input(&paths[0]) {
+        if paths.len() == 1 && is_project_file(&paths[0]) {
             self.open_project(&paths[0]);
             if let (Some(doc), Some(out)) = (&mut self.doc, output) {
                 doc.project.output_dir = std::path::absolute(out).unwrap_or(out.to_path_buf());
@@ -533,7 +554,10 @@ impl App {
                 let path = path.or_else(|| {
                     self.file_dialog()
                         .set_title(tr!("Open Project"))
-                        .add_filter(tr!("ScanTailor project"), &["json"])
+                        .add_filter(
+                            tr!("ScanTailor or ABBYY FineReader project"),
+                            &["json", "pac"],
+                        )
                         .pick_file()
                 });
                 if let Some(p) = path {
@@ -799,12 +823,11 @@ impl App {
                 .collect()
         });
         if !dropped.is_empty() && self.dialog.is_none() {
-            let next =
-                if dropped.len() == 1 && dropped[0].is_file() && !is_supported_input(&dropped[0]) {
-                    Next::Open(Some(dropped[0].clone()))
-                } else {
-                    Next::Inputs(dropped)
-                };
+            let next = if dropped.len() == 1 && is_project_file(&dropped[0]) {
+                Next::Open(Some(dropped[0].clone()))
+            } else {
+                Next::Inputs(dropped)
+            };
             self.request(ctx, next);
         }
 
@@ -2470,5 +2493,19 @@ mod tests {
         assert_eq!(default_output(std::slice::from_ref(&dir)), dir.join("out"));
         let file = dir.join("scan.tif");
         assert_eq!(default_output(&[file]), dir.join("out"));
+    }
+
+    /// Not in the folder of a FineReader project, which is only read.
+    #[test]
+    fn default_output_is_beside_a_finereader_project() {
+        let fr = std::env::temp_dir().join(format!("st-gui-fr-{}", std::process::id()));
+        std::fs::create_dir_all(&fr).unwrap();
+        std::fs::write(fr.join(finereader::BATCH_FILE), b"FR5BU").unwrap();
+        let name = fr.file_name().unwrap().to_string_lossy();
+        let beside = std::env::temp_dir().join(format!("{name} (ScanTailor)"));
+        assert_eq!(default_output(std::slice::from_ref(&fr)), beside);
+        assert_eq!(default_output(&[fr.join(finereader::BATCH_FILE)]), beside);
+        assert!(!is_project_file(&fr.join(finereader::BATCH_FILE)));
+        let _ = std::fs::remove_dir_all(&fr);
     }
 }

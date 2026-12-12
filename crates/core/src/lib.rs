@@ -4,6 +4,7 @@
 
 pub mod accel;
 pub mod debug;
+pub mod finereader;
 pub mod geometry;
 pub mod io;
 pub mod params;

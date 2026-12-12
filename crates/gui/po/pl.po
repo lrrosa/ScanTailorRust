@@ -46,6 +46,9 @@ msgstr "Zapisano {path}"
 msgid "Open Project"
 msgstr "Otwórz projekt"
 
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr "Projekt ScanTailor lub ABBYY FineReader"
+
 msgid "Cannot install the update: {error}"
 msgstr "Nie można zainstalować aktualizacji: {error}"
 

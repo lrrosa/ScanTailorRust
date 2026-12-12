@@ -57,6 +57,10 @@ msgid "Open Project"
 msgstr ""
 
 #: app.rs
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr ""
+
+#: app.rs
 msgid "Cannot install the update: {error}"
 msgstr ""
 

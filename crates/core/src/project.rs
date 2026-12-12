@@ -18,6 +18,7 @@ use scantailor_imageproc::{Affine2, BWColor, GrayImage, PointF, RectF};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::accel::Accelerator;
+use crate::finereader;
 use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
@@ -30,8 +31,9 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// that version 1 does not know (the original alignment, fill zones, pages marked blank, content
 /// padding, the record of the files written), which a program of version 1 would drop on saving.
 /// 3: images that are pages of a multi-page TIFF or of a PDF ([`ProjectImage::page`]), which a
-/// program of version 2 would all take for the first page. A project without them is written
-/// as version 2 ([`Project::file_version`]), which older programs still read.
+/// program of version 2 would all take for the first page, and the pages of FineReader projects,
+/// named by their number in the document ([`ProjectImage::label`]). A project without them is
+/// written as version 2 ([`Project::file_version`]), which older programs still read.
 pub const PROJECT_VERSION: u32 = 3;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
@@ -358,11 +360,17 @@ impl ImageAnalysis {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectImage {
+    /// The image file, or the folder of a page of a FineReader project.
     pub path: PathBuf,
     /// The page of a multi-page TIFF or of a PDF, counted from 1; `None` for a file of one
     /// image (or the first page of a file of several).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
+    /// What the image is called in the page list and in the names of its output files, when it
+    /// is not its file: the number of a page of a FineReader project in the document, whose
+    /// folder is numbered in the order the pages were added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(skip_serializing_if = "is_default")]
     pub overrides: ImageOverrides,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -389,6 +397,28 @@ impl ProjectImage {
         }
     }
 
+    /// The images of `inputs`, image files ([`PathBuf`]) or pages of files ([`InputImage`]),
+    /// with absolute paths; the pages of FineReader projects labeled with their numbers.
+    pub fn from_inputs<I: Clone + Into<InputImage>>(inputs: &[I]) -> Vec<Self> {
+        let inputs: Vec<InputImage> = inputs
+            .iter()
+            .map(|i| {
+                let input: InputImage = i.clone().into();
+                InputImage::new(absolute(&input.path), input.page)
+            })
+            .collect();
+        let paths: Vec<PathBuf> = inputs.iter().map(|i| i.path.clone()).collect();
+        let numbers = finereader::page_numbers(&paths);
+        inputs
+            .into_iter()
+            .zip(numbers)
+            .map(|(input, number)| ProjectImage {
+                label: number.map(|n| format!("{n:04}")),
+                ..ProjectImage::new(input)
+            })
+            .collect()
+    }
+
     /// The file, and the page in it.
     pub fn input(&self) -> InputImage {
         InputImage::new(&self.path, self.page)
@@ -404,9 +434,22 @@ impl ProjectImage {
         io::input_name(&self.path, self.page)
     }
 
-    /// The file name, and the page in a file of several: `book.pdf #3`.
+    /// The name of the image in the page list: its label, or the file name and the page in a
+    /// file of several (`book.pdf #3`).
     pub fn file_name(&self) -> String {
-        io::input_file_name(&self.path, self.page)
+        match &self.label {
+            Some(label) => label.clone(),
+            None => io::input_file_name(&self.path, self.page),
+        }
+    }
+
+    /// What the names of its output files start with: its label, or the stem of its file.
+    pub fn stem(&self) -> Option<String> {
+        self.label.clone().or_else(|| {
+            self.path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+        })
     }
 
     /// Drops the analysis results, keeping the detected orientation.
@@ -446,9 +489,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// What tells apart the output files of two inputs: the stem of the file, ignoring case.
-fn stem_key(path: &Path) -> Option<String> {
-    path.file_stem().map(|s| s.to_string_lossy().to_lowercase())
+/// What tells apart the output files of two inputs: their stems, ignoring case.
+fn stem_key(img: &ProjectImage) -> Option<String> {
+    img.stem().map(|s| s.to_lowercase())
 }
 
 /// The output files of the pages of a project ([`Project::output_files`]).
@@ -464,12 +507,8 @@ impl OutputFiles<'_> {
     pub fn path(&self, id: PageId) -> PathBuf {
         let p = self.project;
         let img = &p.images[id.image];
-        let mut stem = img
-            .path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("page{}", id.image));
-        if self.shared.contains(&stem_key(&img.path)) {
+        let mut stem = img.stem().unwrap_or_else(|| format!("page{}", id.image));
+        if self.shared.contains(&stem_key(img)) {
             stem = format!("{stem}_{}", id.image);
         }
         if let Some(n) = img.page {
@@ -489,13 +528,11 @@ impl OutputFiles<'_> {
         let p = self.project;
         let job = p.render_job(plan, None)?;
         let img = p.image(plan.id.image)?;
-        let input = std::fs::metadata(&img.path).ok().map(|m| {
-            let time = m
-                .modified()
-                .ok()
+        let input = io::input_signature(&img.path).map(|(len, time)| {
+            let time = time
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_nanos());
-            (m.len(), time)
+            (len, time)
         });
         let text = format!(
             "{job:?}|{:?}|{}|{input:?}",
@@ -618,6 +655,9 @@ pub struct BatchError {
     /// The page of `path`, a file of several ([`ProjectImage::page`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<u32>,
+    /// The label of the image ([`ProjectImage::label`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub stage: &'static str,
     pub error: String,
 }
@@ -628,14 +668,19 @@ impl BatchError {
             image,
             path: img.path.clone(),
             page: img.page,
+            label: img.label.clone(),
             stage,
             error,
         }
     }
 
-    /// The file name, and the page in a file of several: `book.pdf #3`.
+    /// The name of the image in the page list ([`ProjectImage::file_name`]): its label, or the
+    /// file name and the page in a file of several (`book.pdf #3`).
     pub fn file_name(&self) -> String {
-        io::input_file_name(&self.path, self.page)
+        match &self.label {
+            Some(label) => label.clone(),
+            None => io::input_file_name(&self.path, self.page),
+        }
     }
 }
 
@@ -707,20 +752,18 @@ impl Project {
             version: PROJECT_VERSION,
             output_dir: absolute(output_dir),
             options,
-            images: inputs
-                .iter()
-                .map(|i| {
-                    let input: InputImage = i.clone().into();
-                    ProjectImage::new(InputImage::new(absolute(&input.path), input.page))
-                })
-                .collect(),
+            images: ProjectImage::from_inputs(inputs),
         }
     }
 
     /// The version a project file of this project is written with: the lowest that holds what
     /// it has, so that older programs read it when they lose nothing ([`PROJECT_VERSION`]).
     pub fn file_version(&self) -> u32 {
-        if self.images.iter().any(|i| i.page.is_some()) {
+        if self
+            .images
+            .iter()
+            .any(|i| i.page.is_some() || i.label.is_some())
+        {
             PROJECT_VERSION
         } else {
             2
@@ -729,6 +772,13 @@ impl Project {
 
     /// Loads a project file; relative paths are relative to its directory.
     pub fn load(path: &Path) -> Result<Self> {
+        if finereader::project_dir(path).is_some() {
+            bail!(
+                "{} is an ABBYY FineReader project, not a ScanTailor one: its pages make a new \
+                 project when given as an input",
+                path.display()
+            );
+        }
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
         // The version first: a newer file may hold what this program cannot read.
@@ -1473,7 +1523,7 @@ impl Project {
         let mut seen = HashSet::new();
         let mut shared = HashSet::new();
         for img in &self.images {
-            let key = (stem_key(&img.path), img.page);
+            let key = (stem_key(img), img.page);
             if !seen.insert(key.clone()) {
                 shared.insert(key.0);
             }
@@ -1549,6 +1599,7 @@ impl Project {
                 image: usize::MAX,
                 path: self.output_dir.clone(),
                 page: None,
+                label: None,
                 stage: "output",
                 error: format!("cannot create the output directory: {e}"),
             });

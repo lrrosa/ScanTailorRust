@@ -13,6 +13,8 @@ use anyhow::{Context, Result, bail};
 use scantailor_imageproc::{BinaryImage, GrayImage, Rect, RgbImage};
 use serde::{Deserialize, Serialize};
 
+use crate::finereader;
+
 /// Resolution in dots per inch (horizontal, vertical). Deserializes from `{"x": .., "y": ..}` or
 /// from a single number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -184,15 +186,16 @@ pub fn is_supported_input(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Loads an image file: the first page of a multi-page TIFF or of a PDF.
+/// Loads an image file: the first page of a multi-page TIFF or of a PDF; or the folder of a page
+/// of a FineReader project ([`crate::finereader`]).
 pub fn load_image(path: &Path) -> Result<SourceImage> {
     load_page(path, None)
 }
 
-/// Loads page `page` (counted from 1) of a multi-page TIFF or of a PDF, or an image file
-/// (`None`).
+/// Loads page `page` (counted from 1) of a multi-page TIFF or of a PDF, or an image file or the
+/// folder of a page of a FineReader project (`None`).
 pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
-    let (gray, color, file_dpi) = match (file_kind(path)?, page) {
+    let (gray, color, file_dpi) = match (input_kind(path)?, page) {
         (FileKind::Pdf, _) => {
             let p = crate::pdf::read::load_page(path, page.unwrap_or(1))?;
             let (gray, color) = match p.pixels {
@@ -215,6 +218,10 @@ pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
             (gray, color, tiff_dpi(open()?).ok().flatten())
         }
         (_, Some(n)) if n != 1 => bail!("{} has no page {n}", path.display()),
+        (FileKind::FineReader, _) => {
+            let p = finereader::load_page(path)?;
+            (p.gray, p.color, p.dpi)
+        }
         _ => {
             let reader = image::ImageReader::open(path)
                 .with_context(|| format!("cannot open {}", path.display()))?
@@ -279,6 +286,17 @@ enum FileKind {
     Tiff,
     Pdf,
     Other,
+    /// The folder of a page of a FineReader project ([`input_kind`]).
+    FineReader,
+}
+
+/// The kind of an input: the folder of a page of a FineReader project, or a file
+/// ([`file_kind`]).
+fn input_kind(path: &Path) -> Result<FileKind> {
+    match path.is_dir() && finereader::is_page(path) {
+        true => Ok(FileKind::FineReader),
+        false => file_kind(path),
+    }
 }
 
 fn file_kind(path: &Path) -> Result<FileKind> {
@@ -299,10 +317,10 @@ fn file_kind(path: &Path) -> Result<FileKind> {
 
 /// The number of pages of a file: of a multi-page TIFF or of a PDF, else 1.
 pub fn page_count(path: &Path) -> Result<u32> {
-    Ok(match file_kind(path)? {
+    Ok(match input_kind(path)? {
         FileKind::Pdf => crate::pdf::read::page_count(path)?,
         FileKind::Tiff => tiff_pages(path)?.ifds.len() as u32,
-        FileKind::Other => 1,
+        FileKind::Other | FileKind::FineReader => 1,
     })
 }
 
@@ -507,6 +525,16 @@ impl<R: Seek> Seek for FirstIfdAt<R> {
         self.pos = self.inner.seek(to)?;
         Ok(self.pos)
     }
+}
+
+/// The size and the modification time of an input, which change when it is written again: those
+/// of the file, or of the image files of a FineReader page.
+pub fn input_signature(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    if path.is_dir() && finereader::is_page(path) {
+        return finereader::signature(path);
+    }
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()))
 }
 
 /// Reads the resolution stored in PNG (pHYs), TIFF (X/YResolution) or JPEG (JFIF) files.
@@ -948,7 +976,9 @@ fn write_tiff<W: Write + Seek>(
 
 /// Lists input images: files are taken as-is, directories are scanned (non-recursively) for
 /// supported extensions, in natural (`SmartFilenameOrdering`) order; every page of a
-/// multi-page TIFF or of a PDF is an image.
+/// multi-page TIFF or of a PDF is an image. A FineReader project (its folder or its
+/// `_FRBatch.pac`) gives the folders of its pages, in the order of the document, and the folder
+/// of one of its pages, that page.
 pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<InputImage>> {
     Ok(collect_files(paths)?
         .iter()
@@ -956,11 +986,15 @@ pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<InputImage>> {
         .collect())
 }
 
-/// The files of [`collect_inputs`].
+/// The files of [`collect_inputs`], and the folders of the pages of FineReader projects.
 fn collect_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for p in paths {
-        if p.is_dir() {
+        if let Some(dir) = finereader::project_dir(p) {
+            out.extend(finereader::pages(&dir)?);
+        } else if p.is_dir() && finereader::is_page(p) {
+            out.push(p.clone());
+        } else if p.is_dir() {
             let mut files: Vec<PathBuf> = std::fs::read_dir(p)?
                 .filter_map(|e| e.ok().map(|e| e.path()))
                 .filter(|p| p.is_file() && is_supported_input(p))

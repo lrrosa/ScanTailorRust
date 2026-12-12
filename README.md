@@ -229,6 +229,7 @@ scantailor-gui                       # start empty: File > New Project, or drop 
 scantailor-gui book.json             # open a project
 scantailor-gui scans/                # a new project from images and folders, written to scans/out
 scantailor-gui book.pdf              # a new project from the pages of a PDF, written to out/
+scantailor-gui fr-project/           # a new project from the pages of an ABBYY FineReader project
 ```
 
 The window has the stages on the left, each with the options of the current page and of all
@@ -418,6 +419,26 @@ When a project is saved, the paths inside its folder are written relative to it,
 the folder can be moved, or opened on another system, together with its scans. Paths outside
 the folder are written as they are.
 
+The `path` of an image can also be the folder of a page of an
+[ABBYY FineReader project](#abbyy-finereader-projects); its `label` then gives its number in the
+document, which names it in the lists and names its output files instead of the folder. A
+project with such pages is saved as version 3 too.
+
+### ABBYY FineReader projects
+
+The pages of a project of ABBYY FineReader 12 or 14 (the folder of a FineReader document, with
+its `_FRBatch.pac` and a folder per page, `0001`, `0002`...) can be the input of a project: in
+the GUI, File > Open Project… and its `_FRBatch.pac`, or its folder dropped on the window or
+added in New Project; in the CLI and the MCP server, the folder or the `_FRBatch.pac` among the
+inputs. The pages come in the order of the document, the one FineReader shows after pages were
+moved or added (the folders are numbered in the order the pages were added), and are named by
+their numbers there: page 12 is written to `0012.tif`, whatever its folder.
+
+The pages are read in place, with the resolution FineReader records: the gray image, with the
+color of color pages (FineReader keeps it as YCbCr, the chrominance at half the resolution), or
+the black-and-white image of the pages that have nothing else. Nothing is written in the
+FineReader project, and the GUI proposes an output folder beside it, `<project> (ScanTailor)`.
+
 ## MCP server
 
 `scantailor-mcp` speaks MCP over stdio (protocol revisions 2024-11-05 to 2025-11-25). It keeps
@@ -426,7 +447,7 @@ one project open and offers these tools:
 | Tool | |
 |---|---|
 | `server_info` | Version, GPU in use (or why none), operation counters, project state |
-| `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files and directories, or open, save and show one |
+| `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files, directories and [FineReader projects](#abbyy-finereader-projects), or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
 | `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation; warnings for the images whose proportions differ from those of most |
 | `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others) |
@@ -570,6 +591,7 @@ Differences:
   detects none. The images whose width/height differs by more than 20% from the median of all,
   and whose orientation was neither found nor set by hand, are reported (CLI, MCP, and in the
   GUI's Fix Orientation stage): often a scan in the wrong orientation.
+- The pages of [ABBYY FineReader projects](#abbyy-finereader-projects) can be read.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.
 - Cutter lines that reach the edge of the image map exactly to the image edge.
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or

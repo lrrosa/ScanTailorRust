@@ -23,7 +23,8 @@ use scantailor_core::*;
 )]
 struct Cli {
     /// Input images (every page of a multi-page TIFF or of a PDF is one) or directories, then
-    /// the output directory (unless --output-dir or --project gives it).
+    /// the output directory (unless --output-dir or --project gives it). An ABBYY FineReader
+    /// project (its folder or its _FRBatch.pac) gives its pages, in the order of the document.
     paths: Vec<PathBuf>,
 
     /// Output directory.
@@ -512,7 +513,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         if !paths.is_empty() {
             let extra = collect_inputs(&paths)?;
-            p.images.extend(extra.into_iter().map(ProjectImage::new));
+            p.images.extend(ProjectImage::from_inputs(&extra));
         }
         p
     } else {
@@ -838,11 +839,7 @@ fn write_overlays(project: &Project, accel: &Accelerator, dir: &std::path::Path)
         }
         let src = img.load()?;
         let rgb = scantailor_core::preview::analysis_overlay(project, accel, i, &src, 1600)?;
-        let mut stem = img
-            .path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| i.to_string());
+        let mut stem = img.stem().unwrap_or_else(|| i.to_string());
         if let Some(n) = img.page {
             stem = format!("{stem}_page{n:04}");
         }
