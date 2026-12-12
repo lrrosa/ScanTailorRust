@@ -1,0 +1,1019 @@
+# Simplified Chinese translation of the ScanTailor desktop application.
+# This file is distributed under the same license as ScanTailor (GPL-3.0-or-later).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: scantailor-gui\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "New project: {n} image, output to {folder}"
+msgid_plural "New project: {n} images, output to {folder}"
+msgstr[0] "新建项目：{n} 张图像，输出到 {folder}"
+
+msgid "{error}; using the CPU"
+msgstr "{error}；改用 CPU"
+
+msgid "ScanTailor was updated to version {version}"
+msgstr "ScanTailor 已更新到 {version} 版"
+
+msgid "Opened {path} ({n} image)"
+msgid_plural "Opened {path} ({n} images)"
+msgstr[0] "已打开 {path}（{n} 张图像）"
+
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} 由更新版本的 ScanTailor 保存（项目版本 {version}；本版本最多只能读取 {supported}）。可通过“帮助 > 检查更新…”获取新版本。"
+
+msgid "No images found."
+msgstr "未找到图像。"
+
+msgid "Save Project"
+msgstr "保存项目"
+
+msgid "ScanTailor project"
+msgstr "ScanTailor 项目"
+
+msgid "Saved {path}"
+msgstr "已保存 {path}"
+
+msgid "Open Project"
+msgstr "打开项目"
+
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr "ScanTailor 或 ABBYY FineReader 项目"
+
+msgid "Cannot install the update: {error}"
+msgstr "无法安装更新：{error}"
+
+msgid "All pages are up to date."
+msgstr "所有页面都是最新的。"
+
+msgid "Output Folder"
+msgstr "输出文件夹"
+
+msgid "Export PDF"
+msgstr "导出 PDF"
+
+msgid "PDF document"
+msgstr "PDF 文档"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "已将 {n} 页导出到 {path}"
+
+msgid "The PDF export was cancelled."
+msgstr "PDF 导出已取消。"
+
+msgid "Cannot export the PDF: {error}"
+msgstr "无法导出 PDF：{error}"
+
+msgid "Cancelled after writing {n} page in {seconds} s"
+msgid_plural "Cancelled after writing {n} pages in {seconds} s"
+msgstr[0] "输出 {n} 页后已取消，用时 {seconds} 秒"
+
+msgid "Wrote {n} page in {seconds} s"
+msgid_plural "Wrote {n} pages in {seconds} s"
+msgstr[0] "已输出 {n} 页，用时 {seconds} 秒"
+
+msgid "Cannot check for updates: {error}"
+msgstr "无法检查更新：{error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "无法下载更新：{error}"
+
+msgid "There is no page {page}."
+msgstr "没有第 {page} 页。"
+
+msgid "File"
+msgstr "文件"
+
+msgid "New Project…"
+msgstr "新建项目…"
+
+msgid "Open Project…"
+msgstr "打开项目…"
+
+msgid "Open Recent"
+msgstr "最近的项目"
+
+msgid "Clear List"
+msgstr "清除列表"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save As…"
+msgstr "另存为…"
+
+msgid "Export PDF…"
+msgstr "导出 PDF…"
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "将已输出的页面按书中顺序合并为一个 PDF 文件"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "View"
+msgstr "视图"
+
+msgid "Fit Page"
+msgstr "适合页面"
+
+msgid "double click"
+msgstr "双击"
+
+msgid "Analyze All Images in the Background"
+msgstr "在后台分析所有图像"
+
+msgid "Theme"
+msgstr "主题"
+
+msgid "Language"
+msgstr "语言"
+
+msgid "Select"
+msgstr "选择"
+
+msgid "Tools"
+msgstr "工具"
+
+msgid "Analyze All Images"
+msgstr "分析所有图像"
+
+msgid "Write All Pages"
+msgstr "输出所有页面"
+
+msgid "Write Changed Pages"
+msgstr "输出有改动的页面"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "从未输出过的页面，以及输出后设置、分析结果、布局或输入有变化的页面"
+
+msgid "Settings…"
+msgstr "设置…"
+
+msgid "Log"
+msgstr "日志"
+
+msgid "Help"
+msgstr "帮助"
+
+msgid "Check for Updates…"
+msgstr "检查更新…"
+
+msgid "About ScanTailor…"
+msgstr "关于 ScanTailor…"
+
+msgid "System Language: {language}"
+msgstr "系统语言：{language}"
+
+msgid "{gpu} ({backend}, {kind}), driver {driver} {details}"
+msgstr "{gpu}（{backend}，{kind}），驱动程序 {driver} {details}"
+
+msgid "No GPU: {error}"
+msgstr "没有 GPU：{error}"
+
+msgid "The GPU is turned off in the settings."
+msgstr "已在设置中关闭 GPU。"
+
+msgid "{done} of {n} image analyzed"
+msgid_plural "{done} of {n} images analyzed"
+msgstr[0] "已分析 {done}/{n} 张图像"
+
+msgid "{phase} {done} of {total}"
+msgstr "{phase} {done}/{total}"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Click to see the log"
+msgstr "点击查看日志"
+
+msgid "Write all pages"
+msgstr "输出所有页面"
+
+msgid "Analyze all images"
+msgstr "分析所有图像"
+
+msgid "No project is open."
+msgstr "没有打开的项目。"
+
+msgid "Split, deskew, crop and binarize scanned pages."
+msgstr "对扫描页面进行分割、纠偏、裁剪和二值化。"
+
+msgid "or drop images, folders or a project file here"
+msgstr "或将图像、文件夹或项目文件拖放到这里"
+
+msgid "Recent projects"
+msgstr "最近的项目"
+
+msgid "Save the changes to “{name}”?"
+msgstr "是否保存对“{name}”的更改？"
+
+msgid "They will be lost if you do not save them."
+msgstr "如果不保存，更改将会丢失。"
+
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "ScanTailor 将关闭以安装更新，然后重新启动。"
+
+msgid "Quit Without Saving"
+msgstr "不保存并退出"
+
+msgid "Update Without Saving"
+msgstr "不保存并更新"
+
+msgid "Don't Save"
+msgstr "不保存"
+
+msgid "New Project"
+msgstr "新建项目"
+
+msgid "Scanned images"
+msgstr "扫描图像"
+
+msgid "Add folders of scans, or image files."
+msgstr "添加扫描图像所在的文件夹，或添加图像文件。"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Add Folder…"
+msgstr "添加文件夹…"
+
+msgid "Add Images…"
+msgstr "添加图像…"
+
+msgid "{n} image"
+msgid_plural "{n} images"
+msgstr[0] "{n} 张图像"
+
+msgid "Output folder"
+msgstr "输出文件夹"
+
+msgid "Browse…"
+msgstr "浏览…"
+
+msgid "Resolution of the images that do not record one:"
+msgstr "未记录分辨率的图像使用的分辨率："
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Add Folders"
+msgstr "添加文件夹"
+
+msgid "Add Images"
+msgstr "添加图像"
+
+msgid "Images"
+msgstr "图像"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Image processing"
+msgstr "图像处理"
+
+msgid "GPU when available"
+msgstr "有 GPU 时使用 GPU"
+
+msgid "CPU only"
+msgstr "仅使用 CPU"
+
+msgid "In use: {gpu} ({backend})"
+msgstr "正在使用：{gpu}（{backend}）"
+
+msgid "In use: the CPU"
+msgstr "正在使用：CPU"
+
+msgid "Images processed at the same time:"
+msgstr "同时处理的图像数："
+
+msgid "automatic ({n})"
+msgstr "自动（{n}）"
+
+msgid "Pages are being written: wait or cancel to change these."
+msgstr "正在输出页面：请等待完成或取消后再更改这些选项。"
+
+msgid "Analyze all images in the background"
+msgstr "在后台分析所有图像"
+
+msgid "Updates"
+msgstr "更新"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "ScanTailor 启动时检查更新"
+
+msgid "OK"
+msgstr "确定"
+
+msgid "Processing on the GPU {gpu}, {n} image at a time"
+msgid_plural "Processing on the GPU {gpu}, {n} images at a time"
+msgstr[0] "在 GPU {gpu} 上处理，每次 {n} 张图像"
+
+msgid "Processing on the CPU, {n} image at a time"
+msgid_plural "Processing on the CPU, {n} images at a time"
+msgstr[0] "在 CPU 上处理，每次 {n} 张图像"
+
+msgid "About ScanTailor"
+msgstr "关于 ScanTailor"
+
+msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+msgstr "ScanTailor Universal 的 Rust 移植版：扫描页面的后期处理。"
+
+msgid "License: GNU GPL version 3 or later."
+msgstr "许可证：GNU GPL 第 3 版或更高版本。"
+
+msgid "GPU: not used"
+msgstr "GPU：未使用"
+
+msgid "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}"
+msgstr "GPU 上的操作：{gpu}，CPU 上的操作：{cpu}，从 GPU 退回 CPU：{fallbacks}"
+
+msgid "Keyboard and mouse"
+msgstr "键盘和鼠标"
+
+msgid "previous / next page"
+msgstr "上一页 / 下一页"
+
+msgid "first / last page"
+msgstr "第一页 / 最后一页"
+
+msgid "Ctrl+click, Shift+click"
+msgstr "Ctrl+单击、Shift+单击"
+
+msgid "select pages in the list"
+msgstr "在列表中选择页面"
+
+msgid "select all pages"
+msgstr "选择所有页面"
+
+msgid "Right click in the list"
+msgstr "在列表中右键单击"
+
+msgid "select the following pages, or every other page"
+msgstr "选择后续页面，或隔页选择"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "选择内容：恢复为自动内容框"
+
+msgid "Mouse wheel"
+msgstr "鼠标滚轮"
+
+msgid "zoom"
+msgstr "缩放"
+
+msgid "Drag"
+msgstr "拖动"
+
+msgid "move the page (or the handle under the pointer)"
+msgstr "移动页面（或指针下的控制点）"
+
+msgid "Double click"
+msgstr "双击"
+
+msgid "fit the page in the window"
+msgstr "使页面适合窗口"
+
+msgid "new, open, save"
+msgstr "新建、打开、保存"
+
+msgid "Checking for Updates"
+msgstr "正在检查更新"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "正在向 GitHub 查询最新版本…"
+
+msgid "A New Version of ScanTailor"
+msgstr "ScanTailor 有新版本"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "ScanTailor {new} 已发布。您当前的版本是 {current}。"
+
+msgid "What's new in this version"
+msgstr "此版本的新功能"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason}请从新版本的页面下载。"
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "正在输出页面：请等待完成或取消后再更新。"
+
+msgid "Update Now"
+msgstr "立即更新"
+
+msgid "Open Download Page"
+msgstr "打开下载页面"
+
+msgid "Later"
+msgstr "稍后"
+
+msgid "Skip This Version"
+msgstr "跳过此版本"
+
+msgid "Updating ScanTailor"
+msgstr "正在更新 ScanTailor"
+
+msgid "Preparing version {version}…"
+msgstr "正在准备 {version} 版…"
+
+msgid "Downloading version {version}…"
+msgstr "正在下载 {version} 版…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} / {total} MB"
+
+msgid "Cancelled"
+msgstr "已取消"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "{n} page written to {folder} in {seconds} s."
+msgid_plural "{n} pages written to {folder} in {seconds} s."
+msgstr[0] "已将 {n} 页输出到 {folder}，用时 {seconds} 秒。"
+
+msgid "{n} error:"
+msgid_plural "{n} errors:"
+msgstr[0] "{n} 个错误："
+
+msgid "analysis"
+msgstr "分析"
+
+msgid "output"
+msgstr "输出"
+
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "有 {n} 页的内容框外紧挨着墨迹，可能截断了文字（已在列表中标出）："
+
+msgid "Open Folder"
+msgstr "打开文件夹"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "System"
+msgstr "跟随系统"
+
+msgid "Light"
+msgstr "浅色"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "ScanTailor 已是最新版本"
+
+msgid "Version {version} is the latest one."
+msgstr "{version} 版是最新版本。"
+
+msgid "PDF Exported"
+msgstr "PDF 已导出"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{file} 共 {n} 页（{size} MB），用时 {seconds} 秒生成。"
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "有 {n} 页未包含在内："
+
+msgid "not analyzed yet"
+msgstr "尚未分析"
+
+msgid "not written yet"
+msgstr "尚未输出"
+
+msgid "its file is gone"
+msgstr "文件已不存在"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "有 {n} 页是在最近的更改之前输出的，或不是由本项目输出的："
+
+msgid "Open PDF"
+msgstr "打开 PDF"
+
+msgid "Something went wrong"
+msgstr "出现了问题"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n} 页"
+
+msgid "Sort the pages to find those that need a look"
+msgstr "对页面排序，找出需要检查的页面"
+
+msgid "Select All"
+msgstr "全选"
+
+msgid "Select This and the Following Images"
+msgstr "选择此图像及其后的图像"
+
+msgid "Select This and the Following Pages"
+msgstr "选择此页及其后的页面"
+
+msgid "Select Every Other Image from This One"
+msgstr "从此图像起隔张选择"
+
+msgid "Select Every Other Page from This One"
+msgstr "从此页起隔页选择"
+
+msgid "Invert Selection"
+msgstr "反向选择"
+
+msgid "left"
+msgstr "左"
+
+msgid "right"
+msgstr "右"
+
+msgid "File order"
+msgstr "文件顺序"
+
+msgid "Deskew angle"
+msgstr "纠偏角度"
+
+msgid "Skew confidence"
+msgstr "倾斜检测置信度"
+
+msgid "Content width"
+msgstr "内容宽度"
+
+msgid "Content height"
+msgstr "内容高度"
+
+msgid "Untitled"
+msgstr "未命名"
+
+msgid "{n} page or image failed"
+msgid_plural "{n} pages or images failed"
+msgstr[0] "{n} 个页面或图像处理失败"
+
+msgid ""
+"Cannot process this image:\n"
+"{error}"
+msgstr ""
+"无法处理此图像：\n"
+"{error}"
+
+msgid "Loading…"
+msgstr "正在加载…"
+
+msgid "Waiting…"
+msgstr "正在等待…"
+
+msgid "Updating…"
+msgstr "正在更新…"
+
+msgid "No content (blank page)"
+msgstr "无内容（空白页）"
+
+msgid "Cannot render: {error}"
+msgstr "无法显示：{error}"
+
+msgid "Rendering…"
+msgstr "正在渲染…"
+
+msgid "Right click to remove this area"
+msgstr "右键单击可移除此区域"
+
+msgid "Remove this area"
+msgstr "移除此区域"
+
+msgid ""
+"Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
+"\n"
+"Opens a project file, or makes a new project from images and folders of images.\n"
+"\n"
+"Options:\n"
+"  --accel auto|cpu|gpu   where the heavy image work runs (default: as in the settings)\n"
+"  --jobs N               images processed at the same time\n"
+"  --output DIR           output folder of a new project (default: out, next to the images)\n"
+"  --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              page to show: 3, 3L or 3R (images are counted from 0)\n"
+"  --lang CODE            language of the interface:\n"
+"                         {languages}\n"
+"                         (default: as chosen in the View menu, or the one of the system)\n"
+"  --size WxH             size of the window, in points\n"
+"  --screenshot FILE.png  once the page is shown, save a picture of the window and quit\n"
+"  -h, --help             print this help\n"
+"  -V, --version          print the version\n"
+msgstr ""
+"用法：scantailor-gui [选项] [PROJECT.json | 图像和文件夹...]\n"
+"\n"
+"打开项目文件，或用图像和图像文件夹新建项目。\n"
+"\n"
+"选项：\n"
+"  --accel auto|cpu|gpu   繁重的图像处理在哪里运行（默认：按设置）\n"
+"  --jobs N               同时处理的图像数\n"
+"  --output DIR           新项目的输出文件夹（默认：图像旁边的 out）\n"
+"  --stage N              要显示的阶段：1 到 6，或其名称（orientation、split、deskew、\n"
+"                         content、margins、output）\n"
+"  --page ID              要显示的页面：3、3L 或 3R（图像从 0 开始编号）\n"
+"  --lang CODE            界面语言：\n"
+"                         {languages}\n"
+"                         （默认：在“视图”菜单中选择的语言，或系统语言）\n"
+"  --size WxH             窗口大小，以点为单位\n"
+"  --screenshot FILE.png  页面显示后保存窗口截图并退出\n"
+"  -h, --help             显示此帮助\n"
+"  -V, --version          显示版本\n"
+
+msgid "invalid {option} {value} (see --help)"
+msgstr "{option} 的值 {value} 无效（参见 --help）"
+
+msgid "{option} needs a value (see --help)"
+msgstr "{option} 需要一个值（参见 --help）"
+
+msgid "unknown option {option} (see --help)"
+msgstr "未知选项 {option}（参见 --help）"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui：无法启动新版本：{error}"
+
+msgid "scantailor-gui: cannot open the window: {error}"
+msgstr "scantailor-gui：无法打开窗口：{error}"
+
+msgid "Apply to {n} selected"
+msgid_plural "Apply to {n} selected"
+msgstr[0] "应用到所选的 {n} 项"
+
+msgid "none"
+msgstr "无"
+
+msgid "90° clockwise"
+msgstr "顺时针 90°"
+
+msgid "90° counter-clockwise"
+msgstr "逆时针 90°"
+
+msgid "This image"
+msgstr "此图像"
+
+msgid "Rotate left"
+msgstr "向左旋转"
+
+msgid "Rotate right"
+msgstr "向右旋转"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "恢复为从文字中识别出的方向；若未识别出，则恢复为所有图像的方向"
+
+msgid "Rotation: {angle}"
+msgstr "旋转：{angle}"
+
+msgid "Found in the text of the image."
+msgstr "从图像中的文字识别得出。"
+
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "其宽高比（{aspect}）与大多数图像（{median}）不同：请检查其方向。"
+
+msgid "Apply to all images"
+msgstr "应用到所有图像"
+
+msgid "All images"
+msgstr "所有图像"
+
+msgid "Find the orientation in the text"
+msgstr "根据文字识别方向"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "旋转文字行朝上或朝下排列的图像，以及上下颠倒的图像。文字不足的图像保持应用于所有图像的方向。"
+
+msgctxt "layout"
+msgid "Automatic"
+msgstr "自动"
+
+msgid "One page"
+msgstr "单页"
+
+msgid "One page with offcut"
+msgstr "单页（带切边）"
+
+msgid "Two pages"
+msgstr "双页"
+
+msgid "Split line: set by hand."
+msgstr "分割线：手动设置。"
+
+msgid "Detect again"
+msgstr "重新检测"
+
+msgid "Split line: detected."
+msgstr "分割线：已检测。"
+
+msgid "Split line: not detected yet."
+msgstr "分割线：尚未检测。"
+
+msgid "Drag a line or its ends in the view to move it."
+msgstr "在视图中拖动线条或其端点即可移动。"
+
+msgid "Apply layout to all images"
+msgstr "将布局应用到所有图像"
+
+msgid "Use this split line for all images"
+msgstr "所有图像都使用这条分割线"
+
+msgid "For scans taken with the same setup."
+msgstr "适用于以相同设置扫描的图像。"
+
+msgid "Page order:"
+msgstr "页面顺序："
+
+msgid "Left to right"
+msgstr "从左到右"
+
+msgid "Right to left"
+msgstr "从右到左"
+
+msgid "This page"
+msgstr "此页"
+
+msgid "Automatic"
+msgstr "自动"
+
+msgid "Manual"
+msgstr "手动"
+
+msgid "Rotation:"
+msgstr "旋转："
+
+msgid "Detected: {angle}° (confidence {confidence})"
+msgstr "检测结果：{angle}°（置信度 {confidence}）"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "检测结果：{angle}°（置信度 {confidence}），不应用于无内容的页面"
+
+msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
+msgstr "检测结果：{angle}°（置信度 {confidence}，太低，不予应用）"
+
+msgid "Detected: not yet."
+msgstr "检测结果：尚未检测。"
+
+msgid "Drag the round handles in the view to rotate the page."
+msgstr "在视图中拖动圆形控制点即可旋转页面。"
+
+msgid "Apply to all pages"
+msgstr "应用到所有页面"
+
+msgid "All pages"
+msgstr "所有页面"
+
+msgid "Largest angle searched:"
+msgstr "最大搜索角度："
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "Cautious"
+msgstr "谨慎"
+
+msgid "Normal"
+msgstr "正常"
+
+msgid "Aggressive"
+msgstr "激进"
+
+msgid "The Delete key also brings the page back to it."
+msgstr "按 Delete 键也可恢复为此模式。"
+
+msgid "Blank"
+msgstr "空白"
+
+msgid "Whole page"
+msgstr "整页"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "整页都是内容；若纸张四周有深色边框，则只有纸张部分是内容。"
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "空白页：输出为全白页面，尺寸与其他页面相同，且不纠偏。"
+
+msgid "Content: {width} × {height} mm, at {x}, {y} mm"
+msgstr "内容：{width} × {height} mm，位于 {x}, {y} mm"
+
+msgid "No content found: a blank page."
+msgstr "未找到内容：空白页。"
+
+msgid "Not analyzed yet."
+msgstr "尚未分析。"
+
+msgid "Drag the edges, the corners or the inside of the box in the view."
+msgstr "在视图中拖动内容框的边、角或内部。"
+
+msgid "Detection"
+msgstr "检测"
+
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "关闭：整页都是内容；若纸张四周有深色边框，则只有纸张部分是内容。"
+
+msgid "Padding:"
+msgstr "内边距："
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "在页面内、每个内容框的四周增加的空间：其中的内容也会保留，例如过紧的内容框会截掉的重音符号和字母下伸部分。"
+
+msgid "Top"
+msgstr "上"
+
+msgid "Bottom"
+msgstr "下"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Same margin on every side"
+msgstr "四边使用相同边距"
+
+msgid "Use the margins of all pages"
+msgstr "使用所有页面的共同边距"
+
+msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
+msgstr "页面：{width} × {height} mm，{columns} × {rows} 像素"
+
+msgid "Give all pages the size of the largest one"
+msgstr "使所有页面与最大的页面尺寸相同"
+
+msgid "Alignment of the content on larger pages:"
+msgstr "较大页面上内容的对齐方式："
+
+msgid "Keep the horizontal position on the paper"
+msgstr "保持在纸上的水平位置"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "多出的宽度按扫描图中内容左右两侧纸张的比例，分配到内容的左右两侧"
+
+msgid "Keep the vertical position on the paper"
+msgstr "保持在纸上的垂直位置"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "多出的高度按扫描图中内容上下两侧纸张的比例，分配到内容的上下两侧"
+
+msgid "Black and white"
+msgstr "黑白"
+
+msgid "Color / grayscale"
+msgstr "彩色 / 灰度"
+
+msgid "Mixed"
+msgstr "混合"
+
+msgid "None"
+msgstr "无"
+
+msgid "Thickness:"
+msgstr "粗细："
+
+msgid "File: {name}"
+msgstr "文件：{name}"
+
+msgid "written"
+msgstr "已输出"
+
+msgid "written, before the last changes"
+msgstr "已输出，但在最近的更改之前"
+
+msgid "written, but the file is gone"
+msgstr "已输出，但文件已不存在"
+
+msgid "Write this page"
+msgstr "输出此页"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "填充为白色的区域（污渍、孔洞、印章）：{count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "按住 Ctrl 在页面上拖动可添加区域；右键单击区域可将其移除。"
+
+msgid "Remove the areas of this page"
+msgstr "移除此页的区域"
+
+msgid "Resolution:"
+msgstr "分辨率："
+
+msgid "Threshold:"
+msgstr "阈值："
+
+msgid "Window:"
+msgstr "窗口："
+
+msgid "Coefficient:"
+msgstr "系数："
+
+msgid "Suggested values"
+msgstr "建议值"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "窗口 {window} px，系数 {coef}"
+
+msgid "Despeckle:"
+msgstr "去除斑点："
+
+msgid "White margins (color pages)"
+msgstr "白色边距（彩色页面）"
+
+msgid "Even out the illumination"
+msgstr "均衡光照"
+
+msgid "Format:"
+msgstr "格式："
+
+msgid "TIFF compression"
+msgstr "TIFF 压缩"
+
+msgid "Folder:"
+msgstr "文件夹："
+
+msgid "Change…"
+msgstr "更改…"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "彩色和灰度页面："
+
+msgid "Lossless"
+msgstr "无损"
+
+msgid "JPEG quality:"
+msgstr "JPEG 质量："
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "已输出的页面按书中顺序排列；黑白页面采用 CCITT G4 压缩。尚未输出的页面不包含在内。"
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Group 4：黑白页面的文件最小。彩色和灰度页面使用 LZW 压缩。"
+
+msgid "Fix Orientation"
+msgstr "校正方向"
+
+msgid "Split Pages"
+msgstr "分割页面"
+
+msgid "Deskew"
+msgstr "纠偏"
+
+msgid "Select Content"
+msgstr "选择内容"
+
+msgid "Margins"
+msgstr "页边距"
+
+msgid "Output"
+msgstr "输出"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "此 ScanTailor 是从源代码构建的。"
+
+msgid "The release has no download for this system."
+msgstr "该发行版没有适用于此系统的下载。"
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "ScanTailor 无法写入 {folder}。"
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "ScanTailor 无法确定自己的安装位置：{error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "该发行版没有 {file} 的校验和。"
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "下载的文件已损坏：其校验和与发行版的不一致。"
+
+msgid "Starting"
+msgstr "正在启动"
+
+msgid "Analyzing"
+msgstr "正在分析"
+
+msgid "Writing"
+msgstr "正在输出"
+
+msgid "Making the PDF"
+msgstr "正在生成 PDF"
+
+msgid "Cancelling"
+msgstr "正在取消"
+
+msgid "internal error (see the log)"
+msgstr "内部错误（参见日志）"

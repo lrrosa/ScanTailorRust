@@ -1,0 +1,1019 @@
+# Japanese translation of the ScanTailor desktop application.
+# This file is distributed under the same license as ScanTailor (GPL-3.0-or-later).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: scantailor-gui\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "New project: {n} image, output to {folder}"
+msgid_plural "New project: {n} images, output to {folder}"
+msgstr[0] "新規プロジェクト：画像{n}枚、出力先は{folder}"
+
+msgid "{error}; using the CPU"
+msgstr "{error}。CPUで処理します"
+
+msgid "ScanTailor was updated to version {version}"
+msgstr "ScanTailorをバージョン{version}に更新しました"
+
+msgid "Opened {path} ({n} image)"
+msgid_plural "Opened {path} ({n} images)"
+msgstr[0] "{path}を開きました（画像{n}枚）"
+
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path}は新しいバージョンのScanTailorで保存されています（プロジェクトのバージョンは{version}、このバージョンが読めるのは{supported}まで）。新しいバージョンは「ヘルプ > アップデートを確認…」で入手できます。"
+
+msgid "No images found."
+msgstr "画像が見つかりません。"
+
+msgid "Save Project"
+msgstr "プロジェクトを保存"
+
+msgid "ScanTailor project"
+msgstr "ScanTailorプロジェクト"
+
+msgid "Saved {path}"
+msgstr "{path}を保存しました"
+
+msgid "Open Project"
+msgstr "プロジェクトを開く"
+
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr "ScanTailorまたはABBYY FineReaderのプロジェクト"
+
+msgid "Cannot install the update: {error}"
+msgstr "アップデートをインストールできません：{error}"
+
+msgid "All pages are up to date."
+msgstr "すべてのページが最新です。"
+
+msgid "Output Folder"
+msgstr "出力フォルダー"
+
+msgid "Export PDF"
+msgstr "PDFをエクスポート"
+
+msgid "PDF document"
+msgstr "PDF文書"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "{n}ページを{path}にエクスポートしました"
+
+msgid "The PDF export was cancelled."
+msgstr "PDFのエクスポートをキャンセルしました。"
+
+msgid "Cannot export the PDF: {error}"
+msgstr "PDFをエクスポートできません：{error}"
+
+msgid "Cancelled after writing {n} page in {seconds} s"
+msgid_plural "Cancelled after writing {n} pages in {seconds} s"
+msgstr[0] "{n}ページを書き出したところでキャンセルしました（{seconds}秒）"
+
+msgid "Wrote {n} page in {seconds} s"
+msgid_plural "Wrote {n} pages in {seconds} s"
+msgstr[0] "{n}ページを書き出しました（{seconds}秒）"
+
+msgid "Cannot check for updates: {error}"
+msgstr "アップデートを確認できません：{error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "アップデートをダウンロードできません：{error}"
+
+msgid "There is no page {page}."
+msgstr "ページ{page}はありません。"
+
+msgid "File"
+msgstr "ファイル"
+
+msgid "New Project…"
+msgstr "新規プロジェクト…"
+
+msgid "Open Project…"
+msgstr "プロジェクトを開く…"
+
+msgid "Open Recent"
+msgstr "最近使ったプロジェクト"
+
+msgid "Clear List"
+msgstr "一覧をクリア"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save As…"
+msgstr "名前を付けて保存…"
+
+msgid "Export PDF…"
+msgstr "PDFをエクスポート…"
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "書き出したページを本の順に1つのPDFファイルにまとめます"
+
+msgid "Quit"
+msgstr "終了"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Fit Page"
+msgstr "ページ全体を表示"
+
+msgid "double click"
+msgstr "ダブルクリック"
+
+msgid "Analyze All Images in the Background"
+msgstr "バックグラウンドですべての画像を解析"
+
+msgid "Theme"
+msgstr "テーマ"
+
+msgid "Language"
+msgstr "言語"
+
+msgid "Select"
+msgstr "選択"
+
+msgid "Tools"
+msgstr "ツール"
+
+msgid "Analyze All Images"
+msgstr "すべての画像を解析"
+
+msgid "Write All Pages"
+msgstr "すべてのページを書き出す"
+
+msgid "Write Changed Pages"
+msgstr "変更されたページを書き出す"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "まだ書き出していないページと、書き出した後に設定・解析・レイアウト・入力が変わったページ"
+
+msgid "Settings…"
+msgstr "設定…"
+
+msgid "Log"
+msgstr "ログ"
+
+msgid "Help"
+msgstr "ヘルプ"
+
+msgid "Check for Updates…"
+msgstr "アップデートを確認…"
+
+msgid "About ScanTailor…"
+msgstr "ScanTailorについて…"
+
+msgid "System Language: {language}"
+msgstr "システムの言語：{language}"
+
+msgid "{gpu} ({backend}, {kind}), driver {driver} {details}"
+msgstr "{gpu}（{backend}、{kind}）、ドライバー {driver} {details}"
+
+msgid "No GPU: {error}"
+msgstr "GPUなし：{error}"
+
+msgid "The GPU is turned off in the settings."
+msgstr "設定でGPUがオフになっています。"
+
+msgid "{done} of {n} image analyzed"
+msgid_plural "{done} of {n} images analyzed"
+msgstr[0] "画像{n}枚中{done}枚を解析済み"
+
+msgid "{phase} {done} of {total}"
+msgstr "{phase} {done}/{total}"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Click to see the log"
+msgstr "クリックするとログを表示します"
+
+msgid "Write all pages"
+msgstr "すべてのページを書き出す"
+
+msgid "Analyze all images"
+msgstr "すべての画像を解析"
+
+msgid "No project is open."
+msgstr "プロジェクトが開かれていません。"
+
+msgid "Split, deskew, crop and binarize scanned pages."
+msgstr "スキャンしたページの分割、傾き補正、トリミング、二値化を行います。"
+
+msgid "or drop images, folders or a project file here"
+msgstr "または、画像、フォルダー、プロジェクトファイルをここにドロップ"
+
+msgid "Recent projects"
+msgstr "最近使ったプロジェクト"
+
+msgid "Save the changes to “{name}”?"
+msgstr "「{name}」への変更を保存しますか？"
+
+msgid "They will be lost if you do not save them."
+msgstr "保存しないと、変更は失われます。"
+
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "ScanTailorはアップデートをインストールするために終了し、その後再起動します。"
+
+msgid "Quit Without Saving"
+msgstr "保存せずに終了"
+
+msgid "Update Without Saving"
+msgstr "保存せずにアップデート"
+
+msgid "Don't Save"
+msgstr "保存しない"
+
+msgid "New Project"
+msgstr "新規プロジェクト"
+
+msgid "Scanned images"
+msgstr "スキャン画像"
+
+msgid "Add folders of scans, or image files."
+msgstr "スキャン画像のフォルダーか、画像ファイルを追加してください。"
+
+msgid "Remove"
+msgstr "削除"
+
+msgid "Add Folder…"
+msgstr "フォルダーを追加…"
+
+msgid "Add Images…"
+msgstr "画像を追加…"
+
+msgid "{n} image"
+msgid_plural "{n} images"
+msgstr[0] "画像{n}枚"
+
+msgid "Output folder"
+msgstr "出力フォルダー"
+
+msgid "Browse…"
+msgstr "参照…"
+
+msgid "Resolution of the images that do not record one:"
+msgstr "解像度が記録されていない画像の解像度："
+
+msgid "Create"
+msgstr "作成"
+
+msgid "Add Folders"
+msgstr "フォルダーを追加"
+
+msgid "Add Images"
+msgstr "画像を追加"
+
+msgid "Images"
+msgstr "画像"
+
+msgid "Settings"
+msgstr "設定"
+
+msgid "Image processing"
+msgstr "画像処理"
+
+msgid "GPU when available"
+msgstr "使用できればGPU"
+
+msgid "CPU only"
+msgstr "CPUのみ"
+
+msgid "In use: {gpu} ({backend})"
+msgstr "使用中：{gpu}（{backend}）"
+
+msgid "In use: the CPU"
+msgstr "使用中：CPU"
+
+msgid "Images processed at the same time:"
+msgstr "同時に処理する画像の数："
+
+msgid "automatic ({n})"
+msgstr "自動（{n}）"
+
+msgid "Pages are being written: wait or cancel to change these."
+msgstr "ページを書き出しています。変更するには、終わるまで待つかキャンセルしてください。"
+
+msgid "Analyze all images in the background"
+msgstr "バックグラウンドですべての画像を解析"
+
+msgid "Updates"
+msgstr "アップデート"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "ScanTailorの起動時にアップデートを確認"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Processing on the GPU {gpu}, {n} image at a time"
+msgid_plural "Processing on the GPU {gpu}, {n} images at a time"
+msgstr[0] "GPU {gpu}で処理中（同時に{n}枚）"
+
+msgid "Processing on the CPU, {n} image at a time"
+msgid_plural "Processing on the CPU, {n} images at a time"
+msgstr[0] "CPUで処理中（同時に{n}枚）"
+
+msgid "About ScanTailor"
+msgstr "ScanTailorについて"
+
+msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+msgstr "ScanTailor UniversalのRust移植版：スキャンしたページの後処理を行います。"
+
+msgid "License: GNU GPL version 3 or later."
+msgstr "ライセンス：GNU GPLバージョン3以降。"
+
+msgid "GPU: not used"
+msgstr "GPU：未使用"
+
+msgid "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}"
+msgstr "GPUでの処理：{gpu}、CPUでの処理：{cpu}、GPUからCPUへの切り替え：{fallbacks}"
+
+msgid "Keyboard and mouse"
+msgstr "キーボードとマウス"
+
+msgid "previous / next page"
+msgstr "前 / 次のページ"
+
+msgid "first / last page"
+msgstr "最初 / 最後のページ"
+
+msgid "Ctrl+click, Shift+click"
+msgstr "Ctrl+クリック、Shift+クリック"
+
+msgid "select pages in the list"
+msgstr "一覧でページを選択"
+
+msgid "select all pages"
+msgstr "すべてのページを選択"
+
+msgid "Right click in the list"
+msgstr "一覧で右クリック"
+
+msgid "select the following pages, or every other page"
+msgstr "以降のページ、または1ページおきに選択"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "版面を選択：自動の版面に戻す"
+
+msgid "Mouse wheel"
+msgstr "マウスホイール"
+
+msgid "zoom"
+msgstr "ズーム"
+
+msgid "Drag"
+msgstr "ドラッグ"
+
+msgid "move the page (or the handle under the pointer)"
+msgstr "ページ（またはポインターの下のハンドル）を移動"
+
+msgid "Double click"
+msgstr "ダブルクリック"
+
+msgid "fit the page in the window"
+msgstr "ページ全体をウィンドウに表示"
+
+msgid "new, open, save"
+msgstr "新規、開く、保存"
+
+msgid "Checking for Updates"
+msgstr "アップデートの確認"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "GitHubで最新バージョンを確認しています…"
+
+msgid "A New Version of ScanTailor"
+msgstr "ScanTailorの新しいバージョン"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "ScanTailor {new}が利用できます。現在のバージョンは{current}です。"
+
+msgid "What's new in this version"
+msgstr "このバージョンの新機能"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason}新しいバージョンはダウンロードページから入手してください。"
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "ページを書き出しています。アップデートするには、終わるまで待つかキャンセルしてください。"
+
+msgid "Update Now"
+msgstr "今すぐアップデート"
+
+msgid "Open Download Page"
+msgstr "ダウンロードページを開く"
+
+msgid "Later"
+msgstr "後で"
+
+msgid "Skip This Version"
+msgstr "このバージョンをスキップ"
+
+msgid "Updating ScanTailor"
+msgstr "ScanTailorのアップデート"
+
+msgid "Preparing version {version}…"
+msgstr "バージョン{version}を準備しています…"
+
+msgid "Downloading version {version}…"
+msgstr "バージョン{version}をダウンロードしています…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} / {total} MB"
+
+msgid "Cancelled"
+msgstr "キャンセルしました"
+
+msgid "Done"
+msgstr "完了"
+
+msgid "{n} page written to {folder} in {seconds} s."
+msgid_plural "{n} pages written to {folder} in {seconds} s."
+msgstr[0] "{n}ページを{folder}に書き出しました（{seconds}秒）。"
+
+msgid "{n} error:"
+msgid_plural "{n} errors:"
+msgstr[0] "エラー{n}件："
+
+msgid "analysis"
+msgstr "解析"
+
+msgid "output"
+msgstr "出力"
+
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "版面のすぐ外にインクがあり、文字が切れているおそれのあるページが{n}ページあります（一覧に印を付けています）："
+
+msgid "Open Folder"
+msgstr "フォルダーを開く"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "Clear"
+msgstr "クリア"
+
+msgid "System"
+msgstr "システム"
+
+msgid "Light"
+msgstr "ライト"
+
+msgid "Dark"
+msgstr "ダーク"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "ScanTailorは最新です"
+
+msgid "Version {version} is the latest one."
+msgstr "バージョン{version}が最新です。"
+
+msgid "PDF Exported"
+msgstr "PDFをエクスポートしました"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n}ページを{file}（{size} MB）に収めました（作成時間{seconds}秒）。"
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "含めなかったページ（{n}ページ）："
+
+msgid "not analyzed yet"
+msgstr "未解析"
+
+msgid "not written yet"
+msgstr "まだ書き出していません"
+
+msgid "its file is gone"
+msgstr "ファイルがありません"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "最後の変更より前に書き出されたか、このプロジェクトで書き出されていないページ（{n}ページ）："
+
+msgid "Open PDF"
+msgstr "PDFを開く"
+
+msgid "Something went wrong"
+msgstr "問題が発生しました"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n}ページ"
+
+msgid "Sort the pages to find those that need a look"
+msgstr "ページを並べ替えて、確認が必要なページを見つけます"
+
+msgid "Select All"
+msgstr "すべて選択"
+
+msgid "Select This and the Following Images"
+msgstr "この画像以降を選択"
+
+msgid "Select This and the Following Pages"
+msgstr "このページ以降を選択"
+
+msgid "Select Every Other Image from This One"
+msgstr "この画像から1枚おきに選択"
+
+msgid "Select Every Other Page from This One"
+msgstr "このページから1ページおきに選択"
+
+msgid "Invert Selection"
+msgstr "選択を反転"
+
+msgid "left"
+msgstr "左"
+
+msgid "right"
+msgstr "右"
+
+msgid "File order"
+msgstr "ファイルの順"
+
+msgid "Deskew angle"
+msgstr "傾き補正の角度"
+
+msgid "Skew confidence"
+msgstr "傾き検出の信頼度"
+
+msgid "Content width"
+msgstr "版面の幅"
+
+msgid "Content height"
+msgstr "版面の高さ"
+
+msgid "Untitled"
+msgstr "無題"
+
+msgid "{n} page or image failed"
+msgid_plural "{n} pages or images failed"
+msgstr[0] "{n}件のページまたは画像で失敗しました"
+
+msgid ""
+"Cannot process this image:\n"
+"{error}"
+msgstr ""
+"この画像を処理できません：\n"
+"{error}"
+
+msgid "Loading…"
+msgstr "読み込み中…"
+
+msgid "Waiting…"
+msgstr "待機中…"
+
+msgid "Updating…"
+msgstr "更新中…"
+
+msgid "No content (blank page)"
+msgstr "版面なし（白紙ページ）"
+
+msgid "Cannot render: {error}"
+msgstr "表示できません：{error}"
+
+msgid "Rendering…"
+msgstr "描画中…"
+
+msgid "Right click to remove this area"
+msgstr "右クリックでこの領域を削除"
+
+msgid "Remove this area"
+msgstr "この領域を削除"
+
+msgid ""
+"Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
+"\n"
+"Opens a project file, or makes a new project from images and folders of images.\n"
+"\n"
+"Options:\n"
+"  --accel auto|cpu|gpu   where the heavy image work runs (default: as in the settings)\n"
+"  --jobs N               images processed at the same time\n"
+"  --output DIR           output folder of a new project (default: out, next to the images)\n"
+"  --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              page to show: 3, 3L or 3R (images are counted from 0)\n"
+"  --lang CODE            language of the interface:\n"
+"                         {languages}\n"
+"                         (default: as chosen in the View menu, or the one of the system)\n"
+"  --size WxH             size of the window, in points\n"
+"  --screenshot FILE.png  once the page is shown, save a picture of the window and quit\n"
+"  -h, --help             print this help\n"
+"  -V, --version          print the version\n"
+msgstr ""
+"使い方: scantailor-gui [オプション] [PROJECT.json | 画像やフォルダー...]\n"
+"\n"
+"プロジェクトファイルを開くか、画像と画像のフォルダーから新しいプロジェクトを作成します。\n"
+"\n"
+"オプション:\n"
+"  --accel auto|cpu|gpu   重い画像処理を行う場所（既定：設定のとおり）\n"
+"  --jobs N               同時に処理する画像の数\n"
+"  --output DIR           新しいプロジェクトの出力フォルダー（既定：画像の隣の out）\n"
+"  --stage N              表示する段階：1～6、または名前（orientation、split、deskew、\n"
+"                         content、margins、output）\n"
+"  --page ID              表示するページ：3、3L、3R（画像は0から数えます）\n"
+"  --lang CODE            インターフェースの言語：\n"
+"                         {languages}\n"
+"                         （既定：表示メニューで選んだ言語、またはシステムの言語）\n"
+"  --size WxH             ウィンドウのサイズ（ポイント単位）\n"
+"  --screenshot FILE.png  ページが表示されたら、ウィンドウの画像を保存して終了\n"
+"  -h, --help             このヘルプを表示\n"
+"  -V, --version          バージョンを表示\n"
+
+msgid "invalid {option} {value} (see --help)"
+msgstr "{option}の値{value}が正しくありません（--helpを参照）"
+
+msgid "{option} needs a value (see --help)"
+msgstr "{option}には値が必要です（--helpを参照）"
+
+msgid "unknown option {option} (see --help)"
+msgstr "不明なオプション{option}（--helpを参照）"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui: 新しいバージョンを起動できません：{error}"
+
+msgid "scantailor-gui: cannot open the window: {error}"
+msgstr "scantailor-gui: ウィンドウを開けません：{error}"
+
+msgid "Apply to {n} selected"
+msgid_plural "Apply to {n} selected"
+msgstr[0] "選択した{n}件に適用"
+
+msgid "none"
+msgstr "なし"
+
+msgid "90° clockwise"
+msgstr "時計回りに90°"
+
+msgid "90° counter-clockwise"
+msgstr "反時計回りに90°"
+
+msgid "This image"
+msgstr "この画像"
+
+msgid "Rotate left"
+msgstr "左に回転"
+
+msgid "Rotate right"
+msgstr "右に回転"
+
+msgid "Reset"
+msgstr "リセット"
+
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "文字から検出した向きに戻します。検出できなかった場合は、すべての画像の向きに戻します"
+
+msgid "Rotation: {angle}"
+msgstr "回転：{angle}"
+
+msgid "Found in the text of the image."
+msgstr "画像の文字から検出しました。"
+
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "幅/高さの比（{aspect}）がほとんどの画像（{median}）と異なります。向きを確認してください。"
+
+msgid "Apply to all images"
+msgstr "すべての画像に適用"
+
+msgid "All images"
+msgstr "すべての画像"
+
+msgid "Find the orientation in the text"
+msgstr "文字から向きを検出"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "文字の行が縦に流れている画像や、上下が逆さまの画像を回転します。文字が足りない画像には、すべての画像に適用した向きがそのまま使われます。"
+
+msgctxt "layout"
+msgid "Automatic"
+msgstr "自動"
+
+msgid "One page"
+msgstr "1ページ"
+
+msgid "One page with offcut"
+msgstr "1ページ（切れ端あり）"
+
+msgid "Two pages"
+msgstr "2ページ"
+
+msgid "Split line: set by hand."
+msgstr "分割線：手動で設定。"
+
+msgid "Detect again"
+msgstr "再検出"
+
+msgid "Split line: detected."
+msgstr "分割線：検出済み。"
+
+msgid "Split line: not detected yet."
+msgstr "分割線：未検出。"
+
+msgid "Drag a line or its ends in the view to move it."
+msgstr "表示領域で線やその端をドラッグすると移動できます。"
+
+msgid "Apply layout to all images"
+msgstr "レイアウトをすべての画像に適用"
+
+msgid "Use this split line for all images"
+msgstr "この分割線をすべての画像に使用"
+
+msgid "For scans taken with the same setup."
+msgstr "同じ設定でスキャンした画像向けです。"
+
+msgid "Page order:"
+msgstr "ページの順序："
+
+msgid "Left to right"
+msgstr "左から右"
+
+msgid "Right to left"
+msgstr "右から左"
+
+msgid "This page"
+msgstr "このページ"
+
+msgid "Automatic"
+msgstr "自動"
+
+msgid "Manual"
+msgstr "手動"
+
+msgid "Rotation:"
+msgstr "回転："
+
+msgid "Detected: {angle}° (confidence {confidence})"
+msgstr "検出値：{angle}°（信頼度 {confidence}）"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "検出値：{angle}°（信頼度 {confidence}）、版面のないページには適用しません"
+
+msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
+msgstr "検出値：{angle}°（信頼度 {confidence}、低すぎるため適用しません）"
+
+msgid "Detected: not yet."
+msgstr "検出値：未検出。"
+
+msgid "Drag the round handles in the view to rotate the page."
+msgstr "表示領域の丸いハンドルをドラッグすると、ページを回転できます。"
+
+msgid "Apply to all pages"
+msgstr "すべてのページに適用"
+
+msgid "All pages"
+msgstr "すべてのページ"
+
+msgid "Largest angle searched:"
+msgstr "検出する最大の角度："
+
+msgid "Off"
+msgstr "オフ"
+
+msgid "Cautious"
+msgstr "控えめ"
+
+msgid "Normal"
+msgstr "標準"
+
+msgid "Aggressive"
+msgstr "強め"
+
+msgid "The Delete key also brings the page back to it."
+msgstr "Deleteキーでもこのモードに戻せます。"
+
+msgid "Blank"
+msgstr "白紙"
+
+msgid "Whole page"
+msgstr "ページ全体"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "ページ全体を版面とします。暗い縁に囲まれている場合は、紙の部分だけを版面とします。"
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "白紙ページ：他のページと同じサイズの白いページとして書き出し、傾き補正はしません。"
+
+msgid "Content: {width} × {height} mm, at {x}, {y} mm"
+msgstr "版面：{width} × {height} mm、位置 {x}, {y} mm"
+
+msgid "No content found: a blank page."
+msgstr "版面が見つかりません：白紙ページです。"
+
+msgid "Not analyzed yet."
+msgstr "まだ解析していません。"
+
+msgid "Drag the edges, the corners or the inside of the box in the view."
+msgstr "表示領域で枠の辺、角、または内側をドラッグしてください。"
+
+msgid "Detection"
+msgstr "検出"
+
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "オフ：ページ全体を版面とします。暗い縁に囲まれている場合は、紙の部分だけを版面とします。"
+
+msgid "Padding:"
+msgstr "パディング："
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "ページの内側で、各版面の周囲に加えます。この範囲にあるものも残るので、ぎりぎりの枠では切れてしまうアクセント記号や、下に伸びる文字の部分も保たれます。"
+
+msgid "Top"
+msgstr "上"
+
+msgid "Bottom"
+msgstr "下"
+
+msgid "Left"
+msgstr "左"
+
+msgid "Right"
+msgstr "右"
+
+msgid "Same margin on every side"
+msgstr "四辺を同じ余白にする"
+
+msgid "Use the margins of all pages"
+msgstr "全ページ共通の余白を使用"
+
+msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
+msgstr "ページ：{width} × {height} mm、{columns} × {rows}ピクセル"
+
+msgid "Give all pages the size of the largest one"
+msgstr "すべてのページを最も大きいページのサイズに揃える"
+
+msgid "Alignment of the content on larger pages:"
+msgstr "大きいページでの版面の配置："
+
+msgid "Keep the horizontal position on the paper"
+msgstr "紙の上での横の位置を保つ"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "増えた幅を、スキャンでの版面の左右の紙の比率に合わせて、版面の左右に振り分けます"
+
+msgid "Keep the vertical position on the paper"
+msgstr "紙の上での縦の位置を保つ"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "増えた高さを、スキャンでの版面の上下の紙の比率に合わせて、版面の上下に振り分けます"
+
+msgid "Black and white"
+msgstr "白黒"
+
+msgid "Color / grayscale"
+msgstr "カラー／グレースケール"
+
+msgid "Mixed"
+msgstr "ミックス"
+
+msgid "None"
+msgstr "なし"
+
+msgid "Thickness:"
+msgstr "太さ："
+
+msgid "File: {name}"
+msgstr "ファイル：{name}"
+
+msgid "written"
+msgstr "書き出し済み"
+
+msgid "written, before the last changes"
+msgstr "書き出し済み（最後の変更より前）"
+
+msgid "written, but the file is gone"
+msgstr "書き出し済み（ファイルがありません）"
+
+msgid "Write this page"
+msgstr "このページを書き出す"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "白で塗りつぶす領域（しみ、穴、スタンプ）：{count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "Ctrlキーを押しながらページ上をドラッグすると追加、領域を右クリックすると削除できます。"
+
+msgid "Remove the areas of this page"
+msgstr "このページの領域を削除"
+
+msgid "Resolution:"
+msgstr "解像度："
+
+msgid "Threshold:"
+msgstr "しきい値："
+
+msgid "Window:"
+msgstr "ウィンドウ："
+
+msgid "Coefficient:"
+msgstr "係数："
+
+msgid "Suggested values"
+msgstr "推奨値"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "ウィンドウ {window} px、係数 {coef}"
+
+msgid "Despeckle:"
+msgstr "スペックル除去："
+
+msgid "White margins (color pages)"
+msgstr "白い余白（カラーページ）"
+
+msgid "Even out the illumination"
+msgstr "照明のむらを補正"
+
+msgid "Format:"
+msgstr "形式："
+
+msgid "TIFF compression"
+msgstr "TIFFの圧縮"
+
+msgid "Folder:"
+msgstr "フォルダー："
+
+msgid "Change…"
+msgstr "変更…"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "カラー／グレーのページ："
+
+msgid "Lossless"
+msgstr "可逆圧縮"
+
+msgid "JPEG quality:"
+msgstr "JPEGの品質："
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "書き出したページを本の順に収めます。白黒ページはCCITT G4で圧縮します。まだ書き出していないページは含まれません。"
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Group 4：白黒ページのファイルが最も小さくなります。カラーとグレースケールのページはLZWで書き出します。"
+
+msgid "Fix Orientation"
+msgstr "向きを修正"
+
+msgid "Split Pages"
+msgstr "ページを分割"
+
+msgid "Deskew"
+msgstr "傾きを修正"
+
+msgid "Select Content"
+msgstr "版面を選択"
+
+msgid "Margins"
+msgstr "余白"
+
+msgid "Output"
+msgstr "出力"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "このScanTailorはソースコードからビルドされたものです。"
+
+msgid "The release has no download for this system."
+msgstr "このリリースには、このシステム用のダウンロードがありません。"
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "ScanTailorは{folder}に書き込めません。"
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "ScanTailorのインストール先がわかりません：{error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "このリリースには{file}のチェックサムがありません。"
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "ダウンロードしたファイルが壊れています：チェックサムがリリースのものと一致しません。"
+
+msgid "Starting"
+msgstr "開始中"
+
+msgid "Analyzing"
+msgstr "解析中"
+
+msgid "Writing"
+msgstr "書き出し中"
+
+msgid "Making the PDF"
+msgstr "PDFを作成中"
+
+msgid "Cancelling"
+msgstr "キャンセル中"
+
+msgid "internal error (see the log)"
+msgstr "内部エラー（ログを参照）"

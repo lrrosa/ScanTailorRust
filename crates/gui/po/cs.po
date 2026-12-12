@@ -1,0 +1,1056 @@
+# Czech translation of the ScanTailor desktop application.
+# This file is distributed under the same license as ScanTailor (GPL-3.0-or-later).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: scantailor-gui\n"
+"Language: cs\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n>=2 && n<=4 ? 1 : 2);\n"
+
+msgid "New project: {n} image, output to {folder}"
+msgid_plural "New project: {n} images, output to {folder}"
+msgstr[0] "Nový projekt: {n} obrázek, výstup do {folder}"
+msgstr[1] "Nový projekt: {n} obrázky, výstup do {folder}"
+msgstr[2] "Nový projekt: {n} obrázků, výstup do {folder}"
+
+msgid "{error}; using the CPU"
+msgstr "{error}; používá se CPU"
+
+msgid "ScanTailor was updated to version {version}"
+msgstr "ScanTailor byl aktualizován na verzi {version}"
+
+msgid "Opened {path} ({n} image)"
+msgid_plural "Opened {path} ({n} images)"
+msgstr[0] "Otevřeno {path} ({n} obrázek)"
+msgstr[1] "Otevřeno {path} ({n} obrázky)"
+msgstr[2] "Otevřeno {path} ({n} obrázků)"
+
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} byl uložen novější verzí ScanTailoru (verze projektu {version}; tato verze čte nejvýše {supported}). Novou verzi najdete v nabídce Nápověda > Zkontrolovat aktualizace…"
+
+msgid "No images found."
+msgstr "Nebyly nalezeny žádné obrázky."
+
+msgid "Save Project"
+msgstr "Uložit projekt"
+
+msgid "ScanTailor project"
+msgstr "Projekt ScanTailoru"
+
+msgid "Saved {path}"
+msgstr "Uloženo {path}"
+
+msgid "Open Project"
+msgstr "Otevřít projekt"
+
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr "Projekt ScanTailoru nebo ABBYY FineReaderu"
+
+msgid "Cannot install the update: {error}"
+msgstr "Aktualizaci nelze nainstalovat: {error}"
+
+msgid "All pages are up to date."
+msgstr "Všechny strany jsou aktuální."
+
+msgid "Output Folder"
+msgstr "Výstupní složka"
+
+msgid "Export PDF"
+msgstr "Export do PDF"
+
+msgid "PDF document"
+msgstr "Dokument PDF"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "Exportována {n} strana do {path}"
+msgstr[1] "Exportovány {n} strany do {path}"
+msgstr[2] "Exportováno {n} stran do {path}"
+
+msgid "The PDF export was cancelled."
+msgstr "Export do PDF byl zrušen."
+
+msgid "Cannot export the PDF: {error}"
+msgstr "PDF nelze exportovat: {error}"
+
+msgid "Cancelled after writing {n} page in {seconds} s"
+msgid_plural "Cancelled after writing {n} pages in {seconds} s"
+msgstr[0] "Zrušeno po zapsání {n} strany za {seconds} s"
+msgstr[1] "Zrušeno po zapsání {n} stran za {seconds} s"
+msgstr[2] "Zrušeno po zapsání {n} stran za {seconds} s"
+
+msgid "Wrote {n} page in {seconds} s"
+msgid_plural "Wrote {n} pages in {seconds} s"
+msgstr[0] "Zapsána {n} strana za {seconds} s"
+msgstr[1] "Zapsány {n} strany za {seconds} s"
+msgstr[2] "Zapsáno {n} stran za {seconds} s"
+
+msgid "Cannot check for updates: {error}"
+msgstr "Aktualizace nelze zkontrolovat: {error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "Aktualizaci nelze stáhnout: {error}"
+
+msgid "There is no page {page}."
+msgstr "Strana {page} neexistuje."
+
+msgid "File"
+msgstr "Soubor"
+
+msgid "New Project…"
+msgstr "Nový projekt…"
+
+msgid "Open Project…"
+msgstr "Otevřít projekt…"
+
+msgid "Open Recent"
+msgstr "Otevřít nedávné"
+
+msgid "Clear List"
+msgstr "Vymazat seznam"
+
+msgid "Save"
+msgstr "Uložit"
+
+msgid "Save As…"
+msgstr "Uložit jako…"
+
+msgid "Export PDF…"
+msgstr "Export do PDF…"
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "Spojit zapsané strany do jednoho souboru PDF v pořadí knihy"
+
+msgid "Quit"
+msgstr "Ukončit"
+
+msgid "View"
+msgstr "Zobrazení"
+
+msgid "Fit Page"
+msgstr "Přizpůsobit stranu"
+
+msgid "double click"
+msgstr "dvojklik"
+
+msgid "Analyze All Images in the Background"
+msgstr "Analyzovat všechny obrázky na pozadí"
+
+msgid "Theme"
+msgstr "Motiv"
+
+msgid "Language"
+msgstr "Jazyk"
+
+msgid "Select"
+msgstr "Výběr"
+
+msgid "Tools"
+msgstr "Nástroje"
+
+msgid "Analyze All Images"
+msgstr "Analyzovat všechny obrázky"
+
+msgid "Write All Pages"
+msgstr "Zapsat všechny strany"
+
+msgid "Write Changed Pages"
+msgstr "Zapsat změněné strany"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "Strany, které ještě nebyly zapsány nebo jejichž nastavení, analýza, rozvržení či vstup se od zapsání změnily"
+
+msgid "Settings…"
+msgstr "Nastavení…"
+
+msgid "Log"
+msgstr "Protokol"
+
+msgid "Help"
+msgstr "Nápověda"
+
+msgid "Check for Updates…"
+msgstr "Zkontrolovat aktualizace…"
+
+msgid "About ScanTailor…"
+msgstr "O ScanTailoru…"
+
+msgid "System Language: {language}"
+msgstr "Jazyk systému: {language}"
+
+msgid "{gpu} ({backend}, {kind}), driver {driver} {details}"
+msgstr "{gpu} ({backend}, {kind}), ovladač {driver} {details}"
+
+msgid "No GPU: {error}"
+msgstr "Žádné GPU: {error}"
+
+msgid "The GPU is turned off in the settings."
+msgstr "GPU je v nastavení vypnuto."
+
+msgid "{done} of {n} image analyzed"
+msgid_plural "{done} of {n} images analyzed"
+msgstr[0] "Analyzováno {done} z {n} obrázku"
+msgstr[1] "Analyzováno {done} z {n} obrázků"
+msgstr[2] "Analyzováno {done} z {n} obrázků"
+
+msgid "{phase} {done} of {total}"
+msgstr "{phase} {done} z {total}"
+
+msgid "Cancel"
+msgstr "Zrušit"
+
+msgid "Click to see the log"
+msgstr "Klepnutím zobrazíte protokol"
+
+msgid "Write all pages"
+msgstr "Zapsat všechny strany"
+
+msgid "Analyze all images"
+msgstr "Analyzovat všechny obrázky"
+
+msgid "No project is open."
+msgstr "Není otevřen žádný projekt."
+
+msgid "Split, deskew, crop and binarize scanned pages."
+msgstr "Rozděluje, narovnává, ořezává a binarizuje naskenované strany."
+
+msgid "or drop images, folders or a project file here"
+msgstr "nebo sem přetáhněte obrázky, složky či soubor projektu"
+
+msgid "Recent projects"
+msgstr "Nedávné projekty"
+
+msgid "Save the changes to “{name}”?"
+msgstr "Uložit změny v „{name}“?"
+
+msgid "They will be lost if you do not save them."
+msgstr "Pokud je neuložíte, budou ztraceny."
+
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "ScanTailor se zavře, nainstaluje aktualizaci a znovu se spustí."
+
+msgid "Quit Without Saving"
+msgstr "Ukončit bez uložení"
+
+msgid "Update Without Saving"
+msgstr "Aktualizovat bez uložení"
+
+msgid "Don't Save"
+msgstr "Neukládat"
+
+msgid "New Project"
+msgstr "Nový projekt"
+
+msgid "Scanned images"
+msgstr "Naskenované obrázky"
+
+msgid "Add folders of scans, or image files."
+msgstr "Přidejte složky se skeny nebo soubory obrázků."
+
+msgid "Remove"
+msgstr "Odebrat"
+
+msgid "Add Folder…"
+msgstr "Přidat složku…"
+
+msgid "Add Images…"
+msgstr "Přidat obrázky…"
+
+msgid "{n} image"
+msgid_plural "{n} images"
+msgstr[0] "{n} obrázek"
+msgstr[1] "{n} obrázky"
+msgstr[2] "{n} obrázků"
+
+msgid "Output folder"
+msgstr "Výstupní složka"
+
+msgid "Browse…"
+msgstr "Procházet…"
+
+msgid "Resolution of the images that do not record one:"
+msgstr "Rozlišení obrázků, které ho nemají uložené:"
+
+msgid "Create"
+msgstr "Vytvořit"
+
+msgid "Add Folders"
+msgstr "Přidat složky"
+
+msgid "Add Images"
+msgstr "Přidat obrázky"
+
+msgid "Images"
+msgstr "Obrázky"
+
+msgid "Settings"
+msgstr "Nastavení"
+
+msgid "Image processing"
+msgstr "Zpracování obrázků"
+
+msgid "GPU when available"
+msgstr "GPU, je-li k dispozici"
+
+msgid "CPU only"
+msgstr "Jen CPU"
+
+msgid "In use: {gpu} ({backend})"
+msgstr "Používá se: {gpu} ({backend})"
+
+msgid "In use: the CPU"
+msgstr "Používá se: CPU"
+
+msgid "Images processed at the same time:"
+msgstr "Obrázky zpracovávané současně:"
+
+msgid "automatic ({n})"
+msgstr "automaticky ({n})"
+
+msgid "Pages are being written: wait or cancel to change these."
+msgstr "Zapisují se strany: chcete-li tato nastavení změnit, počkejte nebo zápis zrušte."
+
+msgid "Analyze all images in the background"
+msgstr "Analyzovat všechny obrázky na pozadí"
+
+msgid "Updates"
+msgstr "Aktualizace"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "Kontrolovat aktualizace při spuštění ScanTailoru"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Processing on the GPU {gpu}, {n} image at a time"
+msgid_plural "Processing on the GPU {gpu}, {n} images at a time"
+msgstr[0] "Zpracování na GPU {gpu}, {n} obrázek najednou"
+msgstr[1] "Zpracování na GPU {gpu}, {n} obrázky najednou"
+msgstr[2] "Zpracování na GPU {gpu}, {n} obrázků najednou"
+
+msgid "Processing on the CPU, {n} image at a time"
+msgid_plural "Processing on the CPU, {n} images at a time"
+msgstr[0] "Zpracování na CPU, {n} obrázek najednou"
+msgstr[1] "Zpracování na CPU, {n} obrázky najednou"
+msgstr[2] "Zpracování na CPU, {n} obrázků najednou"
+
+msgid "About ScanTailor"
+msgstr "O ScanTailoru"
+
+msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+msgstr "Port ScanTailoru Universal do Rustu: dodatečné zpracování naskenovaných stran."
+
+msgid "License: GNU GPL version 3 or later."
+msgstr "Licence: GNU GPL verze 3 nebo novější."
+
+msgid "GPU: not used"
+msgstr "GPU: nepoužito"
+
+msgid "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}"
+msgstr "Operace na GPU: {gpu}, na CPU: {cpu}, návraty z GPU na CPU: {fallbacks}"
+
+msgid "Keyboard and mouse"
+msgstr "Klávesnice a myš"
+
+msgid "previous / next page"
+msgstr "předchozí / další strana"
+
+msgid "first / last page"
+msgstr "první / poslední strana"
+
+msgid "Ctrl+click, Shift+click"
+msgstr "Ctrl+klepnutí, Shift+klepnutí"
+
+msgid "select pages in the list"
+msgstr "výběr stran v seznamu"
+
+msgid "select all pages"
+msgstr "výběr všech stran"
+
+msgid "Right click in the list"
+msgstr "Klepnutí pravým tlačítkem v seznamu"
+
+msgid "select the following pages, or every other page"
+msgstr "výběr následujících stran nebo každé druhé strany"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Vybrat obsah: návrat k automatickému rámečku obsahu"
+
+msgid "Mouse wheel"
+msgstr "Kolečko myši"
+
+msgid "zoom"
+msgstr "přiblížení"
+
+msgid "Drag"
+msgstr "Tažení"
+
+msgid "move the page (or the handle under the pointer)"
+msgstr "posun strany (nebo úchytu pod ukazatelem)"
+
+msgid "Double click"
+msgstr "Dvojklik"
+
+msgid "fit the page in the window"
+msgstr "přizpůsobení strany oknu"
+
+msgid "new, open, save"
+msgstr "nový, otevřít, uložit"
+
+msgid "Checking for Updates"
+msgstr "Kontrola aktualizací"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "Zjišťování nejnovější verze na GitHubu…"
+
+msgid "A New Version of ScanTailor"
+msgstr "Nová verze ScanTailoru"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "Je k dispozici ScanTailor {new}. Máte verzi {current}."
+
+msgid "What's new in this version"
+msgstr "Co je nového v této verzi"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason} Stáhněte novou verzi z její stránky."
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "Zapisují se strany: chcete-li aktualizovat, počkejte nebo zápis zrušte."
+
+msgid "Update Now"
+msgstr "Aktualizovat nyní"
+
+msgid "Open Download Page"
+msgstr "Otevřít stránku ke stažení"
+
+msgid "Later"
+msgstr "Později"
+
+msgid "Skip This Version"
+msgstr "Přeskočit tuto verzi"
+
+msgid "Updating ScanTailor"
+msgstr "Aktualizace ScanTailoru"
+
+msgid "Preparing version {version}…"
+msgstr "Příprava verze {version}…"
+
+msgid "Downloading version {version}…"
+msgstr "Stahování verze {version}…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} z {total} MB"
+
+msgid "Cancelled"
+msgstr "Zrušeno"
+
+msgid "Done"
+msgstr "Hotovo"
+
+msgid "{n} page written to {folder} in {seconds} s."
+msgid_plural "{n} pages written to {folder} in {seconds} s."
+msgstr[0] "{n} strana zapsána do {folder} za {seconds} s."
+msgstr[1] "{n} strany zapsány do {folder} za {seconds} s."
+msgstr[2] "{n} stran zapsáno do {folder} za {seconds} s."
+
+msgid "{n} error:"
+msgid_plural "{n} errors:"
+msgstr[0] "{n} chyba:"
+msgstr[1] "{n} chyby:"
+msgstr[2] "{n} chyb:"
+
+msgid "analysis"
+msgstr "analýza"
+
+msgid "output"
+msgstr "výstup"
+
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "Inkoust těsně za rámečkem obsahu, který může useknout text, na {n} straně (označeno v seznamu):"
+msgstr[1] "Inkoust těsně za rámečkem obsahu, který může useknout text, na {n} stranách (označeno v seznamu):"
+msgstr[2] "Inkoust těsně za rámečkem obsahu, který může useknout text, na {n} stranách (označeno v seznamu):"
+
+msgid "Open Folder"
+msgstr "Otevřít složku"
+
+msgid "Close"
+msgstr "Zavřít"
+
+msgid "Clear"
+msgstr "Vymazat"
+
+msgid "System"
+msgstr "Systémový"
+
+msgid "Light"
+msgstr "Světlý"
+
+msgid "Dark"
+msgstr "Tmavý"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "ScanTailor je aktuální"
+
+msgid "Version {version} is the latest one."
+msgstr "Verze {version} je nejnovější."
+
+msgid "PDF Exported"
+msgstr "PDF exportováno"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n} strana v {file} ({size} MB), vytvořeno za {seconds} s."
+msgstr[1] "{n} strany v {file} ({size} MB), vytvořeno za {seconds} s."
+msgstr[2] "{n} stran v {file} ({size} MB), vytvořeno za {seconds} s."
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "Vynechána {n} strana:"
+msgstr[1] "Vynechány {n} strany:"
+msgstr[2] "Vynecháno {n} stran:"
+
+msgid "not analyzed yet"
+msgstr "zatím neanalyzována"
+
+msgid "not written yet"
+msgstr "zatím nezapsána"
+
+msgid "its file is gone"
+msgstr "její soubor zmizel"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "{n} strana zapsaná před posledními změnami nebo ne z tohoto projektu:"
+msgstr[1] "{n} strany zapsané před posledními změnami nebo ne z tohoto projektu:"
+msgstr[2] "{n} stran zapsaných před posledními změnami nebo ne z tohoto projektu:"
+
+msgid "Open PDF"
+msgstr "Otevřít PDF"
+
+msgid "Something went wrong"
+msgstr "Něco se pokazilo"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n} strana"
+msgstr[1] "{n} strany"
+msgstr[2] "{n} stran"
+
+msgid "Sort the pages to find those that need a look"
+msgstr "Seřaďte strany a najděte ty, které vyžadují pozornost"
+
+msgid "Select All"
+msgstr "Vybrat vše"
+
+msgid "Select This and the Following Images"
+msgstr "Vybrat tento a následující obrázky"
+
+msgid "Select This and the Following Pages"
+msgstr "Vybrat tuto a následující strany"
+
+msgid "Select Every Other Image from This One"
+msgstr "Vybrat každý druhý obrázek od tohoto"
+
+msgid "Select Every Other Page from This One"
+msgstr "Vybrat každou druhou stranu od této"
+
+msgid "Invert Selection"
+msgstr "Obrátit výběr"
+
+msgid "left"
+msgstr "levá"
+
+msgid "right"
+msgstr "pravá"
+
+msgid "File order"
+msgstr "Pořadí souborů"
+
+msgid "Deskew angle"
+msgstr "Úhel sklonu"
+
+msgid "Skew confidence"
+msgstr "Spolehlivost sklonu"
+
+msgid "Content width"
+msgstr "Šířka obsahu"
+
+msgid "Content height"
+msgstr "Výška obsahu"
+
+msgid "Untitled"
+msgstr "Bez názvu"
+
+msgid "{n} page or image failed"
+msgid_plural "{n} pages or images failed"
+msgstr[0] "Selhání u {n} strany nebo obrázku"
+msgstr[1] "Selhání u {n} stran nebo obrázků"
+msgstr[2] "Selhání u {n} stran nebo obrázků"
+
+msgid ""
+"Cannot process this image:\n"
+"{error}"
+msgstr ""
+"Tento obrázek nelze zpracovat:\n"
+"{error}"
+
+msgid "Loading…"
+msgstr "Načítání…"
+
+msgid "Waiting…"
+msgstr "Čekání…"
+
+msgid "Updating…"
+msgstr "Aktualizace…"
+
+msgid "No content (blank page)"
+msgstr "Žádný obsah (prázdná strana)"
+
+msgid "Cannot render: {error}"
+msgstr "Nelze vykreslit: {error}"
+
+msgid "Rendering…"
+msgstr "Vykreslování…"
+
+msgid "Right click to remove this area"
+msgstr "Klepnutím pravým tlačítkem tuto oblast odeberete"
+
+msgid "Remove this area"
+msgstr "Odebrat tuto oblast"
+
+msgid ""
+"Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
+"\n"
+"Opens a project file, or makes a new project from images and folders of images.\n"
+"\n"
+"Options:\n"
+"  --accel auto|cpu|gpu   where the heavy image work runs (default: as in the settings)\n"
+"  --jobs N               images processed at the same time\n"
+"  --output DIR           output folder of a new project (default: out, next to the images)\n"
+"  --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              page to show: 3, 3L or 3R (images are counted from 0)\n"
+"  --lang CODE            language of the interface:\n"
+"                         {languages}\n"
+"                         (default: as chosen in the View menu, or the one of the system)\n"
+"  --size WxH             size of the window, in points\n"
+"  --screenshot FILE.png  once the page is shown, save a picture of the window and quit\n"
+"  -h, --help             print this help\n"
+"  -V, --version          print the version\n"
+msgstr ""
+"Použití: scantailor-gui [VOLBY] [PROJEKT.json | OBRÁZKY A SLOŽKY...]\n"
+"\n"
+"Otevře soubor projektu nebo vytvoří nový projekt z obrázků a složek s obrázky.\n"
+"\n"
+"Volby:\n"
+"  --accel auto|cpu|gpu   kde běží náročné zpracování obrázků (výchozí: podle nastavení)\n"
+"  --jobs N               počet obrázků zpracovávaných současně\n"
+"  --output SLOŽKA        výstupní složka nového projektu (výchozí: out vedle obrázků)\n"
+"  --stage N              zobrazená fáze: 1 až 6 nebo název (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              zobrazená strana: 3, 3L nebo 3R (obrázky se číslují od 0)\n"
+"  --lang KÓD             jazyk rozhraní:\n"
+"                         {languages}\n"
+"                         (výchozí: zvolený v nabídce Zobrazení, nebo jazyk systému)\n"
+"  --size ŠxV             velikost okna v bodech\n"
+"  --screenshot SOUBOR.png\n"
+"                         jakmile se strana zobrazí, uloží obrázek okna a skončí\n"
+"  -h, --help             vypíše tuto nápovědu\n"
+"  -V, --version          vypíše verzi\n"
+
+msgid "invalid {option} {value} (see --help)"
+msgstr "neplatná hodnota {option}: {value} (viz --help)"
+
+msgid "{option} needs a value (see --help)"
+msgstr "{option} vyžaduje hodnotu (viz --help)"
+
+msgid "unknown option {option} (see --help)"
+msgstr "neznámá volba {option} (viz --help)"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui: novou verzi nelze spustit: {error}"
+
+msgid "scantailor-gui: cannot open the window: {error}"
+msgstr "scantailor-gui: okno nelze otevřít: {error}"
+
+msgid "Apply to {n} selected"
+msgid_plural "Apply to {n} selected"
+msgstr[0] "Použít na vybrané ({n})"
+msgstr[1] "Použít na vybrané ({n})"
+msgstr[2] "Použít na vybrané ({n})"
+
+msgid "none"
+msgstr "žádná"
+
+msgid "90° clockwise"
+msgstr "90° po směru hodinových ručiček"
+
+msgid "90° counter-clockwise"
+msgstr "90° proti směru hodinových ručiček"
+
+msgid "This image"
+msgstr "Tento obrázek"
+
+msgid "Rotate left"
+msgstr "Otočit doleva"
+
+msgid "Rotate right"
+msgstr "Otočit doprava"
+
+msgid "Reset"
+msgstr "Obnovit"
+
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "Návrat k orientaci nalezené v textu, jinak k orientaci všech obrázků"
+
+msgid "Rotation: {angle}"
+msgstr "Otočení: {angle}"
+
+msgid "Found in the text of the image."
+msgstr "Nalezeno v textu obrázku."
+
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "Jeho poměr šířky a výšky ({aspect}) se liší od většiny obrázků ({median}): zkontrolujte orientaci."
+
+msgid "Apply to all images"
+msgstr "Použít na všechny obrázky"
+
+msgid "All images"
+msgstr "Všechny obrázky"
+
+msgid "Find the orientation in the text"
+msgstr "Hledat orientaci v textu"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "Otočí obrázky, jejichž řádky textu vedou nahoru nebo dolů nebo které jsou vzhůru nohama. Obrázky bez dostatku textu si ponechají orientaci použitou pro všechny obrázky."
+
+msgctxt "layout"
+msgid "Automatic"
+msgstr "Automaticky"
+
+msgid "One page"
+msgstr "Jedna strana"
+
+msgid "One page with offcut"
+msgstr "Jedna strana s odřezkem"
+
+msgid "Two pages"
+msgstr "Dvě strany"
+
+msgid "Split line: set by hand."
+msgstr "Dělicí čára: nastavena ručně."
+
+msgid "Detect again"
+msgstr "Znovu rozpoznat"
+
+msgid "Split line: detected."
+msgstr "Dělicí čára: rozpoznána."
+
+msgid "Split line: not detected yet."
+msgstr "Dělicí čára: zatím nerozpoznána."
+
+msgid "Drag a line or its ends in the view to move it."
+msgstr "Čáru přesunete tažením čáry nebo jejích konců v náhledu."
+
+msgid "Apply layout to all images"
+msgstr "Použít rozvržení na všechny obrázky"
+
+msgid "Use this split line for all images"
+msgstr "Použít tuto dělicí čáru pro všechny obrázky"
+
+msgid "For scans taken with the same setup."
+msgstr "Pro skeny pořízené se stejným nastavením."
+
+msgid "Page order:"
+msgstr "Pořadí stran:"
+
+msgid "Left to right"
+msgstr "Zleva doprava"
+
+msgid "Right to left"
+msgstr "Zprava doleva"
+
+msgid "This page"
+msgstr "Tato strana"
+
+msgid "Automatic"
+msgstr "Automaticky"
+
+msgid "Manual"
+msgstr "Ručně"
+
+msgid "Rotation:"
+msgstr "Otočení:"
+
+msgid "Detected: {angle}° (confidence {confidence})"
+msgstr "Rozpoznáno: {angle}° (spolehlivost {confidence})"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "Rozpoznáno: {angle}° (spolehlivost {confidence}), nepoužito na stranu bez obsahu"
+
+msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
+msgstr "Rozpoznáno: {angle}° (spolehlivost {confidence}, příliš nízká k použití)"
+
+msgid "Detected: not yet."
+msgstr "Rozpoznáno: zatím ne."
+
+msgid "Drag the round handles in the view to rotate the page."
+msgstr "Stranu otočíte tažením kulatých úchytů v náhledu."
+
+msgid "Apply to all pages"
+msgstr "Použít na všechny strany"
+
+msgid "All pages"
+msgstr "Všechny strany"
+
+msgid "Largest angle searched:"
+msgstr "Největší hledaný úhel:"
+
+msgid "Off"
+msgstr "Vypnuto"
+
+msgid "Cautious"
+msgstr "Opatrné"
+
+msgid "Normal"
+msgstr "Normální"
+
+msgid "Aggressive"
+msgstr "Agresivní"
+
+msgid "The Delete key also brings the page back to it."
+msgstr "Do tohoto režimu stranu vrátí i klávesa Delete."
+
+msgid "Blank"
+msgstr "Prázdná"
+
+msgid "Whole page"
+msgstr "Celá strana"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Obsahem je celá strana, nebo jen papír, pokud ho obklopuje tmavý okraj."
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "Prázdná strana: zapíše se bílá, ve velikosti ostatních stran, a nenarovná se."
+
+msgid "Content: {width} × {height} mm, at {x}, {y} mm"
+msgstr "Obsah: {width} × {height} mm, na pozici {x}; {y} mm"
+
+msgid "No content found: a blank page."
+msgstr "Nenalezen žádný obsah: prázdná strana."
+
+msgid "Not analyzed yet."
+msgstr "Zatím neanalyzováno."
+
+msgid "Drag the edges, the corners or the inside of the box in the view."
+msgstr "Táhněte hrany, rohy nebo vnitřek rámečku v náhledu."
+
+msgid "Detection"
+msgstr "Rozpoznávání"
+
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Vypnuto: obsahem je celá strana, nebo jen papír, pokud ho obklopuje tmavý okraj."
+
+msgid "Padding:"
+msgstr "Rezerva:"
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "Přidává se kolem každého rámečku obsahu, uvnitř strany: zachová se i to, co tam leží, třeba diakritika a dolní dotahy písmen, které by těsný rámeček usekl."
+
+msgid "Top"
+msgstr "Nahoře"
+
+msgid "Bottom"
+msgstr "Dole"
+
+msgid "Left"
+msgstr "Vlevo"
+
+msgid "Right"
+msgstr "Vpravo"
+
+msgid "Same margin on every side"
+msgstr "Stejný okraj na všech stranách"
+
+msgid "Use the margins of all pages"
+msgstr "Použít okraje všech stran"
+
+msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
+msgstr "Strana: {width} × {height} mm, {columns} × {rows} pixelů"
+
+msgid "Give all pages the size of the largest one"
+msgstr "Dát všem stranám velikost té největší"
+
+msgid "Alignment of the content on larger pages:"
+msgstr "Zarovnání obsahu na větších stranách:"
+
+msgid "Keep the horizontal position on the paper"
+msgstr "Zachovat vodorovnou polohu na papíře"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "Přidaná šířka se rozdělí vlevo a vpravo od obsahu v poměru papíru vlevo a vpravo od něj na skenu"
+
+msgid "Keep the vertical position on the paper"
+msgstr "Zachovat svislou polohu na papíře"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "Přidaná výška se rozdělí nad obsah a pod něj v poměru papíru nad ním a pod ním na skenu"
+
+msgid "Black and white"
+msgstr "Černobílý"
+
+msgid "Color / grayscale"
+msgstr "Barevný / stupně šedi"
+
+msgid "Mixed"
+msgstr "Smíšený"
+
+msgid "None"
+msgstr "Bez komprese"
+
+msgid "Thickness:"
+msgstr "Tloušťka:"
+
+msgid "File: {name}"
+msgstr "Soubor: {name}"
+
+msgid "written"
+msgstr "zapsáno"
+
+msgid "written, before the last changes"
+msgstr "zapsáno před posledními změnami"
+
+msgid "written, but the file is gone"
+msgstr "zapsáno, ale soubor zmizel"
+
+msgid "Write this page"
+msgstr "Zapsat tuto stranu"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "Oblasti vyplněné bílou (skvrny, díry, razítka): {count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "Oblast přidáte tažením po straně se stisknutou klávesou Ctrl; odeberete ji klepnutím pravým tlačítkem."
+
+msgid "Remove the areas of this page"
+msgstr "Odebrat oblasti této strany"
+
+msgid "Resolution:"
+msgstr "Rozlišení:"
+
+msgid "Threshold:"
+msgstr "Práh:"
+
+msgid "Window:"
+msgstr "Okno:"
+
+msgid "Coefficient:"
+msgstr "Koeficient:"
+
+msgid "Suggested values"
+msgstr "Doporučené hodnoty"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "Okno {window} px, koeficient {coef}"
+
+msgid "Despeckle:"
+msgstr "Odstranění skvrn:"
+
+msgid "White margins (color pages)"
+msgstr "Bílé okraje (barevné strany)"
+
+msgid "Even out the illumination"
+msgstr "Vyrovnat osvětlení"
+
+msgid "Format:"
+msgstr "Formát:"
+
+msgid "TIFF compression"
+msgstr "Komprese TIFF"
+
+msgid "Folder:"
+msgstr "Složka:"
+
+msgid "Change…"
+msgstr "Změnit…"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "Barevné a šedé strany:"
+
+msgid "Lossless"
+msgstr "Bezeztrátově"
+
+msgid "JPEG quality:"
+msgstr "Kvalita JPEG:"
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "Zapsané strany v pořadí knihy; černobílé strany jako CCITT G4. Dosud nezapsané strany se vynechají."
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Group 4: nejmenší soubory pro černobílé strany. Barevné strany a strany ve stupních šedi se zapisují s LZW."
+
+msgid "Fix Orientation"
+msgstr "Opravit orientaci"
+
+msgid "Split Pages"
+msgstr "Rozdělit strany"
+
+msgid "Deskew"
+msgstr "Narovnat"
+
+msgid "Select Content"
+msgstr "Vybrat obsah"
+
+msgid "Margins"
+msgstr "Okraje"
+
+msgid "Output"
+msgstr "Výstup"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "Tato kopie ScanTailoru byla sestavena ze zdrojového kódu."
+
+msgid "The release has no download for this system."
+msgstr "Vydání nemá ke stažení nic pro tento systém."
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "ScanTailor nemůže zapisovat do {folder}."
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "ScanTailor nedokáže zjistit, kde je nainstalován: {error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "Vydání nemá kontrolní součet pro {file}."
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "Stažený soubor je poškozen: jeho kontrolní součet neodpovídá vydání."
+
+msgid "Starting"
+msgstr "Spouštění"
+
+msgid "Analyzing"
+msgstr "Analýza"
+
+msgid "Writing"
+msgstr "Zápis"
+
+msgid "Making the PDF"
+msgstr "Vytváření PDF"
+
+msgid "Cancelling"
+msgstr "Rušení"
+
+msgid "internal error (see the log)"
+msgstr "vnitřní chyba (viz protokol)"

@@ -1,0 +1,1056 @@
+# Croatian translation of the ScanTailor desktop application.
+# This file is distributed under the same license as ScanTailor (GPL-3.0-or-later).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: scantailor-gui\n"
+"Language: hr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "New project: {n} image, output to {folder}"
+msgid_plural "New project: {n} images, output to {folder}"
+msgstr[0] "Novi projekt: {n} slika, izlaz u {folder}"
+msgstr[1] "Novi projekt: {n} slike, izlaz u {folder}"
+msgstr[2] "Novi projekt: {n} slika, izlaz u {folder}"
+
+msgid "{error}; using the CPU"
+msgstr "{error}; koristi se CPU"
+
+msgid "ScanTailor was updated to version {version}"
+msgstr "ScanTailor je ažuriran na verziju {version}"
+
+msgid "Opened {path} ({n} image)"
+msgid_plural "Opened {path} ({n} images)"
+msgstr[0] "Otvoreno: {path} ({n} slika)"
+msgstr[1] "Otvoreno: {path} ({n} slike)"
+msgstr[2] "Otvoreno: {path} ({n} slika)"
+
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} spremljen je novijom verzijom ScanTailora (verzija projekta {version}; ova verzija čita najviše {supported}). Novu verziju pronađite u izborniku Pomoć > Provjeri ažuriranja…"
+
+msgid "No images found."
+msgstr "Nisu pronađene slike."
+
+msgid "Save Project"
+msgstr "Spremi projekt"
+
+msgid "ScanTailor project"
+msgstr "Projekt ScanTailora"
+
+msgid "Saved {path}"
+msgstr "Spremljeno: {path}"
+
+msgid "Open Project"
+msgstr "Otvori projekt"
+
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr "Projekt ScanTailora ili ABBYY FineReadera"
+
+msgid "Cannot install the update: {error}"
+msgstr "Ažuriranje se ne može instalirati: {error}"
+
+msgid "All pages are up to date."
+msgstr "Sve su stranice ažurne."
+
+msgid "Output Folder"
+msgstr "Izlazna mapa"
+
+msgid "Export PDF"
+msgstr "Izvoz u PDF"
+
+msgid "PDF document"
+msgstr "PDF dokument"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "Izvezena je {n} stranica u {path}"
+msgstr[1] "Izvezene su {n} stranice u {path}"
+msgstr[2] "Izvezeno je {n} stranica u {path}"
+
+msgid "The PDF export was cancelled."
+msgstr "Izvoz u PDF je otkazan."
+
+msgid "Cannot export the PDF: {error}"
+msgstr "PDF se ne može izvesti: {error}"
+
+msgid "Cancelled after writing {n} page in {seconds} s"
+msgid_plural "Cancelled after writing {n} pages in {seconds} s"
+msgstr[0] "Otkazano nakon zapisivanja {n} stranice za {seconds} s"
+msgstr[1] "Otkazano nakon zapisivanja {n} stranice za {seconds} s"
+msgstr[2] "Otkazano nakon zapisivanja {n} stranica za {seconds} s"
+
+msgid "Wrote {n} page in {seconds} s"
+msgid_plural "Wrote {n} pages in {seconds} s"
+msgstr[0] "Zapisana je {n} stranica za {seconds} s"
+msgstr[1] "Zapisane su {n} stranice za {seconds} s"
+msgstr[2] "Zapisano je {n} stranica za {seconds} s"
+
+msgid "Cannot check for updates: {error}"
+msgstr "Ažuriranja se ne mogu provjeriti: {error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "Ažuriranje se ne može preuzeti: {error}"
+
+msgid "There is no page {page}."
+msgstr "Stranica {page} ne postoji."
+
+msgid "File"
+msgstr "Datoteka"
+
+msgid "New Project…"
+msgstr "Novi projekt…"
+
+msgid "Open Project…"
+msgstr "Otvori projekt…"
+
+msgid "Open Recent"
+msgstr "Otvori nedavno"
+
+msgid "Clear List"
+msgstr "Očisti popis"
+
+msgid "Save"
+msgstr "Spremi"
+
+msgid "Save As…"
+msgstr "Spremi kao…"
+
+msgid "Export PDF…"
+msgstr "Izvoz u PDF…"
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "Spoji zapisane stranice u jednu PDF datoteku, redoslijedom knjige"
+
+msgid "Quit"
+msgstr "Izađi"
+
+msgid "View"
+msgstr "Prikaz"
+
+msgid "Fit Page"
+msgstr "Prilagodi stranicu"
+
+msgid "double click"
+msgstr "dvostruki klik"
+
+msgid "Analyze All Images in the Background"
+msgstr "Analiziraj sve slike u pozadini"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Language"
+msgstr "Jezik"
+
+msgid "Select"
+msgstr "Odabir"
+
+msgid "Tools"
+msgstr "Alati"
+
+msgid "Analyze All Images"
+msgstr "Analiziraj sve slike"
+
+msgid "Write All Pages"
+msgstr "Zapiši sve stranice"
+
+msgid "Write Changed Pages"
+msgstr "Zapiši promijenjene stranice"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "Stranice koje još nisu zapisane ili kojima su se nakon zapisivanja promijenile postavke, analiza, raspored ili ulaz"
+
+msgid "Settings…"
+msgstr "Postavke…"
+
+msgid "Log"
+msgstr "Zapisnik"
+
+msgid "Help"
+msgstr "Pomoć"
+
+msgid "Check for Updates…"
+msgstr "Provjeri ažuriranja…"
+
+msgid "About ScanTailor…"
+msgstr "O ScanTailoru…"
+
+msgid "System Language: {language}"
+msgstr "Jezik sustava: {language}"
+
+msgid "{gpu} ({backend}, {kind}), driver {driver} {details}"
+msgstr "{gpu} ({backend}, {kind}), upravljački program {driver} {details}"
+
+msgid "No GPU: {error}"
+msgstr "Nema GPU-a: {error}"
+
+msgid "The GPU is turned off in the settings."
+msgstr "GPU je isključen u postavkama."
+
+msgid "{done} of {n} image analyzed"
+msgid_plural "{done} of {n} images analyzed"
+msgstr[0] "Analizirano {done} od {n} slike"
+msgstr[1] "Analizirano {done} od {n} slike"
+msgstr[2] "Analizirano {done} od {n} slika"
+
+msgid "{phase} {done} of {total}"
+msgstr "{phase} {done} od {total}"
+
+msgid "Cancel"
+msgstr "Odustani"
+
+msgid "Click to see the log"
+msgstr "Kliknite za prikaz zapisnika"
+
+msgid "Write all pages"
+msgstr "Zapiši sve stranice"
+
+msgid "Analyze all images"
+msgstr "Analiziraj sve slike"
+
+msgid "No project is open."
+msgstr "Nijedan projekt nije otvoren."
+
+msgid "Split, deskew, crop and binarize scanned pages."
+msgstr "Dijeli, izravnava, obrezuje i binarizira skenirane stranice."
+
+msgid "or drop images, folders or a project file here"
+msgstr "ili ovamo ispustite slike, mape ili datoteku projekta"
+
+msgid "Recent projects"
+msgstr "Nedavni projekti"
+
+msgid "Save the changes to “{name}”?"
+msgstr "Spremiti promjene u „{name}”?"
+
+msgid "They will be lost if you do not save them."
+msgstr "Ako ih ne spremite, bit će izgubljene."
+
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "ScanTailor se zatvara kako bi instalirao ažuriranje, a zatim se ponovno pokreće."
+
+msgid "Quit Without Saving"
+msgstr "Izađi bez spremanja"
+
+msgid "Update Without Saving"
+msgstr "Ažuriraj bez spremanja"
+
+msgid "Don't Save"
+msgstr "Nemoj spremiti"
+
+msgid "New Project"
+msgstr "Novi projekt"
+
+msgid "Scanned images"
+msgstr "Skenirane slike"
+
+msgid "Add folders of scans, or image files."
+msgstr "Dodajte mape sa skenovima ili datoteke slika."
+
+msgid "Remove"
+msgstr "Ukloni"
+
+msgid "Add Folder…"
+msgstr "Dodaj mapu…"
+
+msgid "Add Images…"
+msgstr "Dodaj slike…"
+
+msgid "{n} image"
+msgid_plural "{n} images"
+msgstr[0] "{n} slika"
+msgstr[1] "{n} slike"
+msgstr[2] "{n} slika"
+
+msgid "Output folder"
+msgstr "Izlazna mapa"
+
+msgid "Browse…"
+msgstr "Pregledaj…"
+
+msgid "Resolution of the images that do not record one:"
+msgstr "Razlučivost slika koje je nemaju zapisanu:"
+
+msgid "Create"
+msgstr "Stvori"
+
+msgid "Add Folders"
+msgstr "Dodaj mape"
+
+msgid "Add Images"
+msgstr "Dodaj slike"
+
+msgid "Images"
+msgstr "Slike"
+
+msgid "Settings"
+msgstr "Postavke"
+
+msgid "Image processing"
+msgstr "Obrada slika"
+
+msgid "GPU when available"
+msgstr "GPU kad je dostupan"
+
+msgid "CPU only"
+msgstr "Samo CPU"
+
+msgid "In use: {gpu} ({backend})"
+msgstr "U upotrebi: {gpu} ({backend})"
+
+msgid "In use: the CPU"
+msgstr "U upotrebi: CPU"
+
+msgid "Images processed at the same time:"
+msgstr "Slike koje se obrađuju istodobno:"
+
+msgid "automatic ({n})"
+msgstr "automatski ({n})"
+
+msgid "Pages are being written: wait or cancel to change these."
+msgstr "Stranice se zapisuju: pričekajte ili otkažite da biste promijenili ove postavke."
+
+msgid "Analyze all images in the background"
+msgstr "Analiziraj sve slike u pozadini"
+
+msgid "Updates"
+msgstr "Ažuriranja"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "Provjeri ažuriranja pri pokretanju ScanTailora"
+
+msgid "OK"
+msgstr "U redu"
+
+msgid "Processing on the GPU {gpu}, {n} image at a time"
+msgid_plural "Processing on the GPU {gpu}, {n} images at a time"
+msgstr[0] "Obrada na GPU-u {gpu}, {n} slika odjednom"
+msgstr[1] "Obrada na GPU-u {gpu}, {n} slike odjednom"
+msgstr[2] "Obrada na GPU-u {gpu}, {n} slika odjednom"
+
+msgid "Processing on the CPU, {n} image at a time"
+msgid_plural "Processing on the CPU, {n} images at a time"
+msgstr[0] "Obrada na CPU-u, {n} slika odjednom"
+msgstr[1] "Obrada na CPU-u, {n} slike odjednom"
+msgstr[2] "Obrada na CPU-u, {n} slika odjednom"
+
+msgid "About ScanTailor"
+msgstr "O ScanTailoru"
+
+msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+msgstr "ScanTailor Universal prenesen u Rust: naknadna obrada skeniranih stranica."
+
+msgid "License: GNU GPL version 3 or later."
+msgstr "Licenca: GNU GPL verzija 3 ili novija."
+
+msgid "GPU: not used"
+msgstr "GPU: ne koristi se"
+
+msgid "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}"
+msgstr "Operacije na GPU-u: {gpu}, na CPU-u: {cpu}, povrata s GPU-a na CPU: {fallbacks}"
+
+msgid "Keyboard and mouse"
+msgstr "Tipkovnica i miš"
+
+msgid "previous / next page"
+msgstr "prethodna / sljedeća stranica"
+
+msgid "first / last page"
+msgstr "prva / zadnja stranica"
+
+msgid "Ctrl+click, Shift+click"
+msgstr "Ctrl+klik, Shift+klik"
+
+msgid "select pages in the list"
+msgstr "odabir stranica na popisu"
+
+msgid "select all pages"
+msgstr "odabir svih stranica"
+
+msgid "Right click in the list"
+msgstr "Desni klik na popisu"
+
+msgid "select the following pages, or every other page"
+msgstr "odabir sljedećih stranica ili svake druge stranice"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Odaberi sadržaj: povratak na automatski okvir sadržaja"
+
+msgid "Mouse wheel"
+msgstr "Kotačić miša"
+
+msgid "zoom"
+msgstr "zumiranje"
+
+msgid "Drag"
+msgstr "Povlačenje"
+
+msgid "move the page (or the handle under the pointer)"
+msgstr "pomicanje stranice (ili hvatišta ispod pokazivača)"
+
+msgid "Double click"
+msgstr "Dvostruki klik"
+
+msgid "fit the page in the window"
+msgstr "prilagodba stranice prozoru"
+
+msgid "new, open, save"
+msgstr "novi, otvori, spremi"
+
+msgid "Checking for Updates"
+msgstr "Provjera ažuriranja"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "Traženje najnovije verzije na GitHubu…"
+
+msgid "A New Version of ScanTailor"
+msgstr "Nova verzija ScanTailora"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "Dostupan je ScanTailor {new}. Vaša je verzija {current}."
+
+msgid "What's new in this version"
+msgstr "Što je novo u ovoj verziji"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason} Preuzmite novu verziju s njezine stranice."
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "Stranice se zapisuju: pričekajte ili otkažite da biste ažurirali."
+
+msgid "Update Now"
+msgstr "Ažuriraj sada"
+
+msgid "Open Download Page"
+msgstr "Otvori stranicu za preuzimanje"
+
+msgid "Later"
+msgstr "Kasnije"
+
+msgid "Skip This Version"
+msgstr "Preskoči ovu verziju"
+
+msgid "Updating ScanTailor"
+msgstr "Ažuriranje ScanTailora"
+
+msgid "Preparing version {version}…"
+msgstr "Priprema verzije {version}…"
+
+msgid "Downloading version {version}…"
+msgstr "Preuzimanje verzije {version}…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} od {total} MB"
+
+msgid "Cancelled"
+msgstr "Otkazano"
+
+msgid "Done"
+msgstr "Gotovo"
+
+msgid "{n} page written to {folder} in {seconds} s."
+msgid_plural "{n} pages written to {folder} in {seconds} s."
+msgstr[0] "{n} stranica zapisana je u {folder} za {seconds} s."
+msgstr[1] "{n} stranice zapisane su u {folder} za {seconds} s."
+msgstr[2] "{n} stranica zapisano je u {folder} za {seconds} s."
+
+msgid "{n} error:"
+msgid_plural "{n} errors:"
+msgstr[0] "{n} pogreška:"
+msgstr[1] "{n} pogreške:"
+msgstr[2] "{n} pogrešaka:"
+
+msgid "analysis"
+msgstr "analiza"
+
+msgid "output"
+msgstr "izlaz"
+
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "Tinta odmah izvan okvira sadržaja, zbog koje tekst može biti odrezan, na {n} stranici (označeno na popisu):"
+msgstr[1] "Tinta odmah izvan okvira sadržaja, zbog koje tekst može biti odrezan, na {n} stranice (označeno na popisu):"
+msgstr[2] "Tinta odmah izvan okvira sadržaja, zbog koje tekst može biti odrezan, na {n} stranica (označeno na popisu):"
+
+msgid "Open Folder"
+msgstr "Otvori mapu"
+
+msgid "Close"
+msgstr "Zatvori"
+
+msgid "Clear"
+msgstr "Očisti"
+
+msgid "System"
+msgstr "Sustavska"
+
+msgid "Light"
+msgstr "Svijetla"
+
+msgid "Dark"
+msgstr "Tamna"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "ScanTailor je ažuran"
+
+msgid "Version {version} is the latest one."
+msgstr "Verzija {version} je najnovija."
+
+msgid "PDF Exported"
+msgstr "PDF je izvezen"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n} stranica u {file} ({size} MB), izrađeno za {seconds} s."
+msgstr[1] "{n} stranice u {file} ({size} MB), izrađeno za {seconds} s."
+msgstr[2] "{n} stranica u {file} ({size} MB), izrađeno za {seconds} s."
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "Izostavljena je {n} stranica:"
+msgstr[1] "Izostavljene su {n} stranice:"
+msgstr[2] "Izostavljeno je {n} stranica:"
+
+msgid "not analyzed yet"
+msgstr "još nije analizirana"
+
+msgid "not written yet"
+msgstr "još nije zapisana"
+
+msgid "its file is gone"
+msgstr "njezina datoteka je nestala"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "{n} stranica zapisana prije posljednjih promjena ili ne iz ovog projekta:"
+msgstr[1] "{n} stranice zapisane prije posljednjih promjena ili ne iz ovog projekta:"
+msgstr[2] "{n} stranica zapisanih prije posljednjih promjena ili ne iz ovog projekta:"
+
+msgid "Open PDF"
+msgstr "Otvori PDF"
+
+msgid "Something went wrong"
+msgstr "Nešto je pošlo po zlu"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n} stranica"
+msgstr[1] "{n} stranice"
+msgstr[2] "{n} stranica"
+
+msgid "Sort the pages to find those that need a look"
+msgstr "Razvrstajte stranice da biste pronašli one koje treba provjeriti"
+
+msgid "Select All"
+msgstr "Odaberi sve"
+
+msgid "Select This and the Following Images"
+msgstr "Odaberi ovu i sljedeće slike"
+
+msgid "Select This and the Following Pages"
+msgstr "Odaberi ovu i sljedeće stranice"
+
+msgid "Select Every Other Image from This One"
+msgstr "Odaberi svaku drugu sliku od ove"
+
+msgid "Select Every Other Page from This One"
+msgstr "Odaberi svaku drugu stranicu od ove"
+
+msgid "Invert Selection"
+msgstr "Obrni odabir"
+
+msgid "left"
+msgstr "lijeva"
+
+msgid "right"
+msgstr "desna"
+
+msgid "File order"
+msgstr "Redoslijed datoteka"
+
+msgid "Deskew angle"
+msgstr "Kut nagiba"
+
+msgid "Skew confidence"
+msgstr "Pouzdanost nagiba"
+
+msgid "Content width"
+msgstr "Širina sadržaja"
+
+msgid "Content height"
+msgstr "Visina sadržaja"
+
+msgid "Untitled"
+msgstr "Bez naslova"
+
+msgid "{n} page or image failed"
+msgid_plural "{n} pages or images failed"
+msgstr[0] "Neuspjeh na {n} stranici ili slici"
+msgstr[1] "Neuspjeh na {n} stranice ili slike"
+msgstr[2] "Neuspjeh na {n} stranica ili slika"
+
+msgid ""
+"Cannot process this image:\n"
+"{error}"
+msgstr ""
+"Ova se slika ne može obraditi:\n"
+"{error}"
+
+msgid "Loading…"
+msgstr "Učitavanje…"
+
+msgid "Waiting…"
+msgstr "Čekanje…"
+
+msgid "Updating…"
+msgstr "Ažuriranje…"
+
+msgid "No content (blank page)"
+msgstr "Nema sadržaja (prazna stranica)"
+
+msgid "Cannot render: {error}"
+msgstr "Ne može se iscrtati: {error}"
+
+msgid "Rendering…"
+msgstr "Iscrtavanje…"
+
+msgid "Right click to remove this area"
+msgstr "Desnim klikom uklonite ovo područje"
+
+msgid "Remove this area"
+msgstr "Ukloni ovo područje"
+
+msgid ""
+"Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
+"\n"
+"Opens a project file, or makes a new project from images and folders of images.\n"
+"\n"
+"Options:\n"
+"  --accel auto|cpu|gpu   where the heavy image work runs (default: as in the settings)\n"
+"  --jobs N               images processed at the same time\n"
+"  --output DIR           output folder of a new project (default: out, next to the images)\n"
+"  --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              page to show: 3, 3L or 3R (images are counted from 0)\n"
+"  --lang CODE            language of the interface:\n"
+"                         {languages}\n"
+"                         (default: as chosen in the View menu, or the one of the system)\n"
+"  --size WxH             size of the window, in points\n"
+"  --screenshot FILE.png  once the page is shown, save a picture of the window and quit\n"
+"  -h, --help             print this help\n"
+"  -V, --version          print the version\n"
+msgstr ""
+"Upotreba: scantailor-gui [OPCIJE] [PROJEKT.json | SLIKE I MAPE...]\n"
+"\n"
+"Otvara datoteku projekta ili stvara novi projekt od slika i mapa sa slikama.\n"
+"\n"
+"Opcije:\n"
+"  --accel auto|cpu|gpu   gdje se izvodi zahtjevna obrada slika (zadano: prema postavkama)\n"
+"  --jobs N               broj slika koje se obrađuju istodobno\n"
+"  --output MAPA          izlazna mapa novog projekta (zadano: out, pokraj slika)\n"
+"  --stage N              faza za prikaz: od 1 do 6 ili naziv (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              stranica za prikaz: 3, 3L ili 3R (slike se broje od 0)\n"
+"  --lang KÔD             jezik sučelja:\n"
+"                         {languages}\n"
+"                         (zadano: odabran u izborniku Prikaz ili jezik sustava)\n"
+"  --size ŠxV             veličina prozora u točkama\n"
+"  --screenshot DATOTEKA.png\n"
+"                         kad se stranica prikaže, spremi sliku prozora i izađi\n"
+"  -h, --help             ispiši ovu pomoć\n"
+"  -V, --version          ispiši verziju\n"
+
+msgid "invalid {option} {value} (see --help)"
+msgstr "neispravna vrijednost za {option}: {value} (vidi --help)"
+
+msgid "{option} needs a value (see --help)"
+msgstr "{option} zahtijeva vrijednost (vidi --help)"
+
+msgid "unknown option {option} (see --help)"
+msgstr "nepoznata opcija {option} (vidi --help)"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui: nova se verzija ne može pokrenuti: {error}"
+
+msgid "scantailor-gui: cannot open the window: {error}"
+msgstr "scantailor-gui: prozor se ne može otvoriti: {error}"
+
+msgid "Apply to {n} selected"
+msgid_plural "Apply to {n} selected"
+msgstr[0] "Primijeni na odabrane ({n})"
+msgstr[1] "Primijeni na odabrane ({n})"
+msgstr[2] "Primijeni na odabrane ({n})"
+
+msgid "none"
+msgstr "nikakva"
+
+msgid "90° clockwise"
+msgstr "90° u smjeru kazaljke na satu"
+
+msgid "90° counter-clockwise"
+msgstr "90° suprotno od kazaljke na satu"
+
+msgid "This image"
+msgstr "Ova slika"
+
+msgid "Rotate left"
+msgstr "Zakreni ulijevo"
+
+msgid "Rotate right"
+msgstr "Zakreni udesno"
+
+msgid "Reset"
+msgstr "Vrati"
+
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "Povratak na orijentaciju pronađenu u tekstu, a inače na onu svih slika"
+
+msgid "Rotation: {angle}"
+msgstr "Zakretanje: {angle}"
+
+msgid "Found in the text of the image."
+msgstr "Pronađeno u tekstu slike."
+
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "Omjer širine i visine ({aspect}) razlikuje se od većine slika ({median}): provjerite orijentaciju."
+
+msgid "Apply to all images"
+msgstr "Primijeni na sve slike"
+
+msgid "All images"
+msgstr "Sve slike"
+
+msgid "Find the orientation in the text"
+msgstr "Pronađi orijentaciju u tekstu"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "Zakreće slike čiji redci teksta idu prema gore ili dolje ili koje su naopako. Slike bez dovoljno teksta zadržavaju orijentaciju primijenjenu na sve slike."
+
+msgctxt "layout"
+msgid "Automatic"
+msgstr "Automatski"
+
+msgid "One page"
+msgstr "Jedna stranica"
+
+msgid "One page with offcut"
+msgstr "Jedna stranica s odreskom"
+
+msgid "Two pages"
+msgstr "Dvije stranice"
+
+msgid "Split line: set by hand."
+msgstr "Crta podjele: postavljena ručno."
+
+msgid "Detect again"
+msgstr "Ponovno otkrij"
+
+msgid "Split line: detected."
+msgstr "Crta podjele: otkrivena."
+
+msgid "Split line: not detected yet."
+msgstr "Crta podjele: još nije otkrivena."
+
+msgid "Drag a line or its ends in the view to move it."
+msgstr "Povucite crtu ili njezine krajeve u prikazu da biste je pomaknuli."
+
+msgid "Apply layout to all images"
+msgstr "Primijeni raspored na sve slike"
+
+msgid "Use this split line for all images"
+msgstr "Koristi ovu crtu podjele za sve slike"
+
+msgid "For scans taken with the same setup."
+msgstr "Za skenove snimljene s istim postavkama."
+
+msgid "Page order:"
+msgstr "Redoslijed stranica:"
+
+msgid "Left to right"
+msgstr "Slijeva nadesno"
+
+msgid "Right to left"
+msgstr "Zdesna nalijevo"
+
+msgid "This page"
+msgstr "Ova stranica"
+
+msgid "Automatic"
+msgstr "Automatski"
+
+msgid "Manual"
+msgstr "Ručno"
+
+msgid "Rotation:"
+msgstr "Zakretanje:"
+
+msgid "Detected: {angle}° (confidence {confidence})"
+msgstr "Otkriveno: {angle}° (pouzdanost {confidence})"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "Otkriveno: {angle}° (pouzdanost {confidence}), ne primjenjuje se na stranicu bez sadržaja"
+
+msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
+msgstr "Otkriveno: {angle}° (pouzdanost {confidence}, preniska za primjenu)"
+
+msgid "Detected: not yet."
+msgstr "Otkriveno: još ne."
+
+msgid "Drag the round handles in the view to rotate the page."
+msgstr "Povucite okrugla hvatišta u prikazu da biste zakrenuli stranicu."
+
+msgid "Apply to all pages"
+msgstr "Primijeni na sve stranice"
+
+msgid "All pages"
+msgstr "Sve stranice"
+
+msgid "Largest angle searched:"
+msgstr "Najveći traženi kut:"
+
+msgid "Off"
+msgstr "Isključeno"
+
+msgid "Cautious"
+msgstr "Oprezno"
+
+msgid "Normal"
+msgstr "Normalno"
+
+msgid "Aggressive"
+msgstr "Agresivno"
+
+msgid "The Delete key also brings the page back to it."
+msgstr "Tipka Delete također vraća stranicu u ovaj način."
+
+msgid "Blank"
+msgstr "Prazna"
+
+msgid "Whole page"
+msgstr "Cijela stranica"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Sadržaj je cijela stranica ili samo papir kad ga okružuje tamni rub."
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "Prazna stranica: zapisuje se bijela, veličine ostalih stranica, i ne izravnava se."
+
+msgid "Content: {width} × {height} mm, at {x}, {y} mm"
+msgstr "Sadržaj: {width} × {height} mm, na položaju {x}; {y} mm"
+
+msgid "No content found: a blank page."
+msgstr "Sadržaj nije pronađen: prazna stranica."
+
+msgid "Not analyzed yet."
+msgstr "Još nije analizirano."
+
+msgid "Drag the edges, the corners or the inside of the box in the view."
+msgstr "Povucite rubove, kutove ili unutrašnjost okvira u prikazu."
+
+msgid "Detection"
+msgstr "Otkrivanje"
+
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Isključeno: sadržaj je cijela stranica ili samo papir kad ga okružuje tamni rub."
+
+msgid "Padding:"
+msgstr "Rezerva:"
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "Dodaje se oko svakog okvira sadržaja, unutar stranice: zadržava se i ono što je ondje, poput dijakritičkih znakova i donjih produžetaka slova koje bi tijesan okvir odrezao."
+
+msgid "Top"
+msgstr "Gore"
+
+msgid "Bottom"
+msgstr "Dolje"
+
+msgid "Left"
+msgstr "Lijevo"
+
+msgid "Right"
+msgstr "Desno"
+
+msgid "Same margin on every side"
+msgstr "Ista margina sa svih strana"
+
+msgid "Use the margins of all pages"
+msgstr "Koristi margine svih stranica"
+
+msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
+msgstr "Stranica: {width} × {height} mm, {columns} × {rows} piksela"
+
+msgid "Give all pages the size of the largest one"
+msgstr "Svim stranicama daj veličinu najveće"
+
+msgid "Alignment of the content on larger pages:"
+msgstr "Poravnanje sadržaja na većim stranicama:"
+
+msgid "Keep the horizontal position on the paper"
+msgstr "Zadrži vodoravni položaj na papiru"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "Dodatna širina raspoređuje se lijevo i desno od sadržaja u omjeru papira lijevo i desno od njega na skenu"
+
+msgid "Keep the vertical position on the paper"
+msgstr "Zadrži okomiti položaj na papiru"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "Dodatna visina raspoređuje se iznad i ispod sadržaja u omjeru papira iznad i ispod njega na skenu"
+
+msgid "Black and white"
+msgstr "Crno-bijelo"
+
+msgid "Color / grayscale"
+msgstr "U boji / sivi tonovi"
+
+msgid "Mixed"
+msgstr "Miješano"
+
+msgid "None"
+msgstr "Bez sažimanja"
+
+msgid "Thickness:"
+msgstr "Debljina:"
+
+msgid "File: {name}"
+msgstr "Datoteka: {name}"
+
+msgid "written"
+msgstr "zapisano"
+
+msgid "written, before the last changes"
+msgstr "zapisano prije posljednjih promjena"
+
+msgid "written, but the file is gone"
+msgstr "zapisano, ali datoteka je nestala"
+
+msgid "Write this page"
+msgstr "Zapiši ovu stranicu"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "Područja ispunjena bijelom (mrlje, rupe, žigovi): {count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "Držite Ctrl i povucite po stranici da biste dodali područje; desnim klikom na područje uklonite ga."
+
+msgid "Remove the areas of this page"
+msgstr "Ukloni područja ove stranice"
+
+msgid "Resolution:"
+msgstr "Razlučivost:"
+
+msgid "Threshold:"
+msgstr "Prag:"
+
+msgid "Window:"
+msgstr "Prozor:"
+
+msgid "Coefficient:"
+msgstr "Koeficijent:"
+
+msgid "Suggested values"
+msgstr "Predložene vrijednosti"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "Prozor {window} px, koeficijent {coef}"
+
+msgid "Despeckle:"
+msgstr "Uklanjanje mrlja:"
+
+msgid "White margins (color pages)"
+msgstr "Bijele margine (stranice u boji)"
+
+msgid "Even out the illumination"
+msgstr "Ujednači osvjetljenje"
+
+msgid "Format:"
+msgstr "Format:"
+
+msgid "TIFF compression"
+msgstr "Sažimanje TIFF-a"
+
+msgid "Folder:"
+msgstr "Mapa:"
+
+msgid "Change…"
+msgstr "Promijeni…"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "Stranice u boji i sive:"
+
+msgid "Lossless"
+msgstr "Bez gubitaka"
+
+msgid "JPEG quality:"
+msgstr "Kvaliteta JPEG-a:"
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "Zapisane stranice redoslijedom knjige; crno-bijele stranice kao CCITT G4. Još nezapisane stranice izostavljaju se."
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Group 4: najmanje datoteke za crno-bijele stranice. Stranice u boji i sivim tonovima zapisuju se s LZW-om."
+
+msgid "Fix Orientation"
+msgstr "Popravi orijentaciju"
+
+msgid "Split Pages"
+msgstr "Podijeli stranice"
+
+msgid "Deskew"
+msgstr "Ispravi nagib"
+
+msgid "Select Content"
+msgstr "Odaberi sadržaj"
+
+msgid "Margins"
+msgstr "Margine"
+
+msgid "Output"
+msgstr "Izlaz"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "Ova je kopija ScanTailora izgrađena iz izvornog koda."
+
+msgid "The release has no download for this system."
+msgstr "Izdanje nema preuzimanje za ovaj sustav."
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "ScanTailor ne može pisati u {folder}."
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "ScanTailor ne može utvrditi gdje je instaliran: {error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "Izdanje nema kontrolni zbroj za {file}."
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "Preuzeta datoteka je oštećena: njezin kontrolni zbroj ne odgovara izdanju."
+
+msgid "Starting"
+msgstr "Pokretanje"
+
+msgid "Analyzing"
+msgstr "Analiza"
+
+msgid "Writing"
+msgstr "Zapisivanje"
+
+msgid "Making the PDF"
+msgstr "Izrada PDF-a"
+
+msgid "Cancelling"
+msgstr "Otkazivanje"
+
+msgid "internal error (see the log)"
+msgstr "unutarnja pogreška (vidi zapisnik)"

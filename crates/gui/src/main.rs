@@ -28,11 +28,14 @@ use crate::stage::Stage;
 
 /// The help of the command line.
 fn usage() -> String {
-    let languages = i18n::LANGUAGES
-        .iter()
-        .map(|l| l.code)
+    // Nine codes to a line, under the description of the option (every catalog has it 25
+    // columns in).
+    let codes: Vec<&str> = i18n::LANGUAGES.iter().map(|l| l.code).collect();
+    let languages = codes
+        .chunks(9)
+        .map(|line| line.join(", "))
         .collect::<Vec<_>>()
-        .join(", ");
+        .join(&format!(",\n{:25}", ""));
     tr!(
         "\
 Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]
@@ -46,7 +49,8 @@ Options:
   --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,
                          content, margins, output)
   --page ID              page to show: 3, 3L or 3R (images are counted from 0)
-  --lang CODE            language of the interface: {languages}
+  --lang CODE            language of the interface:
+                         {languages}
                          (default: as chosen in the View menu, or the one of the system)
   --size WxH             size of the window, in points
   --screenshot FILE.png  once the page is shown, save a picture of the window and quit
@@ -303,6 +307,10 @@ mod tests {
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--lang", "xx"]).is_err());
         assert!(parse(&["--help"]).unwrap().help);
-        assert!(usage().contains("en, de, es, fr, it, pl, pt-BR, ru"));
+        let help = usage();
+        assert!(help.contains(
+            "\n                         en, bg, cs, de, es, fr, hr, it, ja,\n                         ko, pl, pt-BR, ru, sk, uk, zh-CN, zh-TW\n"
+        ));
+        assert!(help.lines().all(|l| l.chars().count() <= 92), "{help}");
     }
 }

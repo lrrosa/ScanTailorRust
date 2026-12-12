@@ -43,6 +43,20 @@ pub const LANGUAGES: &[Language] = &[
         decimal_point: '.',
     },
     Language {
+        code: "bg",
+        name: "Български",
+        po: include_str!("../po/bg.po"),
+        plural: |n| usize::from(n != 1),
+        decimal_point: ',',
+    },
+    Language {
+        code: "cs",
+        name: "Čeština",
+        po: include_str!("../po/cs.po"),
+        plural: one_few_many,
+        decimal_point: ',',
+    },
+    Language {
         code: "de",
         name: "Deutsch",
         po: include_str!("../po/de.po"),
@@ -64,11 +78,33 @@ pub const LANGUAGES: &[Language] = &[
         decimal_point: ',',
     },
     Language {
+        code: "hr",
+        name: "Hrvatski",
+        po: include_str!("../po/hr.po"),
+        plural: by_last_digits,
+        decimal_point: ',',
+    },
+    Language {
         code: "it",
         name: "Italiano",
         po: include_str!("../po/it.po"),
         plural: |n| usize::from(n != 1),
         decimal_point: ',',
+    },
+    Language {
+        code: "ja",
+        name: "日本語",
+        po: include_str!("../po/ja.po"),
+        // One form for every count, as in Korean and Chinese.
+        plural: |_| 0,
+        decimal_point: '.',
+    },
+    Language {
+        code: "ko",
+        name: "한국어",
+        po: include_str!("../po/ko.po"),
+        plural: |_| 0,
+        decimal_point: '.',
     },
     Language {
         code: "pl",
@@ -97,19 +133,59 @@ pub const LANGUAGES: &[Language] = &[
         code: "ru",
         name: "Русский",
         po: include_str!("../po/ru.po"),
-        // One for 1, 21, 31…; a few for 2–4, 22–24…; many for the rest, 11–14 included.
-        plural: |n| {
-            if n % 10 == 1 && n % 100 != 11 {
-                0
-            } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
-                1
-            } else {
-                2
-            }
-        },
+        plural: by_last_digits,
         decimal_point: ',',
     },
+    Language {
+        code: "sk",
+        name: "Slovenčina",
+        po: include_str!("../po/sk.po"),
+        plural: one_few_many,
+        decimal_point: ',',
+    },
+    Language {
+        code: "uk",
+        name: "Українська",
+        po: include_str!("../po/uk.po"),
+        plural: by_last_digits,
+        decimal_point: ',',
+    },
+    Language {
+        code: "zh-CN",
+        name: "简体中文",
+        po: include_str!("../po/zh_CN.po"),
+        plural: |_| 0,
+        decimal_point: '.',
+    },
+    Language {
+        code: "zh-TW",
+        name: "繁體中文",
+        po: include_str!("../po/zh_TW.po"),
+        plural: |_| 0,
+        decimal_point: '.',
+    },
 ];
+
+/// The plural forms of Russian, Ukrainian and Croatian: one for 1, 21, 31…; a few for 2–4,
+/// 22–24…; many for the rest, 11–14 included.
+fn by_last_digits(n: u64) -> usize {
+    if n % 10 == 1 && n % 100 != 11 {
+        0
+    } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+        1
+    } else {
+        2
+    }
+}
+
+/// The plural forms of Czech and Slovak: one for 1, a few for 2–4, many for the rest.
+fn one_few_many(n: u64) -> usize {
+    match n {
+        1 => 0,
+        2..=4 => 1,
+        _ => 2,
+    }
+}
 
 const COUNT: usize = LANGUAGES.len();
 /// The catalogs, read when first used.
@@ -129,7 +205,7 @@ pub fn set_language(lang: &Language) {
 }
 
 /// The language for a tag such as `pt-BR` or `pt_BR.UTF-8`: the same one, or else one of the
-/// same language from another country.
+/// same language from another country. Chinese goes by its script (see `chinese`).
 pub fn find(tag: &str) -> Option<&'static Language> {
     let tag = tag
         .split(['.', '@'])
@@ -141,6 +217,7 @@ pub fn find(tag: &str) -> Option<&'static Language> {
     if tag.is_empty() {
         return None;
     }
+    let tag = chinese(&tag).map_or(tag, str::to_owned);
     LANGUAGES
         .iter()
         .find(|l| l.code.eq_ignore_ascii_case(&tag))
@@ -149,6 +226,20 @@ pub fn find(tag: &str) -> Option<&'static Language> {
                 .iter()
                 .find(|l| primary(&l.code.to_ascii_lowercase()) == primary(&tag))
         })
+}
+
+/// The Chinese of a tag (lower case, with `-`): `zh-tw` for the traditional characters, those of
+/// the script `Hant` and of Taiwan, Hong Kong and Macau, else `zh-cn` for the simplified ones
+/// (`zh`, `zh-Hans`, Singapore…). `None` when the tag is not Chinese.
+fn chinese(tag: &str) -> Option<&'static str> {
+    let mut parts = tag.split('-');
+    if parts.next() != Some("zh") {
+        return None;
+    }
+    let parts: Vec<&str> = parts.collect();
+    let script = |s: &[&str]| parts.iter().any(|p| s.contains(p));
+    let traditional = !script(&["hans", "chs"]) && script(&["hant", "cht", "tw", "hk", "mo"]);
+    Some(if traditional { "zh-tw" } else { "zh-cn" })
 }
 
 /// The language the system prefers among ours, or English.
@@ -827,6 +918,84 @@ msgstr "Duas\nlinhas"
     }
 
     #[test]
+    fn ukrainian_and_croatian_plurals_go_as_russian_ones() {
+        for (code, [one, few, many]) in [
+            ("uk", ["{n} помилка:", "{n} помилки:", "{n} помилок:"]),
+            ("hr", ["{n} pogreška:", "{n} pogreške:", "{n} pogrešaka:"]),
+        ] {
+            let i = LANGUAGES.iter().position(|l| l.code == code).unwrap();
+            for (n, form) in [
+                (0, many),
+                (1, one),
+                (2, few),
+                (4, few),
+                (5, many),
+                (11, many),
+                (14, many),
+                (21, one),
+                (22, few),
+                (111, many),
+                (122, few),
+            ] {
+                let errors = translation_in(i, "", "{n} error:", Some(n));
+                assert_eq!(errors, Some(form), "{code}, n = {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn czech_and_slovak_plurals() {
+        for (code, [one, few, many]) in [
+            ("cs", ["{n} strana", "{n} strany", "{n} stran"]),
+            ("sk", ["{n} strana", "{n} strany", "{n} strán"]),
+        ] {
+            let i = LANGUAGES.iter().position(|l| l.code == code).unwrap();
+            // Only 2–4 take the second form: not 22–24, unlike in Polish and Russian.
+            for (n, form) in [
+                (0, many),
+                (1, one),
+                (2, few),
+                (4, few),
+                (5, many),
+                (11, many),
+                (21, many),
+                (22, many),
+                (101, many),
+            ] {
+                let pages = translation_in(i, "", "{n} page", Some(n));
+                assert_eq!(pages, Some(form), "{code}, n = {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn bulgarian_plurals() {
+        let bg = LANGUAGES.iter().position(|l| l.code == "bg").unwrap();
+        let page = |n| translation_in(bg, "", "{n} page", Some(n)).unwrap();
+        assert_eq!(page(1), "{n} страница");
+        for n in [0, 2, 5, 11, 21, 101] {
+            assert_eq!(page(n), "{n} страници", "n = {n}");
+        }
+    }
+
+    #[test]
+    fn one_form_in_chinese_japanese_and_korean() {
+        for (code, form) in [
+            ("ja", "{n}ページ"),
+            ("ko", "{n}페이지"),
+            ("zh-CN", "{n} 页"),
+            ("zh-TW", "{n} 頁"),
+        ] {
+            let i = LANGUAGES.iter().position(|l| l.code == code).unwrap();
+            for n in [0, 1, 2, 5, 21, 101] {
+                let page = translation_in(i, "", "{n} page", Some(n));
+                assert_eq!(page, Some(form), "{code}, n = {n}");
+            }
+            assert_eq!(LANGUAGES[i].decimal_point, '.');
+        }
+    }
+
+    #[test]
     fn fills_in_values() {
         assert_eq!(
             fill("{done} of {total}", &[("total", &10), ("done", &3)]),
@@ -849,6 +1018,34 @@ msgstr "Duas\nlinhas"
         assert_eq!(code("fr-CA"), Some("fr"));
         assert_eq!(code("it_CH.UTF-8"), Some("it"));
         assert_eq!(code("pl-PL"), Some("pl"));
+        assert_eq!(code("ja_JP.UTF-8"), Some("ja"));
+        assert_eq!(code("ko-KR"), Some("ko"));
+        assert_eq!(code("bg-BG"), Some("bg"));
+        assert_eq!(code("cs_CZ.UTF-8"), Some("cs"));
+        assert_eq!(code("hr-HR"), Some("hr"));
+        assert_eq!(code("sk-SK"), Some("sk"));
+        assert_eq!(code("uk_UA.UTF-8"), Some("uk"));
+        // Chinese by its script: traditional in Taiwan, Hong Kong and Macau.
+        for tag in [
+            "zh",
+            "zh-CN",
+            "zh_CN.UTF-8",
+            "zh-SG",
+            "zh-Hans",
+            "zh-Hans-HK",
+        ] {
+            assert_eq!(code(tag), Some("zh-CN"), "{tag}");
+        }
+        for tag in [
+            "zh-TW",
+            "zh_TW.UTF-8",
+            "zh-HK",
+            "zh-MO",
+            "zh-Hant",
+            "zh-Hant-TW",
+        ] {
+            assert_eq!(code(tag), Some("zh-TW"), "{tag}");
+        }
         assert_eq!(code("C"), None);
         assert_eq!(code(""), None);
     }

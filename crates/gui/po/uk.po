@@ -1,0 +1,1057 @@
+# Ukrainian translation of the ScanTailor desktop application.
+# This file is distributed under the same license as ScanTailor (GPL-3.0-or-later).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: scantailor-gui\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "New project: {n} image, output to {folder}"
+msgid_plural "New project: {n} images, output to {folder}"
+msgstr[0] "Новий проєкт: {n} зображення, результати в {folder}"
+msgstr[1] "Новий проєкт: {n} зображення, результати в {folder}"
+msgstr[2] "Новий проєкт: {n} зображень, результати в {folder}"
+
+msgid "{error}; using the CPU"
+msgstr "{error}; використовується CPU"
+
+msgid "ScanTailor was updated to version {version}"
+msgstr "ScanTailor оновлено до версії {version}"
+
+msgid "Opened {path} ({n} image)"
+msgid_plural "Opened {path} ({n} images)"
+msgstr[0] "Відкрито {path} ({n} зображення)"
+msgstr[1] "Відкрито {path} ({n} зображення)"
+msgstr[2] "Відкрито {path} ({n} зображень)"
+
+msgid "{path} was saved by a newer version of ScanTailor (project version {version}; this one reads up to {supported}). Help > Check for Updates… finds the new version."
+msgstr "{path} збережено новішою версією ScanTailor (версія проєкту {version}; ця версія читає до {supported}). Нову версію можна знайти через Довідка > Перевірити оновлення…"
+
+msgid "No images found."
+msgstr "Зображень не знайдено."
+
+msgid "Save Project"
+msgstr "Зберегти проєкт"
+
+msgid "ScanTailor project"
+msgstr "Проєкт ScanTailor"
+
+msgid "Saved {path}"
+msgstr "Збережено {path}"
+
+msgid "Open Project"
+msgstr "Відкрити проєкт"
+
+msgid "ScanTailor or ABBYY FineReader project"
+msgstr "Проєкт ScanTailor або ABBYY FineReader"
+
+msgid "Cannot install the update: {error}"
+msgstr "Не вдалося встановити оновлення: {error}"
+
+msgid "All pages are up to date."
+msgstr "Усі сторінки актуальні."
+
+msgid "Output Folder"
+msgstr "Папка результатів"
+
+msgid "Export PDF"
+msgstr "Експорт у PDF"
+
+msgid "PDF document"
+msgstr "Документ PDF"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "Експортовано {n} сторінку до {path}"
+msgstr[1] "Експортовано {n} сторінки до {path}"
+msgstr[2] "Експортовано {n} сторінок до {path}"
+
+msgid "The PDF export was cancelled."
+msgstr "Експорт у PDF скасовано."
+
+msgid "Cannot export the PDF: {error}"
+msgstr "Не вдалося експортувати PDF: {error}"
+
+msgid "Cancelled after writing {n} page in {seconds} s"
+msgid_plural "Cancelled after writing {n} pages in {seconds} s"
+msgstr[0] "Скасовано після запису {n} сторінки за {seconds} с"
+msgstr[1] "Скасовано після запису {n} сторінок за {seconds} с"
+msgstr[2] "Скасовано після запису {n} сторінок за {seconds} с"
+
+msgid "Wrote {n} page in {seconds} s"
+msgid_plural "Wrote {n} pages in {seconds} s"
+msgstr[0] "Записано {n} сторінку за {seconds} с"
+msgstr[1] "Записано {n} сторінки за {seconds} с"
+msgstr[2] "Записано {n} сторінок за {seconds} с"
+
+msgid "Cannot check for updates: {error}"
+msgstr "Не вдалося перевірити оновлення: {error}"
+
+msgid "Cannot download the update: {error}"
+msgstr "Не вдалося завантажити оновлення: {error}"
+
+msgid "There is no page {page}."
+msgstr "Сторінки {page} немає."
+
+msgid "File"
+msgstr "Файл"
+
+msgid "New Project…"
+msgstr "Новий проєкт…"
+
+msgid "Open Project…"
+msgstr "Відкрити проєкт…"
+
+msgid "Open Recent"
+msgstr "Відкрити нещодавні"
+
+msgid "Clear List"
+msgstr "Очистити список"
+
+msgid "Save"
+msgstr "Зберегти"
+
+msgid "Save As…"
+msgstr "Зберегти як…"
+
+msgid "Export PDF…"
+msgstr "Експорт у PDF…"
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "Зібрати записані сторінки в один файл PDF у порядку книги"
+
+msgid "Quit"
+msgstr "Вийти"
+
+msgid "View"
+msgstr "Вигляд"
+
+msgid "Fit Page"
+msgstr "Вмістити сторінку"
+
+msgid "double click"
+msgstr "подвійне клацання"
+
+msgid "Analyze All Images in the Background"
+msgstr "Аналізувати всі зображення у фоні"
+
+msgid "Theme"
+msgstr "Тема"
+
+msgid "Language"
+msgstr "Мова"
+
+msgid "Select"
+msgstr "Виділення"
+
+msgid "Tools"
+msgstr "Інструменти"
+
+msgid "Analyze All Images"
+msgstr "Аналізувати всі зображення"
+
+msgid "Write All Pages"
+msgstr "Записати всі сторінки"
+
+msgid "Write Changed Pages"
+msgstr "Записати змінені сторінки"
+
+msgid "The pages never written, or whose settings, analysis, layout or input changed since they were written"
+msgstr "Сторінки, які ще не записувалися або в яких після запису змінилися налаштування, аналіз, компонування чи вхідні дані"
+
+msgid "Settings…"
+msgstr "Налаштування…"
+
+msgid "Log"
+msgstr "Журнал"
+
+msgid "Help"
+msgstr "Довідка"
+
+msgid "Check for Updates…"
+msgstr "Перевірити оновлення…"
+
+msgid "About ScanTailor…"
+msgstr "Про ScanTailor…"
+
+msgid "System Language: {language}"
+msgstr "Мова системи: {language}"
+
+msgid "{gpu} ({backend}, {kind}), driver {driver} {details}"
+msgstr "{gpu} ({backend}, {kind}), драйвер {driver} {details}"
+
+msgid "No GPU: {error}"
+msgstr "Немає GPU: {error}"
+
+msgid "The GPU is turned off in the settings."
+msgstr "GPU вимкнено в налаштуваннях."
+
+msgid "{done} of {n} image analyzed"
+msgid_plural "{done} of {n} images analyzed"
+msgstr[0] "Проаналізовано {done} з {n} зображення"
+msgstr[1] "Проаналізовано {done} з {n} зображень"
+msgstr[2] "Проаналізовано {done} з {n} зображень"
+
+msgid "{phase} {done} of {total}"
+msgstr "{phase} {done} з {total}"
+
+msgid "Cancel"
+msgstr "Скасувати"
+
+msgid "Click to see the log"
+msgstr "Клацніть, щоб переглянути журнал"
+
+msgid "Write all pages"
+msgstr "Записати всі сторінки"
+
+msgid "Analyze all images"
+msgstr "Аналізувати всі зображення"
+
+msgid "No project is open."
+msgstr "Жоден проєкт не відкрито."
+
+msgid "Split, deskew, crop and binarize scanned pages."
+msgstr "Розділяє, вирівнює, обрізає та бінаризує скановані сторінки."
+
+msgid "or drop images, folders or a project file here"
+msgstr "або перетягніть сюди зображення, папки чи файл проєкту"
+
+msgid "Recent projects"
+msgstr "Нещодавні проєкти"
+
+msgid "Save the changes to “{name}”?"
+msgstr "Зберегти зміни в «{name}»?"
+
+msgid "They will be lost if you do not save them."
+msgstr "Якщо їх не зберегти, їх буде втрачено."
+
+msgid "ScanTailor closes to install the update, then starts again."
+msgstr "ScanTailor закриється, щоб установити оновлення, а потім запуститься знову."
+
+msgid "Quit Without Saving"
+msgstr "Вийти без збереження"
+
+msgid "Update Without Saving"
+msgstr "Оновити без збереження"
+
+msgid "Don't Save"
+msgstr "Не зберігати"
+
+msgid "New Project"
+msgstr "Новий проєкт"
+
+msgid "Scanned images"
+msgstr "Скановані зображення"
+
+msgid "Add folders of scans, or image files."
+msgstr "Додайте папки зі сканами або файли зображень."
+
+msgid "Remove"
+msgstr "Вилучити"
+
+msgid "Add Folder…"
+msgstr "Додати папку…"
+
+msgid "Add Images…"
+msgstr "Додати зображення…"
+
+msgid "{n} image"
+msgid_plural "{n} images"
+msgstr[0] "{n} зображення"
+msgstr[1] "{n} зображення"
+msgstr[2] "{n} зображень"
+
+msgid "Output folder"
+msgstr "Папка результатів"
+
+msgid "Browse…"
+msgstr "Огляд…"
+
+msgid "Resolution of the images that do not record one:"
+msgstr "Роздільність зображень, у яких її не записано:"
+
+msgid "Create"
+msgstr "Створити"
+
+msgid "Add Folders"
+msgstr "Додати папки"
+
+msgid "Add Images"
+msgstr "Додати зображення"
+
+msgid "Images"
+msgstr "Зображення"
+
+msgid "Settings"
+msgstr "Налаштування"
+
+msgid "Image processing"
+msgstr "Обробка зображень"
+
+msgid "GPU when available"
+msgstr "GPU, якщо є"
+
+msgid "CPU only"
+msgstr "Лише CPU"
+
+msgid "In use: {gpu} ({backend})"
+msgstr "Використовується: {gpu} ({backend})"
+
+msgid "In use: the CPU"
+msgstr "Використовується: CPU"
+
+msgid "Images processed at the same time:"
+msgstr "Зображень обробляється одночасно:"
+
+msgid "automatic ({n})"
+msgstr "автоматично ({n})"
+
+msgid "Pages are being written: wait or cancel to change these."
+msgstr "Сторінки записуються: зачекайте або скасуйте, щоб змінити ці налаштування."
+
+msgid "Analyze all images in the background"
+msgstr "Аналізувати всі зображення у фоні"
+
+msgid "Updates"
+msgstr "Оновлення"
+
+msgid "Check for updates when ScanTailor starts"
+msgstr "Перевіряти оновлення під час запуску ScanTailor"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Processing on the GPU {gpu}, {n} image at a time"
+msgid_plural "Processing on the GPU {gpu}, {n} images at a time"
+msgstr[0] "Обробка на GPU {gpu}, {n} зображення одночасно"
+msgstr[1] "Обробка на GPU {gpu}, {n} зображення одночасно"
+msgstr[2] "Обробка на GPU {gpu}, {n} зображень одночасно"
+
+msgid "Processing on the CPU, {n} image at a time"
+msgid_plural "Processing on the CPU, {n} images at a time"
+msgstr[0] "Обробка на CPU, {n} зображення одночасно"
+msgstr[1] "Обробка на CPU, {n} зображення одночасно"
+msgstr[2] "Обробка на CPU, {n} зображень одночасно"
+
+msgid "About ScanTailor"
+msgstr "Про ScanTailor"
+
+msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+msgstr "Перенесення ScanTailor Universal на Rust: остаточна обробка сканованих сторінок."
+
+msgid "License: GNU GPL version 3 or later."
+msgstr "Ліцензія: GNU GPL версії 3 або новішої."
+
+msgid "GPU: not used"
+msgstr "GPU: не використовується"
+
+msgid "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}"
+msgstr "Операцій на GPU: {gpu}, на CPU: {cpu}, повернень з GPU на CPU: {fallbacks}"
+
+msgid "Keyboard and mouse"
+msgstr "Клавіатура і миша"
+
+msgid "previous / next page"
+msgstr "попередня / наступна сторінка"
+
+msgid "first / last page"
+msgstr "перша / остання сторінка"
+
+msgid "Ctrl+click, Shift+click"
+msgstr "Ctrl+клацання, Shift+клацання"
+
+msgid "select pages in the list"
+msgstr "виділити сторінки у списку"
+
+msgid "select all pages"
+msgstr "виділити всі сторінки"
+
+msgid "Right click in the list"
+msgstr "Клацання правою кнопкою у списку"
+
+msgid "select the following pages, or every other page"
+msgstr "виділити наступні сторінки або кожну другу"
+
+msgctxt "key"
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Select Content: back to the automatic content box"
+msgstr "Вибір вмісту: повернутися до автоматичної рамки вмісту"
+
+msgid "Mouse wheel"
+msgstr "Коліщатко миші"
+
+msgid "zoom"
+msgstr "масштаб"
+
+msgid "Drag"
+msgstr "Перетягування"
+
+msgid "move the page (or the handle under the pointer)"
+msgstr "перемістити сторінку (або маркер під вказівником)"
+
+msgid "Double click"
+msgstr "Подвійне клацання"
+
+msgid "fit the page in the window"
+msgstr "вмістити сторінку у вікно"
+
+msgid "new, open, save"
+msgstr "створити, відкрити, зберегти"
+
+msgid "Checking for Updates"
+msgstr "Перевірка оновлень"
+
+msgid "Asking GitHub for the latest version…"
+msgstr "Запит останньої версії на GitHub…"
+
+msgid "A New Version of ScanTailor"
+msgstr "Нова версія ScanTailor"
+
+msgid "ScanTailor {new} is available. You have version {current}."
+msgstr "Доступний ScanTailor {new}. У вас версія {current}."
+
+msgid "What's new in this version"
+msgstr "Що нового в цій версії"
+
+msgid "{reason} Download the new version from its page."
+msgstr "{reason} Завантажте нову версію з її сторінки."
+
+msgid "Pages are being written: wait or cancel to update."
+msgstr "Сторінки записуються: зачекайте або скасуйте, щоб оновити."
+
+msgid "Update Now"
+msgstr "Оновити зараз"
+
+msgid "Open Download Page"
+msgstr "Відкрити сторінку завантаження"
+
+msgid "Later"
+msgstr "Пізніше"
+
+msgid "Skip This Version"
+msgstr "Пропустити цю версію"
+
+msgid "Updating ScanTailor"
+msgstr "Оновлення ScanTailor"
+
+msgid "Preparing version {version}…"
+msgstr "Підготовка версії {version}…"
+
+msgid "Downloading version {version}…"
+msgstr "Завантаження версії {version}…"
+
+msgid "{done} of {total} MB"
+msgstr "{done} з {total} МБ"
+
+msgid "Cancelled"
+msgstr "Скасовано"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "{n} page written to {folder} in {seconds} s."
+msgid_plural "{n} pages written to {folder} in {seconds} s."
+msgstr[0] "{n} сторінку записано в {folder} за {seconds} с."
+msgstr[1] "{n} сторінки записано в {folder} за {seconds} с."
+msgstr[2] "{n} сторінок записано в {folder} за {seconds} с."
+
+msgid "{n} error:"
+msgid_plural "{n} errors:"
+msgstr[0] "{n} помилка:"
+msgstr[1] "{n} помилки:"
+msgstr[2] "{n} помилок:"
+
+msgid "analysis"
+msgstr "аналіз"
+
+msgid "output"
+msgstr "запис"
+
+msgid "Ink just outside the content box, which may cut text, on {n} page (marked in the list):"
+msgid_plural "Ink just outside the content box, which may cut text, on {n} pages (marked in the list):"
+msgstr[0] "Фарба одразу за рамкою вмісту, яка може обрізати текст, на {n} сторінці (позначено у списку):"
+msgstr[1] "Фарба одразу за рамкою вмісту, яка може обрізати текст, на {n} сторінках (позначено у списку):"
+msgstr[2] "Фарба одразу за рамкою вмісту, яка може обрізати текст, на {n} сторінках (позначено у списку):"
+
+msgid "Open Folder"
+msgstr "Відкрити папку"
+
+msgid "Close"
+msgstr "Закрити"
+
+msgid "Clear"
+msgstr "Очистити"
+
+msgid "System"
+msgstr "Системна"
+
+msgid "Light"
+msgstr "Світла"
+
+msgid "Dark"
+msgstr "Темна"
+
+msgid "ScanTailor Is Up to Date"
+msgstr "ScanTailor не потребує оновлення"
+
+msgid "Version {version} is the latest one."
+msgstr "Версія {version} — найновіша."
+
+msgid "PDF Exported"
+msgstr "PDF експортовано"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n} сторінка у {file} ({size} МБ), створено за {seconds} с."
+msgstr[1] "{n} сторінки у {file} ({size} МБ), створено за {seconds} с."
+msgstr[2] "{n} сторінок у {file} ({size} МБ), створено за {seconds} с."
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "Пропущено {n} сторінку:"
+msgstr[1] "Пропущено {n} сторінки:"
+msgstr[2] "Пропущено {n} сторінок:"
+
+msgid "not analyzed yet"
+msgstr "ще не проаналізовано"
+
+msgid "not written yet"
+msgstr "ще не записано"
+
+msgid "its file is gone"
+msgstr "її файл зник"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "{n} сторінку записано до останніх змін або не з цього проєкту:"
+msgstr[1] "{n} сторінки записано до останніх змін або не з цього проєкту:"
+msgstr[2] "{n} сторінок записано до останніх змін або не з цього проєкту:"
+
+msgid "Open PDF"
+msgstr "Відкрити PDF"
+
+msgid "Something went wrong"
+msgstr "Щось пішло не так"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n} сторінка"
+msgstr[1] "{n} сторінки"
+msgstr[2] "{n} сторінок"
+
+msgid "Sort the pages to find those that need a look"
+msgstr "Відсортуйте сторінки, щоб знайти ті, що потребують уваги"
+
+msgid "Select All"
+msgstr "Виділити все"
+
+msgid "Select This and the Following Images"
+msgstr "Виділити це і наступні зображення"
+
+msgid "Select This and the Following Pages"
+msgstr "Виділити цю і наступні сторінки"
+
+msgid "Select Every Other Image from This One"
+msgstr "Виділити кожне друге зображення, починаючи з цього"
+
+msgid "Select Every Other Page from This One"
+msgstr "Виділити кожну другу сторінку, починаючи з цієї"
+
+msgid "Invert Selection"
+msgstr "Інвертувати виділення"
+
+msgid "left"
+msgstr "ліва"
+
+msgid "right"
+msgstr "права"
+
+msgid "File order"
+msgstr "Порядок файлів"
+
+msgid "Deskew angle"
+msgstr "Кут нахилу"
+
+msgid "Skew confidence"
+msgstr "Достовірність нахилу"
+
+msgid "Content width"
+msgstr "Ширина вмісту"
+
+msgid "Content height"
+msgstr "Висота вмісту"
+
+msgid "Untitled"
+msgstr "Без назви"
+
+msgid "{n} page or image failed"
+msgid_plural "{n} pages or images failed"
+msgstr[0] "Не вдалося обробити {n} сторінку або зображення"
+msgstr[1] "Не вдалося обробити {n} сторінки або зображення"
+msgstr[2] "Не вдалося обробити {n} сторінок або зображень"
+
+msgid ""
+"Cannot process this image:\n"
+"{error}"
+msgstr ""
+"Не вдалося обробити це зображення:\n"
+"{error}"
+
+msgid "Loading…"
+msgstr "Завантаження…"
+
+msgid "Waiting…"
+msgstr "Очікування…"
+
+msgid "Updating…"
+msgstr "Оновлення…"
+
+msgid "No content (blank page)"
+msgstr "Немає вмісту (порожня сторінка)"
+
+msgid "Cannot render: {error}"
+msgstr "Не вдалося відобразити: {error}"
+
+msgid "Rendering…"
+msgstr "Відображення…"
+
+msgid "Right click to remove this area"
+msgstr "Клацніть правою кнопкою, щоб вилучити цю ділянку"
+
+msgid "Remove this area"
+msgstr "Вилучити цю ділянку"
+
+msgid ""
+"Usage: scantailor-gui [OPTIONS] [PROJECT.json | IMAGES AND FOLDERS...]\n"
+"\n"
+"Opens a project file, or makes a new project from images and folders of images.\n"
+"\n"
+"Options:\n"
+"  --accel auto|cpu|gpu   where the heavy image work runs (default: as in the settings)\n"
+"  --jobs N               images processed at the same time\n"
+"  --output DIR           output folder of a new project (default: out, next to the images)\n"
+"  --stage N              stage to show: 1 to 6, or a name (orientation, split, deskew,\n"
+"                         content, margins, output)\n"
+"  --page ID              page to show: 3, 3L or 3R (images are counted from 0)\n"
+"  --lang CODE            language of the interface:\n"
+"                         {languages}\n"
+"                         (default: as chosen in the View menu, or the one of the system)\n"
+"  --size WxH             size of the window, in points\n"
+"  --screenshot FILE.png  once the page is shown, save a picture of the window and quit\n"
+"  -h, --help             print this help\n"
+"  -V, --version          print the version\n"
+msgstr ""
+"Використання: scantailor-gui [ПАРАМЕТРИ] [ПРОЄКТ.json | ЗОБРАЖЕННЯ І ПАПКИ...]\n"
+"\n"
+"Відкриває файл проєкту або створює новий проєкт із зображень і папок із зображеннями.\n"
+"\n"
+"Параметри:\n"
+"  --accel auto|cpu|gpu   де виконується важка обробка зображень (типово: як\n"
+"                         у налаштуваннях)\n"
+"  --jobs N               кількість зображень, що обробляються одночасно\n"
+"  --output ПАПКА         папка результатів нового проєкту (типово: out поруч\n"
+"                         із зображеннями)\n"
+"  --stage N              етап для показу: від 1 до 6 або назва (orientation, split,\n"
+"                         deskew, content, margins, output)\n"
+"  --page ID              сторінка для показу: 3, 3L або 3R (зображення лічаться з 0)\n"
+"  --lang КОД             мова інтерфейсу:\n"
+"                         {languages}\n"
+"                         (типово: вибрана в меню «Вигляд» або мова системи)\n"
+"  --size ШxВ             розмір вікна в точках\n"
+"  --screenshot ФАЙЛ.png  коли сторінку показано, зберегти знімок вікна і вийти\n"
+"  -h, --help             показати цю довідку\n"
+"  -V, --version          показати версію\n"
+
+msgid "invalid {option} {value} (see --help)"
+msgstr "неприпустиме значення {option}: {value} (див. --help)"
+
+msgid "{option} needs a value (see --help)"
+msgstr "{option} потребує значення (див. --help)"
+
+msgid "unknown option {option} (see --help)"
+msgstr "невідомий параметр {option} (див. --help)"
+
+msgid "scantailor-gui: cannot start the new version: {error}"
+msgstr "scantailor-gui: не вдалося запустити нову версію: {error}"
+
+msgid "scantailor-gui: cannot open the window: {error}"
+msgstr "scantailor-gui: не вдалося відкрити вікно: {error}"
+
+msgid "Apply to {n} selected"
+msgid_plural "Apply to {n} selected"
+msgstr[0] "Застосувати до виділених ({n})"
+msgstr[1] "Застосувати до виділених ({n})"
+msgstr[2] "Застосувати до виділених ({n})"
+
+msgid "none"
+msgstr "немає"
+
+msgid "90° clockwise"
+msgstr "90° за годинниковою стрілкою"
+
+msgid "90° counter-clockwise"
+msgstr "90° проти годинникової стрілки"
+
+msgid "This image"
+msgstr "Це зображення"
+
+msgid "Rotate left"
+msgstr "Повернути ліворуч"
+
+msgid "Rotate right"
+msgstr "Повернути праворуч"
+
+msgid "Reset"
+msgstr "Скинути"
+
+msgid "Back to the orientation found in the text, or else to that of all images"
+msgstr "Повернути орієнтацію, знайдену в тексті, а якщо її немає — орієнтацію всіх зображень"
+
+msgid "Rotation: {angle}"
+msgstr "Поворот: {angle}"
+
+msgid "Found in the text of the image."
+msgstr "Знайдено в тексті зображення."
+
+msgid "Its width/height ({aspect}) differs from that of most images ({median}): check its orientation."
+msgstr "Його співвідношення ширини й висоти ({aspect}) відрізняється від більшості зображень ({median}): перевірте орієнтацію."
+
+msgid "Apply to all images"
+msgstr "Застосувати до всіх зображень"
+
+msgid "All images"
+msgstr "Усі зображення"
+
+msgid "Find the orientation in the text"
+msgstr "Визначати орієнтацію за текстом"
+
+msgid "Turns the images whose lines of text run up or down, or that are upside down. Images without enough text keep the orientation applied to all images."
+msgstr "Повертає зображення, рядки тексту яких ідуть угору чи вниз або які перевернуто догори ногами. Зображення, де замало тексту, зберігають орієнтацію, застосовану до всіх зображень."
+
+msgctxt "layout"
+msgid "Automatic"
+msgstr "Автоматично"
+
+msgid "One page"
+msgstr "Одна сторінка"
+
+msgid "One page with offcut"
+msgstr "Одна сторінка з обрізком"
+
+msgid "Two pages"
+msgstr "Дві сторінки"
+
+msgid "Split line: set by hand."
+msgstr "Лінія поділу: задана вручну."
+
+msgid "Detect again"
+msgstr "Виявити знову"
+
+msgid "Split line: detected."
+msgstr "Лінія поділу: виявлена."
+
+msgid "Split line: not detected yet."
+msgstr "Лінія поділу: ще не виявлена."
+
+msgid "Drag a line or its ends in the view to move it."
+msgstr "Перетягніть лінію або її кінці в області перегляду, щоб перемістити її."
+
+msgid "Apply layout to all images"
+msgstr "Застосувати компонування до всіх зображень"
+
+msgid "Use this split line for all images"
+msgstr "Використати цю лінію поділу для всіх зображень"
+
+msgid "For scans taken with the same setup."
+msgstr "Для сканів, зроблених з однаковими налаштуваннями."
+
+msgid "Page order:"
+msgstr "Порядок сторінок:"
+
+msgid "Left to right"
+msgstr "Зліва направо"
+
+msgid "Right to left"
+msgstr "Справа наліво"
+
+msgid "This page"
+msgstr "Ця сторінка"
+
+msgid "Automatic"
+msgstr "Автоматично"
+
+msgid "Manual"
+msgstr "Вручну"
+
+msgid "Rotation:"
+msgstr "Поворот:"
+
+msgid "Detected: {angle}° (confidence {confidence})"
+msgstr "Виявлено: {angle}° (достовірність {confidence})"
+
+msgid "Detected: {angle}° (confidence {confidence}), not applied to a page without content"
+msgstr "Виявлено: {angle}° (достовірність {confidence}), не застосовано до сторінки без вмісту"
+
+msgid "Detected: {angle}° (confidence {confidence}, too low to apply)"
+msgstr "Виявлено: {angle}° (достовірність {confidence}, надто низька, щоб застосувати)"
+
+msgid "Detected: not yet."
+msgstr "Виявлено: ще ні."
+
+msgid "Drag the round handles in the view to rotate the page."
+msgstr "Перетягніть круглі маркери в області перегляду, щоб повернути сторінку."
+
+msgid "Apply to all pages"
+msgstr "Застосувати до всіх сторінок"
+
+msgid "All pages"
+msgstr "Усі сторінки"
+
+msgid "Largest angle searched:"
+msgstr "Найбільший кут пошуку:"
+
+msgid "Off"
+msgstr "Вимкнено"
+
+msgid "Cautious"
+msgstr "Обережне"
+
+msgid "Normal"
+msgstr "Звичайне"
+
+msgid "Aggressive"
+msgstr "Агресивне"
+
+msgid "The Delete key also brings the page back to it."
+msgstr "Клавіша Delete теж повертає сторінку до цього режиму."
+
+msgid "Blank"
+msgstr "Порожня"
+
+msgid "Whole page"
+msgstr "Уся сторінка"
+
+msgid "The whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Уся сторінка є вмістом, або лише папір, якщо його оточує темна рамка."
+
+msgid "A blank page: written white, with the size of the other pages, and not deskewed."
+msgstr "Порожня сторінка: записується білою, розміром як інші сторінки, без виправлення нахилу."
+
+msgid "Content: {width} × {height} mm, at {x}, {y} mm"
+msgstr "Вміст: {width} × {height} мм, положення {x}; {y} мм"
+
+msgid "No content found: a blank page."
+msgstr "Вміст не знайдено: порожня сторінка."
+
+msgid "Not analyzed yet."
+msgstr "Ще не проаналізовано."
+
+msgid "Drag the edges, the corners or the inside of the box in the view."
+msgstr "Перетягуйте краї, кути або внутрішню частину рамки в області перегляду."
+
+msgid "Detection"
+msgstr "Виявлення"
+
+msgid "Off: the whole page is the content, or only the paper when a dark border surrounds it."
+msgstr "Вимкнено: уся сторінка є вмістом, або лише папір, якщо його оточує темна рамка."
+
+msgid "Padding:"
+msgstr "Запас:"
+
+msgid "Added around every content box, inside the page: what lies there is kept too, like accents and descenders that a tight box would cut."
+msgstr "Додається навколо кожної рамки вмісту, усередині сторінки: те, що там є, теж зберігається, як-от діакритичні знаки й нижні виносні елементи, які обрізала б тісна рамка."
+
+msgid "Top"
+msgstr "Згори"
+
+msgid "Bottom"
+msgstr "Знизу"
+
+msgid "Left"
+msgstr "Ліворуч"
+
+msgid "Right"
+msgstr "Праворуч"
+
+msgid "Same margin on every side"
+msgstr "Однакове поле з усіх боків"
+
+msgid "Use the margins of all pages"
+msgstr "Використовувати поля всіх сторінок"
+
+msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
+msgstr "Сторінка: {width} × {height} мм, {columns} × {rows} пікселів"
+
+msgid "Give all pages the size of the largest one"
+msgstr "Зробити всі сторінки розміром найбільшої"
+
+msgid "Alignment of the content on larger pages:"
+msgstr "Вирівнювання вмісту на більших сторінках:"
+
+msgid "Keep the horizontal position on the paper"
+msgstr "Зберігати положення на папері по горизонталі"
+
+msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgstr "Додаткова ширина розподіляється ліворуч і праворуч від вмісту в тій пропорції, в якій папір лежить ліворуч і праворуч від нього на скані"
+
+msgid "Keep the vertical position on the paper"
+msgstr "Зберігати положення на папері по вертикалі"
+
+msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgstr "Додаткова висота розподіляється над вмістом і під ним у тій пропорції, в якій папір лежить над ним і під ним на скані"
+
+msgid "Black and white"
+msgstr "Чорно-білий"
+
+msgid "Color / grayscale"
+msgstr "Кольоровий / відтінки сірого"
+
+msgid "Mixed"
+msgstr "Змішаний"
+
+msgid "None"
+msgstr "Без стиснення"
+
+msgid "Thickness:"
+msgstr "Товщина:"
+
+msgid "File: {name}"
+msgstr "Файл: {name}"
+
+msgid "written"
+msgstr "записано"
+
+msgid "written, before the last changes"
+msgstr "записано до останніх змін"
+
+msgid "written, but the file is gone"
+msgstr "записано, але файл зник"
+
+msgid "Write this page"
+msgstr "Записати цю сторінку"
+
+msgid "Areas filled with white (stains, holes, stamps): {count}"
+msgstr "Ділянки, заповнені білим (плями, дірки, штампи): {count}"
+
+msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgstr "Утримуйте Ctrl і перетягуйте на сторінці, щоб додати ділянку; клацніть ділянку правою кнопкою, щоб вилучити її."
+
+msgid "Remove the areas of this page"
+msgstr "Вилучити ділянки цієї сторінки"
+
+msgid "Resolution:"
+msgstr "Роздільність:"
+
+msgid "Threshold:"
+msgstr "Поріг:"
+
+msgid "Window:"
+msgstr "Вікно:"
+
+msgid "Coefficient:"
+msgstr "Коефіцієнт:"
+
+msgid "Suggested values"
+msgstr "Рекомендовані значення"
+
+msgid "Window {window} px, coefficient {coef}"
+msgstr "Вікно {window} пікс., коефіцієнт {coef}"
+
+msgid "Despeckle:"
+msgstr "Видалення плям:"
+
+msgid "White margins (color pages)"
+msgstr "Білі поля (кольорові сторінки)"
+
+msgid "Even out the illumination"
+msgstr "Вирівняти освітлення"
+
+msgid "Format:"
+msgstr "Формат:"
+
+msgid "TIFF compression"
+msgstr "Стиснення TIFF"
+
+msgid "Folder:"
+msgstr "Папка:"
+
+msgid "Change…"
+msgstr "Змінити…"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "Кольорові та сірі сторінки:"
+
+msgid "Lossless"
+msgstr "Без втрат"
+
+msgid "JPEG quality:"
+msgstr "Якість JPEG:"
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "Записані сторінки в порядку книги; чорно-білі — у CCITT G4. Ще не записані сторінки пропускаються."
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Group 4: найменші файли для чорно-білих сторінок. Кольорові сторінки й сторінки у відтінках сірого записуються з LZW."
+
+msgid "Fix Orientation"
+msgstr "Виправлення орієнтації"
+
+msgid "Split Pages"
+msgstr "Поділ на сторінки"
+
+msgid "Deskew"
+msgstr "Виправлення нахилу"
+
+msgid "Select Content"
+msgstr "Вибір вмісту"
+
+msgid "Margins"
+msgstr "Поля"
+
+msgid "Output"
+msgstr "Результат"
+
+msgid "This copy of ScanTailor was built from its sources."
+msgstr "Цю копію ScanTailor зібрано з вихідного коду."
+
+msgid "The release has no download for this system."
+msgstr "У випуску немає завантаження для цієї системи."
+
+msgid "ScanTailor cannot write to {folder}."
+msgstr "ScanTailor не може записувати в {folder}."
+
+msgid "ScanTailor cannot tell where it is installed: {error}"
+msgstr "ScanTailor не може визначити, де його встановлено: {error}"
+
+msgid "The release has no checksum for {file}."
+msgstr "У випуску немає контрольної суми для {file}."
+
+msgid "The download is damaged: its checksum is not the one of the release."
+msgstr "Завантаження пошкоджене: його контрольна сума не збігається з указаною у випуску."
+
+msgid "Starting"
+msgstr "Запуск"
+
+msgid "Analyzing"
+msgstr "Аналіз"
+
+msgid "Writing"
+msgstr "Запис"
+
+msgid "Making the PDF"
+msgstr "Створення PDF"
+
+msgid "Cancelling"
+msgstr "Скасування"
+
+msgid "internal error (see the log)"
+msgstr "внутрішня помилка (див. журнал)"
