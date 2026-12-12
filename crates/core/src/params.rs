@@ -5,7 +5,7 @@ use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};
 use serde::{Deserialize, Serialize};
 
 use crate::io::{Dpi, OutputFormat, TiffCompression};
-use crate::pdf::PdfOptions;
+use crate::pdf::write::PdfOptions;
 
 /// Stage 1, "Fix Orientation": rotation by a multiple of 90 degrees.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

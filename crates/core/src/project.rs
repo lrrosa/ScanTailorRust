@@ -19,9 +19,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::accel::Accelerator;
 use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
-use crate::io::{self, Dpi, OutputImage, SourceImage};
+use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
-use crate::pdf::{self, PdfReport, PdfSkipped, PdfSource, SkipCause};
+use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, SkipCause, write_pdf};
 use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
@@ -29,7 +29,10 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// The version of the project files this program writes; it reads the ones up to it. 2: settings
 /// that version 1 does not know (the original alignment, fill zones, pages marked blank, content
 /// padding, the record of the files written), which a program of version 1 would drop on saving.
-pub const PROJECT_VERSION: u32 = 2;
+/// 3: images that are pages of a multi-page TIFF or of a PDF ([`ProjectImage::page`]), which a
+/// program of version 2 would all take for the first page. A project without them is written
+/// as version 2 ([`Project::file_version`]), which older programs still read.
+pub const PROJECT_VERSION: u32 = 3;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -356,6 +359,10 @@ impl ImageAnalysis {
 #[serde(default)]
 pub struct ProjectImage {
     pub path: PathBuf,
+    /// The page of a multi-page TIFF or of a PDF, counted from 1; `None` for a file of one
+    /// image (or the first page of a file of several).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
     #[serde(skip_serializing_if = "is_default")]
     pub overrides: ImageOverrides,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -373,6 +380,35 @@ pub struct ProjectImage {
 }
 
 impl ProjectImage {
+    pub fn new(input: impl Into<InputImage>) -> Self {
+        let input = input.into();
+        Self {
+            path: input.path,
+            page: input.page,
+            ..Default::default()
+        }
+    }
+
+    /// The file, and the page in it.
+    pub fn input(&self) -> InputImage {
+        InputImage::new(&self.path, self.page)
+    }
+
+    /// Loads the image (the page of its file).
+    pub fn load(&self) -> Result<SourceImage> {
+        io::load_page(&self.path, self.page)
+    }
+
+    /// The path, and the page in a file of several: `/scans/book.pdf #3`.
+    pub fn name(&self) -> String {
+        io::input_name(&self.path, self.page)
+    }
+
+    /// The file name, and the page in a file of several: `book.pdf #3`.
+    pub fn file_name(&self) -> String {
+        io::input_file_name(&self.path, self.page)
+    }
+
     /// Drops the analysis results, keeping the detected orientation.
     pub fn drop_analysis(&mut self) {
         if let Some(a) = self.analysis.take() {
@@ -418,13 +454,13 @@ fn stem_key(path: &Path) -> Option<String> {
 /// The output files of the pages of a project ([`Project::output_files`]).
 pub struct OutputFiles<'a> {
     project: &'a Project,
-    /// The [`stem_key`]s of more than one input.
+    /// The [`stem_key`]s of more than one input file, or of one file named twice.
     shared: HashSet<Option<String>>,
 }
 
 impl OutputFiles<'_> {
-    /// `<output_dir>/<input stem><_1L|_2R>.<ext>`; the image index is appended to the stem when
-    /// two inputs share it.
+    /// `<output_dir>/<input stem><_page0003><_1L|_2R>.<ext>`: the page of a file of several as
+    /// in ScanTailor, and the image index appended to the stem when two input files share it.
     pub fn path(&self, id: PageId) -> PathBuf {
         let p = self.project;
         let img = &p.images[id.image];
@@ -435,6 +471,9 @@ impl OutputFiles<'_> {
             .unwrap_or_else(|| format!("page{}", id.image));
         if self.shared.contains(&stem_key(&img.path)) {
             stem = format!("{stem}_{}", id.image);
+        }
+        if let Some(n) = img.page {
+            stem = format!("{stem}_page{n:04}");
         }
         p.output_dir.join(format!(
             "{stem}{}.{}",
@@ -510,6 +549,9 @@ pub struct PagePlan {
 pub struct OutputRecord {
     pub page: PageId,
     pub input: PathBuf,
+    /// The page of `input`, a file of several ([`ProjectImage::page`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_page: Option<u32>,
     pub output: PathBuf,
     pub kind: &'static str,
     pub width: u32,
@@ -573,8 +615,28 @@ impl InkOutside {
 pub struct BatchError {
     pub image: usize,
     pub path: PathBuf,
+    /// The page of `path`, a file of several ([`ProjectImage::page`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
     pub stage: &'static str,
     pub error: String,
+}
+
+impl BatchError {
+    pub fn new(image: usize, img: &ProjectImage, stage: &'static str, error: String) -> Self {
+        Self {
+            image,
+            path: img.path.clone(),
+            page: img.page,
+            stage,
+            error,
+        }
+    }
+
+    /// The file name, and the page in a file of several: `book.pdf #3`.
+    pub fn file_name(&self) -> String {
+        io::input_file_name(&self.path, self.page)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -635,18 +697,33 @@ fn relative_to(path: &Path, base: &Path) -> PathBuf {
 }
 
 impl Project {
-    pub fn new(inputs: &[PathBuf], output_dir: &Path, options: ProcessingOptions) -> Self {
+    /// A project of `inputs`: image files ([`PathBuf`]) or pages of files ([`InputImage`]).
+    pub fn new<I: Clone + Into<InputImage>>(
+        inputs: &[I],
+        output_dir: &Path,
+        options: ProcessingOptions,
+    ) -> Self {
         Self {
             version: PROJECT_VERSION,
             output_dir: absolute(output_dir),
             options,
             images: inputs
                 .iter()
-                .map(|p| ProjectImage {
-                    path: absolute(p),
-                    ..Default::default()
+                .map(|i| {
+                    let input: InputImage = i.clone().into();
+                    ProjectImage::new(InputImage::new(absolute(&input.path), input.page))
                 })
                 .collect(),
+        }
+    }
+
+    /// The version a project file of this project is written with: the lowest that holds what
+    /// it has, so that older programs read it when they lose nothing ([`PROJECT_VERSION`]).
+    pub fn file_version(&self) -> u32 {
+        if self.images.iter().any(|i| i.page.is_some()) {
+            PROJECT_VERSION
+        } else {
+            2
         }
     }
 
@@ -690,6 +767,7 @@ impl Project {
     pub fn save(&self, path: &Path) -> Result<()> {
         let base = project_dir(path);
         let mut saved = self.clone();
+        saved.version = self.file_version();
         for img in &mut saved.images {
             img.path = relative_to(&img.path, &base);
         }
@@ -711,7 +789,7 @@ impl Project {
         let img = self.image(idx)?;
         img.analysis
             .as_ref()
-            .ok_or_else(|| anyhow!("image {idx} ({}) is not analyzed yet", img.path.display()))
+            .ok_or_else(|| anyhow!("image {idx} ({}) is not analyzed yet", img.name()))
     }
 
     pub fn page_analysis(&self, id: PageId) -> Result<&PageAnalysis> {
@@ -891,7 +969,8 @@ impl Project {
             let results: Vec<(usize, Result<ImageAnalysis>)> = chunk
                 .par_iter()
                 .map(|&i| {
-                    let r = io::load_image(&self.images[i].path)
+                    let r = self.images[i]
+                        .load()
                         .and_then(|src| self.analyze_source(i, &src, accel));
                     (i, r)
                 })
@@ -901,19 +980,19 @@ impl Project {
                     Ok(a) => {
                         log::info!(
                             "analyzed {} ({} page(s))",
-                            self.images[i].path.display(),
+                            self.images[i].name(),
                             a.pages.len()
                         );
                         self.images[i].analysis = Some(a);
                     }
                     Err(e) => {
-                        log::error!("{}: {e:#}", self.images[i].path.display());
-                        errors.push(BatchError {
-                            image: i,
-                            path: self.images[i].path.clone(),
-                            stage: "analyze",
-                            error: format!("{e:#}"),
-                        });
+                        log::error!("{}: {e:#}", self.images[i].name());
+                        errors.push(BatchError::new(
+                            i,
+                            &self.images[i],
+                            "analyze",
+                            format!("{e:#}"),
+                        ));
                     }
                 }
             }
@@ -938,7 +1017,7 @@ impl Project {
                 "{}: the file gives no usable resolution, and at the default {}x{} DPI the image \
                  would be smaller than a page; assuming {}x{} DPI instead (set the image's \
                  resolution if it is another one)",
-                pimg.path.display(),
+                pimg.name(),
                 d.x,
                 d.y,
                 dpi.x,
@@ -951,7 +1030,7 @@ impl Project {
                 "{}: the file gives {}x{} DPI, too low for a scan (cameras and screen programs \
                  write 72 or 96); assuming {}x{} DPI instead (set the image's resolution if it \
                  is another one)",
-                pimg.path.display(),
+                pimg.name(),
                 d.x,
                 d.y,
                 dpi.x,
@@ -965,7 +1044,7 @@ impl Project {
                 log::warn!(
                     "{}: at the {}x{} DPI of the file the image is {w_mm:.0}x{h_mm:.0} mm; if \
                      that resolution is wrong, set the image's resolution",
-                    pimg.path.display(),
+                    pimg.name(),
                     dpi.x,
                     dpi.y
                 );
@@ -981,7 +1060,7 @@ impl Project {
                 if let Some(o) = found.filter(|&o| o != opts.orientation) {
                     log::info!(
                         "{}: the text shows the image needs the orientation {o:?}",
-                        pimg.path.display()
+                        pimg.name()
                     );
                 }
                 found
@@ -1381,8 +1460,8 @@ impl Project {
         Ok(output::render(accel, src, &job))
     }
 
-    /// `<output_dir>/<input stem><_1L|_2R>.<ext>`; the image index is appended to the stem when
-    /// two inputs share it. It looks at every image: for many pages, [`Project::output_files`].
+    /// `<output_dir>/<input stem><_page0003><_1L|_2R>.<ext>` ([`OutputFiles::path`]). It looks
+    /// at every image: for many pages, [`Project::output_files`].
     pub fn output_path(&self, id: PageId) -> PathBuf {
         self.output_files().path(id)
     }
@@ -1390,12 +1469,13 @@ impl Project {
     /// The output files of the pages, for many of them at a time: what they are named from
     /// (the stems shared by inputs) is found once.
     pub fn output_files(&self) -> OutputFiles<'_> {
+        // The pages of a file of several have names of their own.
         let mut seen = HashSet::new();
         let mut shared = HashSet::new();
         for img in &self.images {
-            let key = stem_key(&img.path);
+            let key = (stem_key(&img.path), img.page);
             if !seen.insert(key.clone()) {
-                shared.insert(key);
+                shared.insert(key.0);
             }
         }
         OutputFiles {
@@ -1468,6 +1548,7 @@ impl Project {
             report.errors.push(BatchError {
                 image: usize::MAX,
                 path: self.output_dir.clone(),
+                page: None,
                 stage: "output",
                 error: format!("cannot create the output directory: {e}"),
             });
@@ -1491,13 +1572,13 @@ impl Project {
                 match r {
                     Ok(records) => report.outputs.extend(records),
                     Err(e) => {
-                        log::error!("{}: {e:#}", self.images[i].path.display());
-                        report.errors.push(BatchError {
-                            image: i,
-                            path: self.images[i].path.clone(),
-                            stage: "output",
-                            error: format!("{e:#}"),
-                        });
+                        log::error!("{}: {e:#}", self.images[i].name());
+                        report.errors.push(BatchError::new(
+                            i,
+                            &self.images[i],
+                            "output",
+                            format!("{e:#}"),
+                        ));
                     }
                 }
             }
@@ -1513,7 +1594,7 @@ impl Project {
         plans: &[PagePlan],
     ) -> Result<Vec<OutputRecord>> {
         let img = self.image(idx)?;
-        let src = io::load_image(&img.path)?;
+        let src = img.load()?;
         let oo = &self.options.output;
         let mut records = Vec::new();
         for plan in plans {
@@ -1551,6 +1632,7 @@ impl Project {
             records.push(OutputRecord {
                 page: plan.id,
                 input: img.path.clone(),
+                input_page: img.page,
                 output: path,
                 kind: rendered.kind(),
                 width,
@@ -1567,7 +1649,7 @@ impl Project {
     // ---- PDF ------------------------------------------------------------------------------
 
     /// The pages (of `pages` only, when given) whose output files exist, in the order of the
-    /// book, for [`pdf::write_pdf`]; and those left out: pages not written yet, and images not
+    /// book, for [`write_pdf`]; and those left out: pages not written yet, and images not
     /// analyzed yet (their pages are not known). A file that may not be the one the current
     /// settings give is taken, with a warning.
     pub fn pdf_sources(&self, pages: Option<&[PageId]>) -> (Vec<PdfSource>, Vec<PdfSkipped>) {
@@ -1627,7 +1709,7 @@ impl Project {
     /// Writes the output files of the pages (of `pages` only, when given) to the PDF file
     /// `path`, in the order of the book, with [`ProcessingOptions::pdf`]; the pages without an
     /// output file are left out, with a warning ([`Project::pdf_sources`]). `progress` is that
-    /// of [`pdf::write_pdf`].
+    /// of [`write_pdf`].
     pub fn export_pdf(
         &self,
         path: &Path,
@@ -1647,7 +1729,7 @@ impl Project {
         if sources.is_empty() {
             bail!("no page has an output file yet: write the pages before making a PDF");
         }
-        let mut report = pdf::write_pdf(
+        let mut report = write_pdf(
             &sources,
             path,
             &self.options.pdf,
@@ -1846,7 +1928,176 @@ mod tests {
         p.save(&file).unwrap();
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(json["version"], PROJECT_VERSION);
+        // Without pages of files of several, version 2 holds it all.
+        assert_eq!(json["version"], 2);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The pages of a file of several are named as in ScanTailor (`_page0003`); the index of
+    /// the image tells apart files of the same stem.
+    #[test]
+    fn output_names_of_pages() {
+        let p = Project::new(
+            &[
+                InputImage::new("a/book.pdf", Some(1)),
+                InputImage::new("a/book.pdf", Some(2)),
+                InputImage::new("a/book.tif", None),
+                InputImage::new("b/scan.tif", Some(1)),
+                InputImage::new("c/Scan.pdf", Some(1)),
+                InputImage::new("c/Scan.pdf", Some(12)),
+            ],
+            Path::new("out"),
+            ProcessingOptions::default(),
+        );
+        let name = |i, sub| {
+            let path = p.output_path(PageId { image: i, sub });
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(name(0, SubPage::Single), "book_page0001.tif");
+        assert_eq!(name(1, SubPage::Left), "book_page0002_1L.tif");
+        assert_eq!(name(1, SubPage::Right), "book_page0002_2R.tif");
+        assert_eq!(name(2, SubPage::Single), "book.tif");
+        assert_eq!(name(3, SubPage::Single), "scan_3_page0001.tif");
+        assert_eq!(name(4, SubPage::Single), "Scan_4_page0001.tif");
+        assert_eq!(name(5, SubPage::Single), "Scan_5_page0012.tif");
+        assert_eq!(p.images[1].file_name(), "book.pdf #2");
+        assert_eq!(p.images[2].file_name(), "book.tif");
+    }
+
+    /// The page of an image is saved and read back; a project file without pages (of version 2)
+    /// reads as files of one image.
+    #[test]
+    fn pages_round_trip() {
+        let tmp = std::env::temp_dir().join(format!("st-proj-pages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("book.json");
+        let p = Project::new(
+            &[
+                InputImage::new(tmp.join("book.pdf"), Some(1)),
+                InputImage::new(tmp.join("book.pdf"), Some(2)),
+                InputImage::new(tmp.join("cover.png"), None),
+            ],
+            &tmp.join("out"),
+            ProcessingOptions::default(),
+        );
+        p.save(&file).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(json["version"], 3);
+        assert_eq!(json["images"][1]["path"], "book.pdf");
+        assert_eq!(json["images"][1]["page"], 2);
+        assert!(json["images"][2].get("page").is_none());
+        let q = Project::load(&file).unwrap();
+        assert_eq!(q, p);
+        assert_eq!(
+            q.images[1].input(),
+            InputImage::new(tmp.join("book.pdf"), Some(2))
+        );
+
+        std::fs::write(
+            &file,
+            r#"{"version": 2, "output_dir": "out", "images": [{"path": "a.tif"}]}"#,
+        )
+        .unwrap();
+        let old = Project::load(&file).unwrap();
+        assert_eq!(old.images[0].page, None);
+        assert_eq!(old.file_version(), 2);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A scanned PDF and a multi-page TIFF go through the whole pipeline page by page, at the
+    /// resolution of the PDF's page and of the TIFF's.
+    #[test]
+    fn pages_of_files_are_processed() {
+        use crate::pdf::testing::*;
+        use std::io::Write;
+        let tmp = std::env::temp_dir().join(format!("st-proj-pdf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let spread = crate::sample::spread(150, 0.0, false).to_gray();
+        let (w, h) = spread.size();
+
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        z.write_all(spread.data()).unwrap();
+        let data = z.finish().unwrap();
+        let size = (w as f64 * 72.0 / 150.0, h as f64 * 72.0 / 150.0);
+        let page = || TestPage {
+            size,
+            rotate: 0,
+            images: vec![TestImage {
+                width: w,
+                height: h,
+                color_space: "/DeviceGray",
+                bits: 8,
+                filter: Some("/FlateDecode"),
+                decode_parms: None,
+                extra: "",
+                data: data.clone(),
+            }],
+            content: full_page(size),
+        };
+        std::fs::write(tmp.join("book.pdf"), pdf(&[page(), page()])).unwrap();
+
+        // The same spread on two pages of a TIFF, at 200 DPI.
+        {
+            use tiff::encoder::{Rational, TiffEncoder, colortype::Gray8};
+            use tiff::tags::ResolutionUnit;
+            let mut enc =
+                TiffEncoder::new(std::fs::File::create(tmp.join("scans.tif")).unwrap()).unwrap();
+            for _ in 0..2 {
+                let mut img = enc.new_image::<Gray8>(w, h).unwrap();
+                img.resolution(ResolutionUnit::Inch, Rational { n: 200, d: 1 });
+                img.write_data(spread.data()).unwrap();
+            }
+        }
+
+        let inputs = io::collect_inputs(&[tmp.join("book.pdf"), tmp.join("scans.tif")]).unwrap();
+        assert_eq!(inputs.len(), 4);
+        let options = ProcessingOptions {
+            layout: LayoutType::TwoPages,
+            output: crate::params::OutputOptions {
+                dpi: Dpi::square(150),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut p = Project::new(&inputs, &tmp.join("out"), options);
+        let report = p.process(&Accelerator::cpu(), None, false, 2);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.outputs.len(), 8);
+        for (i, dpi) in [(0, 150), (1, 150), (2, 200), (3, 200)] {
+            let a = p.analysis(i).unwrap();
+            assert_eq!((a.dpi, a.dpi_source), (Dpi::square(dpi), DpiSource::File));
+        }
+        let mut names: Vec<String> = report
+            .outputs
+            .iter()
+            .map(|o| o.output.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "book_page0001_1L.tif",
+                "book_page0001_2R.tif",
+                "book_page0002_1L.tif",
+                "book_page0002_2R.tif",
+                "scans_page0001_1L.tif",
+                "scans_page0001_2R.tif",
+                "scans_page0002_1L.tif",
+                "scans_page0002_2R.tif",
+            ]
+        );
+        for o in &report.outputs {
+            assert_eq!(o.input_page, p.images[o.page.image].page);
+            let out = io::load_image(&o.output).unwrap();
+            assert_eq!(out.dpi_from_file, Some(Dpi::square(150)));
+        }
+        // The two pages of the PDF are the same scan: the same output.
+        let a = io::load_image(&tmp.join("out").join("book_page0001_1L.tif")).unwrap();
+        let b = io::load_image(&tmp.join("out").join("book_page0002_1L.tif")).unwrap();
+        assert_eq!(a.gray, b.gray);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

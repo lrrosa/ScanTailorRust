@@ -20,4 +20,7 @@ thiserror.workspace = true
 tiff.workspace = true
 weezl = "0.1"
 flate2 = "1"
+# PDF input: reading the files, decoding their images and rendering the pages that are not
+# scans (pure Rust).
+hayro = "0.10"
 fax = "0.2"

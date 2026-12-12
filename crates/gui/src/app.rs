@@ -12,7 +12,7 @@ use eframe::egui::{
     Sense, Stroke, Ui, ViewportCommand, pos2, vec2,
 };
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
-use scantailor_core::pdf::SkipCause;
+use scantailor_core::pdf::write::SkipCause;
 use scantailor_core::project::{NewerProjectVersion, PROJECT_VERSION};
 use scantailor_core::{
     AccelMode, Accelerator, BatchReport, Dpi, OutputStatus, PageId, PdfReport, ProcessingOptions,
@@ -1906,11 +1906,7 @@ impl App {
                     ui.colored_label(ERROR, errors);
                     ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
                         for e in &report.errors {
-                            let name = e
-                                .path
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
+                            let name = e.file_name();
                             let during = match e.stage {
                                 "analyze" => tr!("analysis"),
                                 "output" => tr!("output"),
@@ -2336,11 +2332,8 @@ fn paint_row(
         }
     }
 
-    let path = &doc.project.images[entry.image].path;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    // `book.pdf #3` for a page of a file of several.
+    let name = doc.project.images[entry.image].file_name();
     let side = match entry.sub {
         SubPage::Single => None,
         SubPage::Left => Some(tr!("left")),

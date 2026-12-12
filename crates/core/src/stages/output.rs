@@ -231,6 +231,7 @@ mod tests {
         }
         SourceImage {
             path: "uneven.png".into(),
+            page: None,
             gray: GrayImage::from_raw(w, h, data),
             color: None,
             dpi_from_file: None,

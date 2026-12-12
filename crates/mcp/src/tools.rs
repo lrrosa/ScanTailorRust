@@ -82,7 +82,8 @@ static TOOLS: &[Tool] = &[
         title: "New project",
         description: "Starts a project (replacing the open one) from image files and \
             directories; directories are scanned for images, non-recursively, in natural order. \
-            Nothing is processed yet. The output files will go to output_dir.",
+            Every page of a multi-page TIFF or of a PDF is an image. Nothing is processed yet. \
+            The output files will go to output_dir.",
         read_only: false,
         destructive: false,
         schema: || {
@@ -91,7 +92,7 @@ static TOOLS: &[Tool] = &[
                 "properties": {
                     "inputs": {
                         "type": "array", "items": {"type": "string"}, "minItems": 1,
-                        "description": "Image files (TIFF, PNG, JPEG, BMP, ...) and directories."
+                        "description": "Image files (TIFF, PNG, JPEG, BMP, ...), PDF files and directories."
                     },
                     "output_dir": {"type": "string", "description": "Directory of the output files."},
                     "options": {

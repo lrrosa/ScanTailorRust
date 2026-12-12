@@ -14,13 +14,13 @@ pub mod sample;
 pub mod stages;
 
 pub use accel::{AccelStats, Accelerator};
-pub use io::{Dpi, OutputFormat, OutputImage, SourceImage, TiffCompression};
+pub use io::{Dpi, InputImage, OutputFormat, OutputImage, SourceImage, TiffCompression};
 pub use params::{
     AccelMode, ColorMode, ContentOptions, DeskewOptions, HAlign, LayoutDirection, LayoutOptions,
     LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions, ThresholdSettings,
     VAlign,
 };
-pub use pdf::{PdfImageCompression, PdfOptions, PdfReport};
+pub use pdf::write::{PdfImageCompression, PdfOptions, PdfReport};
 pub use project::{
     AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, InkOutside,
     OrientationSource, OutputFiles, OutputRecord, OutputStatus, PageAnalysis, PageId,

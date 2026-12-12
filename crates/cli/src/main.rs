@@ -19,11 +19,11 @@ use scantailor_core::*;
     name = "scantailor-cli",
     version,
     about = "ScanTailor Universal (Rust port): batch post-processing of scanned pages",
-    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
+    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli book.pdf out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
 )]
 struct Cli {
-    /// Input images or directories, then the output directory (unless --output-dir or
-    /// --project gives it).
+    /// Input images (every page of a multi-page TIFF or of a PDF is one) or directories, then
+    /// the output directory (unless --output-dir or --project gives it).
     paths: Vec<PathBuf>,
 
     /// Output directory.
@@ -512,10 +512,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         if !paths.is_empty() {
             let extra = collect_inputs(&paths)?;
-            p.images.extend(extra.into_iter().map(|path| ProjectImage {
-                path,
-                ..Default::default()
-            }));
+            p.images.extend(extra.into_iter().map(ProjectImage::new));
         }
         p
     } else {
@@ -564,14 +561,19 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let pages: Vec<serde_json::Value> = plans
                 .iter()
                 .map(|plan| {
-                    serde_json::json!({
+                    let img = &project.images[plan.id.image];
+                    let mut v = serde_json::json!({
                         "page": plan.id,
-                        "input": project.images[plan.id.image].path,
+                        "input": img.path,
                         "analysis": project.page_analysis(plan.id).ok(),
                         "plan": plan,
                         "output": files.path(plan.id),
                         "output_status": files.status(plan),
-                    })
+                    });
+                    if let Some(n) = img.page {
+                        v["input_page"] = n.into();
+                    }
+                    v
                 })
                 .collect();
             println!(
@@ -581,11 +583,18 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     "errors": errors,
                     "warnings": odd
                         .iter()
-                        .map(|o| serde_json::json!({
-                            "image": o.image,
-                            "input": project.images[o.image].path,
-                            "warning": o.message(),
-                        }))
+                        .map(|o| {
+                            let img = &project.images[o.image];
+                            let mut v = serde_json::json!({
+                                "image": o.image,
+                                "input": img.path,
+                                "warning": o.message(),
+                            });
+                            if let Some(n) = img.page {
+                                v["input_page"] = n.into();
+                            }
+                            v
+                        })
                         .collect::<Vec<_>>(),
                 }))?
             );
@@ -664,7 +673,7 @@ fn warn_aspects(project: &Project) -> Vec<AspectOutlier> {
         log::warn!(
             "{}: {} (set the orientation of the image in a project, or --orientation for all \
              images)",
-            project.images[o.image].path.display(),
+            project.images[o.image].name(),
             o.message()
         );
     }
@@ -677,11 +686,7 @@ fn print_analysis(project: &Project, plans: &[PagePlan]) {
         "page", "input", "rotation", "skew", "conf", "content (px)", "page (mm)"
     );
     for plan in plans {
-        let name = project.images[plan.id.image]
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = project.images[plan.id.image].file_name();
         let Ok(p) = project.page_analysis(plan.id) else {
             continue;
         };
@@ -831,13 +836,16 @@ fn write_overlays(project: &Project, accel: &Accelerator, dir: &std::path::Path)
         if img.analysis.is_none() {
             continue;
         }
-        let src = scantailor_core::io::load_image(&img.path)?;
+        let src = img.load()?;
         let rgb = scantailor_core::preview::analysis_overlay(project, accel, i, &src, 1600)?;
-        let stem = img
+        let mut stem = img
             .path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| i.to_string());
+        if let Some(n) = img.page {
+            stem = format!("{stem}_page{n:04}");
+        }
         let path = dir.join(format!("{stem}_analysis.png"));
         let png = scantailor_core::io::encode_png(&OutputImage::Rgb(rgb), Dpi::square(72))?;
         std::fs::write(&path, png).with_context(|| format!("cannot write {}", path.display()))?;

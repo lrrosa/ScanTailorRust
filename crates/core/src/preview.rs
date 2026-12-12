@@ -273,7 +273,7 @@ pub fn contact_sheet(
         let results: Vec<Vec<(usize, Result<Cell>)>> = chunk
             .par_iter()
             .map(|(img, items)| {
-                let src = crate::io::load_image(&project.images[*img].path);
+                let src = project.images[*img].load();
                 items
                     .iter()
                     .map(|&i| {

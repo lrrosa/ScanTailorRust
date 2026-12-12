@@ -14,7 +14,7 @@ default-members = ["crates/cli", "crates/mcp", "crates/gui"]
 version = "0.1.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.88"
+rust-version = "1.92"
 
 [workspace.dependencies]
 scantailor-imageproc = { path = "crates/imageproc" }

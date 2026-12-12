@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
@@ -17,8 +17,8 @@ use eframe::egui::{self, ColorImage, TextureFilter, TextureOptions};
 use rayon::prelude::*;
 use scantailor_core::imageproc::Affine2;
 use scantailor_core::imageproc::scale::scale_to_gray;
-use scantailor_core::io::{self, OutputImage, SourceImage};
-use scantailor_core::pdf::Cancelled;
+use scantailor_core::io::{InputImage, OutputImage, SourceImage};
+use scantailor_core::pdf::write::Cancelled;
 use scantailor_core::stages::output::{self, RenderJob};
 use scantailor_core::{
     Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, PdfReport, Project,
@@ -98,7 +98,8 @@ pub struct ImageRequest {
     /// Identifies the open project; replies of other epochs are dropped.
     pub epoch: u64,
     pub idx: usize,
-    pub path: PathBuf,
+    /// The file and page of the image.
+    pub input: InputImage,
     pub needs: Needs,
     /// Longest side of the view texture.
     pub view_size: u32,
@@ -110,7 +111,7 @@ pub struct ImageRequest {
 pub struct PreviewRequest {
     pub epoch: u64,
     pub id: PageId,
-    pub path: PathBuf,
+    pub input: InputImage,
     pub job: RenderJob,
     pub key: u64,
 }
@@ -388,18 +389,19 @@ fn worker_loop(shared: &Shared, tx: &Sender<Reply>) {
 }
 
 /// Loads an image, or takes it from the cache.
-fn source(shared: &Shared, path: &Path) -> anyhow::Result<Arc<SourceImage>> {
+fn source(shared: &Shared, input: &InputImage) -> anyhow::Result<Arc<SourceImage>> {
+    let is = |s: &SourceImage| s.path == input.path && s.page == input.page;
     {
         let mut cache = shared.sources.lock().unwrap();
-        if let Some(pos) = cache.iter().position(|s| s.path == path) {
+        if let Some(pos) = cache.iter().position(|s| is(s)) {
             let s = cache.remove(pos).unwrap();
             cache.push_front(s.clone());
             return Ok(s);
         }
     }
-    let s = Arc::new(io::load_image(path)?);
+    let s = Arc::new(input.load()?);
     let mut cache = shared.sources.lock().unwrap();
-    if !cache.iter().any(|c| c.path == path) {
+    if !cache.iter().any(|c| is(c)) {
         cache.push_front(s.clone());
         cache.truncate(CACHED_SOURCES);
     }
@@ -412,7 +414,7 @@ fn run_image(shared: &Shared, r: ImageRequest) -> Reply {
     let mut thumb = None;
     let mut analysis = None;
     let mut error = None;
-    match source(shared, &r.path) {
+    match source(shared, &r.input) {
         Err(e) => error = Some(format!("{e:#}")),
         Ok(src) => {
             info = Some(ImageInfo {
@@ -491,7 +493,7 @@ fn texture(shared: &Shared, src: &SourceImage, max_side: u32, name: String) -> T
 }
 
 fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
-    let result = source(shared, &r.path)
+    let result = source(shared, &r.input)
         .map(|src| {
             let out = output::render(&shared.accel, &src, &r.job);
             let (w, h) = out.size();
@@ -561,7 +563,8 @@ pub fn spawn_batch(
             let results: Vec<(usize, anyhow::Result<ImageAnalysis>)> = chunk
                 .par_iter()
                 .map(|&i| {
-                    let r = io::load_image(&project.images[i].path)
+                    let r = project.images[i]
+                        .load()
                         .and_then(|src| project.analyze_source(i, &src, &accel));
                     (i, r)
                 })
@@ -579,12 +582,12 @@ pub fn spawn_batch(
                     }
                     Err(e) => {
                         let error = format!("{e:#}");
-                        report.errors.push(BatchError {
-                            image: i,
-                            path: project.images[i].path.clone(),
-                            stage: "analyze",
-                            error: error.clone(),
-                        });
+                        report.errors.push(BatchError::new(
+                            i,
+                            &project.images[i],
+                            "analyze",
+                            error.clone(),
+                        ));
                         send(BatchEvent::Analyzed {
                             idx: i,
                             generation,

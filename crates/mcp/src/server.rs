@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use scantailor_core::imageproc::{Rect, RectF};
-use scantailor_core::io::{self, Dpi, OutputImage, SourceImage};
+use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
@@ -131,7 +131,7 @@ impl Server {
             io::INPUT_EXTENSIONS.join(", ")
         );
         for f in &files {
-            check_path(&self.allow, f)?;
+            check_path(&self.allow, &f.path)?;
         }
         let output_dir = check_path(&self.allow, Path::new(&a.req::<String>("output_dir")?))?;
         let mut options = ProcessingOptions::default();
@@ -236,11 +236,11 @@ impl Server {
         if img.analysis.is_some() {
             return Ok(false);
         }
-        let path = img.path.clone();
-        let src = self.cache.get(&path)?;
+        let input = img.input();
+        let src = self.cache.get(&input)?;
         let analysis = p
             .analyze_source(idx, &src, &self.accel)
-            .with_context(|| format!("cannot analyze {}", path.display()))?;
+            .with_context(|| format!("cannot analyze {input}"))?;
         p.images[idx].analysis = Some(analysis);
         self.dirty = true;
         Ok(true)
@@ -307,7 +307,7 @@ impl Server {
             .map(|o| {
                 json!({
                     "image": o.image,
-                    "file": file_name(&p.images[o.image].path),
+                    "file": p.images[o.image].file_name(),
                     "warning": o.message(),
                 })
             })
@@ -324,7 +324,7 @@ impl Server {
                     .then(|| {
                         json!({
                             "image": i,
-                            "file": file_name(&p.images[i].path),
+                            "file": p.images[i].file_name(),
                             "orientation": a.orientation,
                         })
                     })
@@ -391,6 +391,7 @@ impl Server {
         Ok(json!({
             "page": id,
             "input": img.path,
+            "input_page": img.page,
             "image": {
                 "size": [a.width, a.height],
                 "dpi": dpi_value(a.dpi),
@@ -474,7 +475,7 @@ impl Server {
             bail!(
                 "nothing was changed: cannot analyze image {} ({}): {}",
                 e.image,
-                e.path.display(),
+                e.file_name(),
                 e.error
             );
         }
@@ -603,7 +604,7 @@ impl Server {
             ((out.x as f64 * factor).round() as u32).max(10),
             ((out.y as f64 * factor).round() as u32).max(10),
         );
-        let src = self.cache.get(&p.images[id.image].path)?;
+        let src = self.cache.get(&p.images[id.image].input())?;
         let rendered = p.render_page(&self.accel, &src, &plan, Some(dpi))?;
         let img = if region.is_some() {
             let (w, h) = rendered.size();
@@ -635,7 +636,7 @@ impl Server {
         let max_size = a.get::<u32>("max_size")?.unwrap_or(1000).clamp(64, 4096);
         self.ensure_analyzed(idx)?;
         let p = project(&self.project)?;
-        let src = self.cache.get(&p.images[idx].path)?;
+        let src = self.cache.get(&p.images[idx].input())?;
         let img = OutputImage::Rgb(preview::analysis_overlay(
             p,
             &self.accel,
@@ -697,7 +698,7 @@ impl Server {
                 bail!(
                     "cannot analyze image {} ({}): {}",
                     e.image,
-                    e.path.display(),
+                    e.file_name(),
                     e.error
                 );
             }
@@ -1081,7 +1082,7 @@ fn page_entry(p: &Project, files: &OutputFiles, plan: &PagePlan, odd: &[AspectOu
     let pa = p.page_analysis(plan.id).ok();
     let mut v = json!({
         "page": plan.id,
-        "file": file_name(&p.images[plan.id.image].path),
+        "file": p.images[plan.id.image].file_name(),
         "rotation": pa.map(|x| x.rotation),
         "content_box": pa.and_then(|x| x.content_box).map(rect4),
         "blank": !plan.has_content,
@@ -1128,6 +1129,9 @@ fn analysis_value(pa: &PageAnalysis) -> Value {
 fn image_entry(p: &Project, i: usize) -> Value {
     let img = &p.images[i];
     let mut v = json!({"image": i, "path": img.path, "analyzed": img.analysis.is_some()});
+    if let Some(n) = img.page {
+        v["page"] = json!(n);
+    }
     if let Some(a) = &img.analysis {
         v["split"] = json!(a.split)["type"].clone();
         v["pages"] = json!(
@@ -1167,7 +1171,7 @@ fn image_entry(p: &Project, i: usize) -> Value {
 /// An image and the analysis of its pages.
 fn image_brief(p: &Project, i: usize) -> Value {
     let img = &p.images[i];
-    let file = file_name(&img.path);
+    let file = img.file_name();
     let Some(a) = &img.analysis else {
         return json!({"image": i, "file": file, "analyzed": false});
     };
@@ -1394,21 +1398,23 @@ fn check_path(allow: &[PathBuf], p: &Path) -> Result<PathBuf> {
 /// The last source image loaded, so that previews after a change do not load it again.
 #[derive(Default)]
 struct SourceCache {
-    entry: Option<(PathBuf, Option<SystemTime>, Arc<SourceImage>)>,
+    entry: Option<(InputImage, Option<SystemTime>, Arc<SourceImage>)>,
 }
 
 impl SourceCache {
-    fn get(&mut self, path: &Path) -> Result<Arc<SourceImage>> {
-        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        if let Some((p, m, src)) = &self.entry
-            && p == path
+    fn get(&mut self, input: &InputImage) -> Result<Arc<SourceImage>> {
+        let modified = std::fs::metadata(&input.path)
+            .and_then(|m| m.modified())
+            .ok();
+        if let Some((i, m, src)) = &self.entry
+            && i == input
             && *m == modified
         {
             return Ok(src.clone());
         }
         self.entry = None;
-        let src = Arc::new(io::load_image(path)?);
-        self.entry = Some((path.to_path_buf(), modified, src.clone()));
+        let src = Arc::new(input.load()?);
+        self.entry = Some((input.clone(), modified, src.clone()));
         Ok(src)
     }
 }

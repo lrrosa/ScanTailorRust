@@ -35,6 +35,10 @@ System Settings > Privacy & Security, Open Anyway; or `xattr -dr com.apple.quara
 From then on, the application offers the new versions and installs them itself: see
 [Updates](#updates).
 
+The programs read the scans as images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs and PDF
+files, every page of which is an image: nothing else needs installing to read PDF files (see
+[PDF and multi-page TIFF input](#pdf-and-multi-page-tiff-input)).
+
 ## Crates
 
 | Crate | Contents |
@@ -145,7 +149,7 @@ pixels are always black or white (off by default there).
 
 ## Building
 
-Requires Rust 1.95 or newer for the GUI; the rest builds with 1.88 (`cargo build --release -p
+Requires Rust 1.95 or newer for the GUI; the rest builds with 1.92 (`cargo build --release -p
 scantailor-cli -p scantailor-mcp`).
 
 ```sh
@@ -224,6 +228,7 @@ one folder at their top. The installer test also runs an update as the applicati
 scantailor-gui                       # start empty: File > New Project, or drop images on the window
 scantailor-gui book.json             # open a project
 scantailor-gui scans/                # a new project from images and folders, written to scans/out
+scantailor-gui book.pdf              # a new project from the pages of a PDF, written to out/
 ```
 
 The window has the stages on the left, each with the options of the current page and of all
@@ -334,6 +339,7 @@ tried in the interface.
 ```sh
 scantailor-cli scans/ out/
 scantailor-cli --layout=2 --margins=5 --output-dpi=600 scans/*.tif out/
+scantailor-cli book.pdf out/
 scantailor-cli --color-mode=color_grayscale --normalize-illumination scans/ out/
 scantailor-cli --analyze-only --json scans/ out/
 scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/
@@ -341,9 +347,11 @@ scantailor-cli --project=book.json --output-project=book.json
 ```
 
 The inputs are files or directories (scanned in natural order: `page2` before `page10`),
-followed by the output directory. Output files are named like upstream's: `scan.tif` gives
-`scan.tif` for a single page and `scan_1L.tif`, `scan_2R.tif` for split spreads. An output
-never overwrites its input.
+followed by the output directory. Every page of a multi-page TIFF or of a PDF is an input
+image. Output files are named like upstream's: `scan.tif` gives `scan.tif` for a single page
+and `scan_1L.tif`, `scan_2R.tif` for split spreads; page 3 of `book.pdf` or of a multi-page
+`book.tif` gives `book_page0003.tif`, or `book_page0003_1L.tif` and `book_page0003_2R.tif`.
+An output never overwrites its input.
 
 The options follow upstream's `scantailor-cli` (`--layout`, `--deskew`, `--rotate`,
 `--content-box`, `--margins-*`, `--alignment-*`, `--dpi`, `--output-dpi`, `--color-mode`,
@@ -380,6 +388,7 @@ paths and the output directory are relative to the project file:
   },
   "images": [
     { "path": "scans/001.tif" },
+    { "path": "scans/book.pdf", "page": 3 },
     {
       "path": "scans/002.tif",
       "overrides": { "split": { "type": "two_pages", "split": { "top": 0.5, "bottom": 0.5 } } },
@@ -388,6 +397,10 @@ paths and the output directory are relative to the project file:
   ]
 }
 ```
+
+An image is a file, or a `page` (counted from 1) of a multi-page TIFF or of a PDF. A project
+with such pages is saved as version 3, which earlier versions of the programs refuse to open
+(they would take every page for the first); the others are still saved as version 2.
 
 The settings of a page are `rotation`, `content_box`, `blank` (no content, whatever the
 detection finds), `margins`, `color_mode`, `threshold_adjustment` and `fill_zones` (areas filled
@@ -520,11 +533,11 @@ Not ported yet:
 - dewarping, and picture zones (so the mixed mode is rendered as color/grayscale);
 - fill zones drawn as polygons in the GUI (it draws rectangles; polygons come from the project
   file or the MCP server), and fill colors picked from the page;
-- multi-page TIFF and PDF input (the first page of a TIFF is read);
 - `--start-filter` / `--end-filter`.
 
 Differences:
 
+- PDF input (see [below](#pdf-and-multi-page-tiff-input)); Universal reads no PDF files.
 - 16 more [threshold methods](#threshold-methods), from scantailor-experimental.
 - The resolution stored in each input file is used, as in Universal's GUI. A resolution below
   150 DPI is not: cameras and screen programs write 72 or 96, which would make the output many
@@ -562,6 +575,24 @@ Differences:
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or
   equal cutters) is an error for that image, in `set_image` and in the analysis of a project,
   instead of an empty output page; the GUI does not let a drag make one.
+
+### PDF and multi-page TIFF input
+
+Every page of a multi-page TIFF is an image, with the resolution of its own image directory;
+reduced-resolution copies (thumbnails, `NewSubfileType` 1) are left out.
+
+Every page of a PDF is an image too. A scanned page, whose content is one image that covers
+most of it, gives that image as it is stored in the file (JPEG, CCITT G3/G4, JBIG2, JPEG 2000,
+Flate, ...), turned upright as the page shows it, at the resolution it has on the page: its size
+in pixels against its size in points (a usual resolution when it is within 1% of one). The text
+that OCR programs put over the scan (invisible) or under it is ignored. This is what the
+scantailor-deviant fork does with MuPDF, rather than rendering every page at a fixed 144 DPI as
+scantailor-pdf-plus does; a PDF exported by this program reads back as the pages it was made
+from. Any other page (visible text, drawings, several images) is rendered at the resolution of
+its images, rounded to 150, 200, 300, 400 or 600 DPI, or at 300 DPI when it has none. The files
+are read, their images decoded and their pages rendered by
+[hayro](https://github.com/LaurenzV/hayro), in Rust, so there is no library to install. PDF
+files protected by a password are not read.
 
 ## Debugging
 

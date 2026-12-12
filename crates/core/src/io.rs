@@ -1,9 +1,13 @@
 //! Image file input/output with resolution metadata (`ImageLoader`, `ImageMetadataLoader`,
-//! `TiffWriter` of the original).
+//! `TiffWriter` of the original). Every page of a multi-page TIFF or of a PDF is an input image.
 
+use std::collections::HashSet;
+use std::fmt;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Seek, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 use scantailor_imageproc::{BinaryImage, GrayImage, Rect, RgbImage};
@@ -76,10 +80,78 @@ impl Dpi {
     }
 }
 
+/// An input image: an image file, or a page of a multi-page TIFF or of a PDF.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InputImage {
+    pub path: PathBuf,
+    /// The page of a file of several, counted from 1; `None` for a file of one image.
+    pub page: Option<u32>,
+}
+
+impl InputImage {
+    pub fn new(path: impl Into<PathBuf>, page: Option<u32>) -> Self {
+        Self {
+            path: path.into(),
+            page,
+        }
+    }
+
+    pub fn load(&self) -> Result<SourceImage> {
+        load_page(&self.path, self.page)
+    }
+
+    /// The file name, with the page in a file of several: `book.pdf #3`.
+    pub fn file_name(&self) -> String {
+        input_file_name(&self.path, self.page)
+    }
+}
+
+impl From<PathBuf> for InputImage {
+    fn from(path: PathBuf) -> Self {
+        Self::new(path, None)
+    }
+}
+
+impl From<&Path> for InputImage {
+    fn from(path: &Path) -> Self {
+        Self::new(path, None)
+    }
+}
+
+/// The path, with the page in a file of several: `/scans/book.pdf #3`.
+impl fmt::Display for InputImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", input_name(&self.path, self.page))
+    }
+}
+
+/// How an input image is named in messages: its path, and its page in a file of several
+/// (`/scans/book.pdf #3`).
+pub fn input_name(path: &Path, page: Option<u32>) -> String {
+    match page {
+        Some(n) => format!("{} #{n}", path.display()),
+        None => path.display().to_string(),
+    }
+}
+
+/// The file name of an input image, and its page in a file of several (`book.pdf #3`).
+pub fn input_file_name(path: &Path, page: Option<u32>) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    match page {
+        Some(n) => format!("{name} #{n}"),
+        None => name,
+    }
+}
+
 /// A loaded source image: always a grayscale version, plus the color data if it has any.
 #[derive(Clone, Debug)]
 pub struct SourceImage {
     pub path: PathBuf,
+    /// The page of a file of several ([`InputImage::page`]).
+    pub page: Option<u32>,
     pub gray: GrayImage,
     pub color: Option<RgbImage>,
     /// Resolution from the file metadata, if present and usable ([`Dpi::is_usable_from_file`]).
@@ -99,9 +171,10 @@ impl SourceImage {
     }
 }
 
-/// Image extensions accepted when collecting inputs from a directory.
+/// Extensions of the input files collected from a directory: images, and PDF files.
 pub const INPUT_EXTENSIONS: &[&str] = &[
     "tif", "tiff", "png", "jpg", "jpeg", "bmp", "gif", "webp", "pnm", "pbm", "pgm", "ppm", "tga",
+    "pdf",
 ];
 
 pub fn is_supported_input(path: &Path) -> bool {
@@ -111,18 +184,66 @@ pub fn is_supported_input(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Loads an image file. Multi-page TIFFs: only the first page is read for now.
+/// Loads an image file: the first page of a multi-page TIFF or of a PDF.
 pub fn load_image(path: &Path) -> Result<SourceImage> {
-    let mut reader = image::ImageReader::open(path)
-        .with_context(|| format!("cannot open {}", path.display()))?
-        .with_guessed_format()?;
+    load_page(path, None)
+}
+
+/// Loads page `page` (counted from 1) of a multi-page TIFF or of a PDF, or an image file
+/// (`None`).
+pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
+    let (gray, color, file_dpi) = match (file_kind(path)?, page) {
+        (FileKind::Pdf, _) => {
+            let p = crate::pdf::read::load_page(path, page.unwrap_or(1))?;
+            let (gray, color) = match p.pixels {
+                crate::pdf::read::Pixels::Gray(g) => (g, None),
+                crate::pdf::read::Pixels::Rgb(c) => split_color(c),
+            };
+            (gray, color, Some(p.dpi))
+        }
+        (FileKind::Tiff, Some(n)) => {
+            let pages = tiff_pages(path)?;
+            let ifd = n
+                .checked_sub(1)
+                .and_then(|i| pages.ifds.get(i as usize))
+                .copied()
+                .ok_or_else(|| anyhow::anyhow!("{} has no page {n}", path.display()))?;
+            let open = || first_ifd_at(path, &pages, ifd);
+            let reader = image::ImageReader::with_format(open()?, image::ImageFormat::Tiff);
+            let (gray, color) =
+                decode(reader).with_context(|| format!("page {n} of {}", path.display()))?;
+            (gray, color, tiff_dpi(open()?).ok().flatten())
+        }
+        (_, Some(n)) if n != 1 => bail!("{} has no page {n}", path.display()),
+        _ => {
+            let reader = image::ImageReader::open(path)
+                .with_context(|| format!("cannot open {}", path.display()))?
+                .with_guessed_format()?;
+            let (gray, color) = decode(reader)?;
+            (gray, color, read_dpi(path).ok().flatten())
+        }
+    };
+    let dpi_from_file = file_dpi.filter(Dpi::is_usable_from_file);
+    // 0 and 1 mean "unknown" (`DPI_UNDEFINED`): nothing to report.
+    let ignored_file_dpi = file_dpi.filter(|d| dpi_from_file.is_none() && d.min() > 1);
+    Ok(SourceImage {
+        path: path.to_path_buf(),
+        page,
+        gray,
+        color,
+        dpi_from_file,
+        ignored_file_dpi,
+    })
+}
+
+fn decode<R: BufRead + Seek>(
+    mut reader: image::ImageReader<R>,
+) -> Result<(GrayImage, Option<RgbImage>)> {
     // The decoders refuse images above 512 MiB by default, and scans can be larger: an A3 page
     // in color at 1200 DPI takes 835 MB. Universal lifts Qt 6's allocation limit the same way.
     reader.no_limits();
-    let img = reader
-        .decode()
-        .with_context(|| format!("cannot decode {}", path.display()))?;
-    let (gray, color) = match img {
+    let img = reader.decode().context("cannot decode the image")?;
+    Ok(match img {
         image::DynamicImage::ImageLuma8(g) => {
             let (w, h) = g.dimensions();
             (GrayImage::from_raw(w, h, g.into_raw()), None)
@@ -137,26 +258,255 @@ pub fn load_image(path: &Path) -> Result<SourceImage> {
         other => {
             let rgb = other.to_rgb8();
             let (w, h) = rgb.dimensions();
-            let rgb = RgbImage::from_raw(w, h, rgb.into_raw());
-            let gray = rgb.to_gray();
-            if rgb.is_grayscale() {
-                (gray, None)
-            } else {
-                (gray, Some(rgb))
-            }
+            split_color(RgbImage::from_raw(w, h, rgb.into_raw()))
+        }
+    })
+}
+
+/// The gray version of an image, and its colors if it has any.
+fn split_color(rgb: RgbImage) -> (GrayImage, Option<RgbImage>) {
+    let gray = rgb.to_gray();
+    if rgb.is_grayscale() {
+        (gray, None)
+    } else {
+        (gray, Some(rgb))
+    }
+}
+
+/// The kind of an input file, from its first bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileKind {
+    Tiff,
+    Pdf,
+    Other,
+}
+
+fn file_kind(path: &Path) -> Result<FileKind> {
+    let f = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    let mut head = Vec::with_capacity(1024);
+    f.take(1024).read_to_end(&mut head)?;
+    Ok(
+        if head.len() >= 4 && matches!(&head[..4], b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+") {
+            FileKind::Tiff
+        } else if head.windows(5).any(|w| w == b"%PDF-") {
+            // A PDF may start with other bytes, up to 1024 of them.
+            FileKind::Pdf
+        } else {
+            FileKind::Other
+        },
+    )
+}
+
+/// The number of pages of a file: of a multi-page TIFF or of a PDF, else 1.
+pub fn page_count(path: &Path) -> Result<u32> {
+    Ok(match file_kind(path)? {
+        FileKind::Pdf => crate::pdf::read::page_count(path)?,
+        FileKind::Tiff => tiff_pages(path)?.ifds.len() as u32,
+        FileKind::Other => 1,
+    })
+}
+
+/// The input images of a file: one per page of a multi-page TIFF or of a PDF. A file whose
+/// pages cannot be counted is one image, which will not load.
+pub fn input_images(path: &Path) -> Vec<InputImage> {
+    match page_count(path) {
+        Ok(n) if n > 1 => (1..=n).map(|i| InputImage::new(path, Some(i))).collect(),
+        Ok(_) => vec![InputImage::new(path, None)],
+        Err(e) => {
+            log::debug!("{}: {e:#}", path.display());
+            vec![InputImage::new(path, None)]
+        }
+    }
+}
+
+/// The pages of a TIFF file.
+#[derive(Debug)]
+struct TiffPages {
+    big_endian: bool,
+    /// BigTIFF: 64-bit offsets.
+    big: bool,
+    /// The offsets of the image directories of the pages, leaving out the reduced-resolution
+    /// copies (thumbnails, `NewSubfileType` 1).
+    ifds: Vec<u64>,
+}
+
+/// More image directories than this are taken for a damaged file.
+const MAX_TIFF_PAGES: usize = 100_000;
+
+/// The size and time of a file when it was read.
+type Stamp = (u64, Option<SystemTime>);
+
+/// The pages of the TIFF files read last: the pages of a file are loaded one at a time, and
+/// finding the last ones means reading all the directories before.
+static TIFF_PAGES: Mutex<Vec<(PathBuf, Stamp, Arc<TiffPages>)>> = Mutex::new(Vec::new());
+
+fn tiff_pages(path: &Path) -> Result<Arc<TiffPages>> {
+    let meta =
+        std::fs::metadata(path).with_context(|| format!("cannot open {}", path.display()))?;
+    let stamp = (meta.len(), meta.modified().ok());
+    let mut cache = TIFF_PAGES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(i) = cache.iter().position(|c| c.0 == path && c.1 == stamp) {
+        let c = cache.remove(i);
+        let pages = c.2.clone();
+        cache.insert(0, c);
+        return Ok(pages);
+    }
+    let pages = Arc::new(read_tiff_pages(path)?);
+    cache.insert(0, (path.to_path_buf(), stamp, pages.clone()));
+    cache.truncate(4);
+    Ok(pages)
+}
+
+fn read_tiff_pages(path: &Path) -> Result<TiffPages> {
+    // Small reads at scattered places: a small buffer.
+    let mut f = BufReader::with_capacity(
+        512,
+        File::open(path).with_context(|| format!("cannot open {}", path.display()))?,
+    );
+    let mut head = [0u8; 16];
+    f.read_exact(&mut head[..8])
+        .with_context(|| format!("{} is not a TIFF file", path.display()))?;
+    let big_endian = match &head[..2] {
+        b"II" => false,
+        b"MM" => true,
+        _ => bail!("{} is not a TIFF file", path.display()),
+    };
+    let u16_at = |b: &[u8]| {
+        let a = [b[0], b[1]];
+        if big_endian {
+            u16::from_be_bytes(a)
+        } else {
+            u16::from_le_bytes(a)
         }
     };
-    let file_dpi = read_dpi(path).ok().flatten();
-    let dpi_from_file = file_dpi.filter(Dpi::is_usable_from_file);
-    // 0 and 1 mean "unknown" (`DPI_UNDEFINED`): nothing to report.
-    let ignored_file_dpi = file_dpi.filter(|d| dpi_from_file.is_none() && d.min() > 1);
-    Ok(SourceImage {
-        path: path.to_path_buf(),
-        gray,
-        color,
-        dpi_from_file,
-        ignored_file_dpi,
+    let u32_at = |b: &[u8]| {
+        let a = [b[0], b[1], b[2], b[3]];
+        if big_endian {
+            u32::from_be_bytes(a)
+        } else {
+            u32::from_le_bytes(a)
+        }
+    };
+    let u64_at = |b: &[u8]| {
+        let a: [u8; 8] = b[..8].try_into().unwrap();
+        if big_endian {
+            u64::from_be_bytes(a)
+        } else {
+            u64::from_le_bytes(a)
+        }
+    };
+    let big = match u16_at(&head[2..4]) {
+        42 => false,
+        43 => true,
+        _ => bail!("{} is not a TIFF file", path.display()),
+    };
+    let mut next = if big {
+        f.read_exact(&mut head[8..16])?;
+        u64_at(&head[8..16])
+    } else {
+        u32_at(&head[4..8]) as u64
+    };
+    let (count_len, entry_len, offset_len) = if big { (8, 20, 8) } else { (2, 12, 4) };
+    let mut ifds = Vec::new();
+    let mut seen = HashSet::new();
+    while next != 0 && seen.insert(next) && seen.len() <= MAX_TIFF_PAGES {
+        let ifd = next;
+        // A damaged chain ends the pages found so far.
+        let entries = (|| -> std::io::Result<(Vec<u8>, u64)> {
+            f.seek(SeekFrom::Start(ifd))?;
+            let mut n = [0u8; 8];
+            f.read_exact(&mut n[..count_len])?;
+            let n = if big { u64_at(&n) } else { u16_at(&n) as u64 };
+            let mut entries = vec![0u8; (n.min(4096) as usize) * entry_len];
+            f.read_exact(&mut entries)?;
+            if n > 4096 {
+                f.seek(SeekFrom::Current(((n - 4096) * entry_len as u64) as i64))?;
+            }
+            let mut off = [0u8; 8];
+            f.read_exact(&mut off[..offset_len])?;
+            let next = if big {
+                u64_at(&off)
+            } else {
+                u32_at(&off) as u64
+            };
+            Ok((entries, next))
+        })();
+        let Ok((entries, after)) = entries else {
+            if ifds.is_empty() {
+                bail!("{} is not a TIFF file, or is damaged", path.display());
+            }
+            break;
+        };
+        // NewSubfileType (254), a LONG: bit 0 marks a reduced-resolution copy.
+        let reduced = entries.chunks_exact(entry_len).any(|e| {
+            let value = &e[if big { 12 } else { 8 }..];
+            u16_at(e) == 254
+                && match u16_at(&e[2..4]) {
+                    3 => u16_at(value) & 1 != 0,
+                    4 | 16 => u32_at(value) & 1 != 0,
+                    _ => false,
+                }
+        });
+        if !reduced {
+            ifds.push(ifd);
+        }
+        next = after;
+    }
+    Ok(TiffPages {
+        big_endian,
+        big,
+        ifds,
     })
+}
+
+/// A TIFF file read as if the image directory at `ifd` were its first: the decoders read the
+/// first page of a file, and this way the page they read is the one at `ifd`.
+fn first_ifd_at(path: &Path, pages: &TiffPages, ifd: u64) -> Result<BufReader<FirstIfdAt<File>>> {
+    let (at, patch) = match (pages.big, pages.big_endian) {
+        (false, false) => (4, (ifd as u32).to_le_bytes().to_vec()),
+        (false, true) => (4, (ifd as u32).to_be_bytes().to_vec()),
+        (true, false) => (8, ifd.to_le_bytes().to_vec()),
+        (true, true) => (8, ifd.to_be_bytes().to_vec()),
+    };
+    let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    Ok(BufReader::new(FirstIfdAt {
+        inner: file,
+        pos: 0,
+        at,
+        patch,
+    }))
+}
+
+/// A reader that shows `patch` in place of the bytes at `at` (see [`first_ifd_at`]).
+struct FirstIfdAt<R> {
+    inner: R,
+    pos: u64,
+    at: u64,
+    patch: Vec<u8>,
+}
+
+impl<R: Read> Read for FirstIfdAt<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        let (start, end) = (self.pos, self.pos + n as u64);
+        let (lo, hi) = (
+            start.max(self.at),
+            end.min(self.at + self.patch.len() as u64),
+        );
+        if lo < hi {
+            buf[(lo - start) as usize..(hi - start) as usize]
+                .copy_from_slice(&self.patch[(lo - self.at) as usize..(hi - self.at) as usize]);
+        }
+        self.pos = end;
+        Ok(n)
+    }
+}
+
+impl<R: Seek> Seek for FirstIfdAt<R> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.pos = self.inner.seek(to)?;
+        Ok(self.pos)
+    }
 }
 
 /// Reads the resolution stored in PNG (pHYs), TIFF (X/YResolution) or JPEG (JFIF) files.
@@ -176,39 +526,45 @@ pub fn read_dpi(path: &Path) -> Result<Option<Dpi>> {
             png::Unit::Unspecified => None,
         }));
     }
-    if n >= 4 && (&magic[..4] == b"II*\0" || &magic[..4] == b"MM\0*") {
-        let mut dec = tiff::decoder::Decoder::new(f)?;
-        let x = dec
-            .get_tag(tiff::tags::Tag::XResolution)
-            .ok()
-            .and_then(tag_as_f64);
-        let y = dec
-            .get_tag(tiff::tags::Tag::YResolution)
-            .ok()
-            .and_then(tag_as_f64);
-        let unit: u16 = dec
-            .find_tag_unsigned(tiff::tags::Tag::ResolutionUnit)
-            .ok()
-            .flatten()
-            .unwrap_or(2);
-        let factor = match unit {
-            2 => 1.0,  // inch
-            3 => 2.54, // centimeter
-            _ => return Ok(None),
-        };
-        return Ok(match (x, y) {
-            (Some(x), Some(y)) => Some(Dpi::new(
-                (x * factor).round() as u32,
-                (y * factor).round() as u32,
-            )),
-            (Some(x), None) => Some(Dpi::square((x * factor).round() as u32)),
-            _ => None,
-        });
+    if n >= 4 && matches!(&magic[..4], b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+") {
+        // Classic TIFF and BigTIFF.
+        return tiff_dpi(f);
     }
     if n >= 2 && magic[0] == 0xFF && magic[1] == 0xD8 {
         return read_jfif_dpi(&mut f);
     }
     Ok(None)
+}
+
+/// The resolution in the first image directory of a TIFF file.
+fn tiff_dpi<R: Read + Seek>(f: R) -> Result<Option<Dpi>> {
+    let mut dec = tiff::decoder::Decoder::new(f)?;
+    let x = dec
+        .get_tag(tiff::tags::Tag::XResolution)
+        .ok()
+        .and_then(tag_as_f64);
+    let y = dec
+        .get_tag(tiff::tags::Tag::YResolution)
+        .ok()
+        .and_then(tag_as_f64);
+    let unit: u16 = dec
+        .find_tag_unsigned(tiff::tags::Tag::ResolutionUnit)
+        .ok()
+        .flatten()
+        .unwrap_or(2);
+    let factor = match unit {
+        2 => 1.0,  // inch
+        3 => 2.54, // centimeter
+        _ => return Ok(None),
+    };
+    Ok(match (x, y) {
+        (Some(x), Some(y)) => Some(Dpi::new(
+            (x * factor).round() as u32,
+            (y * factor).round() as u32,
+        )),
+        (Some(x), None) => Some(Dpi::square((x * factor).round() as u32)),
+        _ => None,
+    })
 }
 
 /// A numeric TIFF tag value (resolutions are usually rationals).
@@ -591,8 +947,17 @@ fn write_tiff<W: Write + Seek>(
 }
 
 /// Lists input images: files are taken as-is, directories are scanned (non-recursively) for
-/// supported extensions, in natural (`SmartFilenameOrdering`) order.
-pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+/// supported extensions, in natural (`SmartFilenameOrdering`) order; every page of a
+/// multi-page TIFF or of a PDF is an image.
+pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<InputImage>> {
+    Ok(collect_files(paths)?
+        .iter()
+        .flat_map(|f| input_images(f))
+        .collect())
+}
+
+/// The files of [`collect_inputs`].
+fn collect_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for p in paths {
         if p.is_dir() {
@@ -804,6 +1169,285 @@ pub(crate) mod tests {
             serde_json::to_string(&TiffCompression::G4).unwrap(),
             "\"g4\""
         );
+    }
+
+    /// A page of a test TIFF.
+    struct TiffPage {
+        width: u32,
+        height: u32,
+        samples: u16,
+        bits: u16,
+        photometric: u16,
+        compression: u16,
+        data: Vec<u8>,
+        dpi: u32,
+        thumbnail: bool,
+    }
+
+    fn write_tiff_pages<K: tiff::encoder::TiffKind>(
+        mut enc: tiff::encoder::TiffEncoder<File, K>,
+        pages: &[TiffPage],
+    ) {
+        use tiff::encoder::Rational;
+        use tiff::tags::Tag;
+        for p in pages {
+            let mut dir = enc.image_directory().unwrap();
+            let offset = dir.write_data(p.data.as_slice()).unwrap();
+            if p.thumbnail {
+                dir.write_tag(Tag::NewSubfileType, 1u32).unwrap();
+            }
+            dir.write_tag(Tag::ImageWidth, p.width).unwrap();
+            dir.write_tag(Tag::ImageLength, p.height).unwrap();
+            if p.samples == 3 {
+                dir.write_tag(Tag::BitsPerSample, &[8u16, 8, 8][..])
+                    .unwrap();
+            } else {
+                dir.write_tag(Tag::BitsPerSample, p.bits).unwrap();
+            }
+            dir.write_tag(Tag::Compression, p.compression).unwrap();
+            dir.write_tag(Tag::PhotometricInterpretation, p.photometric)
+                .unwrap();
+            dir.write_tag(Tag::StripOffsets, offset as u32).unwrap();
+            dir.write_tag(Tag::SamplesPerPixel, p.samples).unwrap();
+            dir.write_tag(Tag::RowsPerStrip, p.height).unwrap();
+            dir.write_tag(Tag::StripByteCounts, p.data.len() as u32)
+                .unwrap();
+            dir.write_tag(Tag::XResolution, Rational { n: p.dpi, d: 1 })
+                .unwrap();
+            dir.write_tag(Tag::YResolution, Rational { n: p.dpi, d: 1 })
+                .unwrap();
+            dir.write_tag(Tag::ResolutionUnit, 2u16).unwrap();
+            dir.finish().unwrap();
+        }
+    }
+
+    fn pattern(w: u32, h: u32) -> Vec<u8> {
+        (0..w * h).map(|i| (i * 37 % 251) as u8).collect()
+    }
+
+    /// Black where `(x / 4 + y / 3)` is even, as CCITT G4 data.
+    fn g4_checks(w: u32, h: u32) -> Vec<u8> {
+        use fax::{Color, VecWriter, encoder::Encoder};
+        let mut enc = Encoder::new(VecWriter::new());
+        for y in 0..h {
+            let line = (0..w).map(|x| {
+                if (x / 4 + y / 3).is_multiple_of(2) {
+                    Color::Black
+                } else {
+                    Color::White
+                }
+            });
+            enc.encode_line(line, w as u16).unwrap();
+        }
+        enc.finish().unwrap().finish()
+    }
+
+    /// A gray page, a thumbnail of it, a CCITT G4 page and a color page.
+    fn three_pages() -> Vec<TiffPage> {
+        vec![
+            TiffPage {
+                width: 30,
+                height: 20,
+                samples: 1,
+                bits: 8,
+                photometric: 1,
+                compression: 1,
+                data: pattern(30, 20),
+                dpi: 200,
+                thumbnail: false,
+            },
+            TiffPage {
+                width: 3,
+                height: 2,
+                samples: 1,
+                bits: 8,
+                photometric: 1,
+                compression: 1,
+                data: vec![9; 6],
+                dpi: 20,
+                thumbnail: true,
+            },
+            TiffPage {
+                width: 40,
+                height: 30,
+                samples: 1,
+                bits: 1,
+                photometric: 0,
+                compression: 4,
+                data: g4_checks(40, 30),
+                dpi: 300,
+                thumbnail: false,
+            },
+            TiffPage {
+                width: 10,
+                height: 10,
+                samples: 3,
+                bits: 8,
+                photometric: 2,
+                compression: 1,
+                data: (0..300).map(|i| (i * 11 % 256) as u8).collect(),
+                dpi: 400,
+                thumbnail: false,
+            },
+        ]
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("st-io-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Every page of a multi-page TIFF (and of a BigTIFF) loads with its own resolution;
+    /// reduced-resolution copies are not pages.
+    #[test]
+    fn multi_page_tiff() {
+        let dir = temp_dir("tiff-pages");
+        let classic = dir.join("pages.tif");
+        let big = dir.join("pages-big.tif");
+        write_tiff_pages(
+            tiff::encoder::TiffEncoder::new(File::create(&classic).unwrap()).unwrap(),
+            &three_pages(),
+        );
+        write_tiff_pages(
+            tiff::encoder::TiffEncoder::new_big(File::create(&big).unwrap()).unwrap(),
+            &three_pages(),
+        );
+        for path in [&classic, &big] {
+            assert_eq!(page_count(path).unwrap(), 3, "{path:?}");
+            let first = load_page(path, Some(1)).unwrap();
+            assert_eq!(first.gray.data(), &pattern(30, 20)[..]);
+            assert_eq!(first.dpi_from_file, Some(Dpi::square(200)));
+            assert_eq!(first.page, Some(1));
+            let whole = load_image(path).unwrap();
+            assert_eq!(whole.gray, first.gray);
+            assert_eq!(whole.dpi_from_file, first.dpi_from_file);
+
+            let bilevel = load_page(path, Some(2)).unwrap();
+            assert_eq!(bilevel.gray.size(), (40, 30));
+            assert_eq!(bilevel.dpi_from_file, Some(Dpi::square(300)));
+            assert!(bilevel.color.is_none());
+            for y in 0..30u32 {
+                for x in 0..40 {
+                    let black = (x / 4 + y / 3).is_multiple_of(2);
+                    let v = bilevel.gray.data()[(y * 40 + x) as usize];
+                    assert_eq!(v, if black { 0 } else { 255 }, "({x}, {y}) of {path:?}");
+                }
+            }
+
+            let color = load_page(path, Some(3)).unwrap();
+            assert_eq!(color.dpi_from_file, Some(Dpi::square(400)));
+            let rgb = color.color.expect("a color page");
+            assert_eq!(rgb.data()[..6], [0, 11, 22, 33, 44, 55]);
+
+            assert!(load_page(path, Some(4)).is_err());
+        }
+        // An image file has a page 1 only.
+        let png = dir.join("one.png");
+        save_image(
+            &OutputImage::Gray(GrayImage::new(4, 4)),
+            &png,
+            OutputFormat::Png,
+            Dpi::square(300),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        assert_eq!(page_count(&png).unwrap(), 1);
+        assert!(load_page(&png, Some(1)).is_ok());
+        assert!(load_page(&png, Some(2)).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The pages of a scanned PDF are images with the resolution of the page; a resolution
+    /// too low for a scan is reported but not used.
+    #[test]
+    fn pdf_pages() {
+        use crate::pdf::testing::*;
+        let dir = temp_dir("pdf-pages");
+        let page = |dpi: u32| {
+            let (w, h) = (60, 80);
+            let size = (w as f64 * 72.0 / dpi as f64, h as f64 * 72.0 / dpi as f64);
+            TestPage {
+                size,
+                rotate: 0,
+                images: vec![TestImage {
+                    width: w,
+                    height: h,
+                    color_space: "/DeviceRGB",
+                    bits: 8,
+                    filter: None,
+                    decode_parms: None,
+                    extra: "",
+                    data: (0..w * h * 3).map(|i| (i % 7 * 30) as u8).collect(),
+                }],
+                content: full_page(size),
+            }
+        };
+        let path = dir.join("book.pdf");
+        std::fs::write(&path, pdf(&[page(300), page(100)])).unwrap();
+        assert_eq!(page_count(&path).unwrap(), 2);
+        let first = load_page(&path, Some(1)).unwrap();
+        assert_eq!(first.gray.size(), (60, 80));
+        assert!(first.color.is_some());
+        assert_eq!(first.dpi_from_file, Some(Dpi::square(300)));
+        assert_eq!(load_image(&path).unwrap().gray, first.gray);
+        let second = load_page(&path, Some(2)).unwrap();
+        assert_eq!(second.dpi_from_file, None);
+        assert_eq!(second.ignored_file_dpi, Some(Dpi::square(100)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Collecting the inputs of a directory makes an image of every page of its files.
+    #[test]
+    fn collected_files_are_split_into_pages() {
+        use crate::pdf::testing::*;
+        let dir = temp_dir("collect");
+        write_tiff_pages(
+            tiff::encoder::TiffEncoder::new(File::create(dir.join("a.tif")).unwrap()).unwrap(),
+            &three_pages(),
+        );
+        let page = || {
+            let size = (72.0, 72.0);
+            TestPage {
+                size,
+                rotate: 0,
+                images: vec![TestImage {
+                    width: 300,
+                    height: 300,
+                    color_space: "/DeviceGray",
+                    bits: 8,
+                    filter: None,
+                    decode_parms: None,
+                    extra: "",
+                    data: vec![200; 300 * 300],
+                }],
+                content: full_page(size),
+            }
+        };
+        std::fs::write(dir.join("b.pdf"), pdf(&[page(), page()])).unwrap();
+        std::fs::write(dir.join("d.PDF"), pdf(&[page()])).unwrap();
+        save_image(
+            &OutputImage::Gray(GrayImage::new(4, 4)),
+            &dir.join("c.png"),
+            OutputFormat::Png,
+            Dpi::square(300),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        std::fs::write(dir.join("e.txt"), "not an image").unwrap();
+        let found = collect_inputs(std::slice::from_ref(&dir)).unwrap();
+        let names: Vec<String> = found.iter().map(InputImage::file_name).collect();
+        assert_eq!(
+            names,
+            [
+                "a.tif #1", "a.tif #2", "a.tif #3", "b.pdf #1", "b.pdf #2", "c.png", "d.PDF"
+            ]
+        );
+        assert_eq!(found[4], InputImage::new(dir.join("b.pdf"), Some(2)));
+        // A file named alone is split too.
+        assert_eq!(collect_inputs(&[dir.join("b.pdf")]).unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A resolution below 150 DPI in a file is not taken; 150 is.

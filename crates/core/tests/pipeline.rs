@@ -685,7 +685,7 @@ fn only_changed_pages_are_written_again() {
 /// warning. The settings of the PDF do not make the output files out of date.
 #[test]
 fn pdf_of_the_written_pages() {
-    use scantailor_core::pdf::SkipCause;
+    use scantailor_core::pdf::write::SkipCause;
     let tmp = TempDir::new("pdf");
     let inputs: Vec<PathBuf> = ["a.png", "b.png", "c.png"]
         .iter()

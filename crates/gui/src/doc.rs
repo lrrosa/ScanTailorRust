@@ -652,7 +652,7 @@ impl Doc {
             ImageRequest {
                 epoch: self.epoch,
                 idx,
-                path: self.project.images[idx].path.clone(),
+                input: self.project.images[idx].input(),
                 needs: missing,
                 view_size,
                 analysis,
@@ -788,8 +788,8 @@ impl Doc {
         let Ok(job) = self.project.render_job(&plan, Some(dpi)) else {
             return;
         };
-        let path = self.project.images[id.image].path.clone();
-        let key = hash_of(&format!("{path:?}{job:?}"));
+        let input = self.project.images[id.image].input();
+        let key = hash_of(&format!("{input:?}{job:?}"));
         let p = self.preview.as_mut().unwrap();
         if p.key == key || p.pending.is_some() {
             return;
@@ -798,7 +798,7 @@ impl Doc {
         workers.submit_preview(PreviewRequest {
             epoch: self.epoch,
             id,
-            path,
+            input,
             job,
             key,
         });
@@ -853,7 +853,7 @@ impl Doc {
                 let st = &mut self.images[idx];
                 st.error = Some(e.clone());
                 st.failed_gen = Some(generation);
-                Some(format!("{}: {e}", self.project.images[idx].path.display()))
+                Some(format!("{}: {e}", self.project.images[idx].name()))
             }
         }
     }
