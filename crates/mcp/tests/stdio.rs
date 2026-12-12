@@ -127,7 +127,7 @@ fn session() {
 
     let (list, _) = s.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 16);
+    assert_eq!(tools.len(), 17);
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
     }
@@ -260,6 +260,22 @@ fn session() {
             .any(|n| n["method"] == "notifications/progress" && n["params"]["progressToken"] == 7)
     );
     assert!(out_dir.join("scan_1L.tif").exists() && out_dir.join("scan_2R.tif").exists());
+
+    // Both pages in one PDF: 0L is grayscale (JPEG), 0R black and white (CCITT G4).
+    let pdf = tmp.0.join("book.pdf");
+    let report = s.call_json("export_pdf", json!({"path": pdf, "jpeg_quality": 70}));
+    assert_eq!(report["page_count"], 2, "{report}");
+    assert_eq!(report["pages"][0]["page"], "0L");
+    assert_eq!(report["pages"][0]["encoding"], "jpeg", "{report}");
+    assert_eq!(report["pages"][1]["encoding"], "ccitt_g4", "{report}");
+    assert_eq!(report["skipped"], json!([]));
+    let bytes = std::fs::read(&pdf).unwrap();
+    assert!(bytes.starts_with(b"%PDF-") && bytes.ends_with(b"%%EOF\n"));
+    assert_eq!(report["bytes"], bytes.len());
+    let project = s.call_json("get_project", json!({}));
+    assert_eq!(project["options"]["pdf"]["jpeg_quality"], 70);
+    let (_, is_error) = s.call("export_pdf", json!({"path": "/elsewhere/book.pdf"}));
+    assert!(is_error, "paths outside --allow-dir must be refused");
 
     // Fill zones: replaced, added to, checked, and the page is to be written again.
     let page = s.call_json(

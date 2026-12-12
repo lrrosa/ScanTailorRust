@@ -1,5 +1,5 @@
 //! Background work, on worker threads: loading images into textures, the analysis stages,
-//! output previews, and batch processing.
+//! output previews, batch processing and the export of a PDF.
 //!
 //! The UI thread owns the project. Requests carry what they need (paths, a snapshot of the
 //! project, a render job), and replies come back through a channel; the UI drops replies that
@@ -18,9 +18,10 @@ use rayon::prelude::*;
 use scantailor_core::imageproc::Affine2;
 use scantailor_core::imageproc::scale::scale_to_gray;
 use scantailor_core::io::{self, OutputImage, SourceImage};
+use scantailor_core::pdf::Cancelled;
 use scantailor_core::stages::output::{self, RenderJob};
 use scantailor_core::{
-    Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, Project,
+    Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, PdfReport, Project,
 };
 
 use crate::i18n::tr;
@@ -151,6 +152,7 @@ pub enum Phase {
     Starting,
     Analyzing,
     Writing,
+    MakingPdf,
     Cancelling,
 }
 
@@ -160,6 +162,7 @@ impl Phase {
             Phase::Starting => tr!("Starting"),
             Phase::Analyzing => tr!("Analyzing"),
             Phase::Writing => tr!("Writing"),
+            Phase::MakingPdf => tr!("Making the PDF"),
             Phase::Cancelling => tr!("Cancelling"),
         }
     }
@@ -178,6 +181,13 @@ pub enum BatchEvent {
     },
     Finished {
         report: BatchReport,
+        cancelled: bool,
+        elapsed: Duration,
+    },
+    /// The end of a PDF export ([`spawn_pdf`]); the error is in words.
+    PdfFinished {
+        path: PathBuf,
+        result: Result<PdfReport, String>,
         cancelled: bool,
         elapsed: Duration,
     },
@@ -629,4 +639,43 @@ pub fn spawn_batch(
         .stack_size(16 << 20)
         .spawn(run)
         .expect("cannot start the batch thread");
+}
+
+/// Export of the output files of `project` to the PDF file `path` in the background, `jobs`
+/// pages at a time, until done or `cancel` is set.
+pub fn spawn_pdf(
+    epoch: u64,
+    project: Project,
+    path: PathBuf,
+    jobs: usize,
+    tx: Sender<Reply>,
+    ctx: egui::Context,
+    cancel: Arc<AtomicBool>,
+) {
+    let run = move || {
+        let started = Instant::now();
+        let send = |event| {
+            let _ = tx.send(Reply::Batch { epoch, event });
+            ctx.request_repaint();
+        };
+        let result = project.export_pdf(&path, None, jobs.max(1), &mut |done, total| {
+            send(BatchEvent::Progress {
+                done,
+                total,
+                phase: Phase::MakingPdf,
+            });
+            !cancel.load(Ordering::SeqCst)
+        });
+        let cancelled = matches!(&result, Err(e) if e.is::<Cancelled>());
+        send(BatchEvent::PdfFinished {
+            path,
+            result: result.map_err(|e| format!("{e:#}")),
+            cancelled,
+            elapsed: started.elapsed(),
+        });
+    };
+    std::thread::Builder::new()
+        .name("pdf".into())
+        .spawn(run)
+        .expect("cannot start the PDF thread");
 }

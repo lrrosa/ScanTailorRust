@@ -969,3 +969,84 @@ msgstr "Отмена"
 
 msgid "internal error (see the log)"
 msgstr "внутренняя ошибка (см. журнал)"
+
+msgid "Making the PDF"
+msgstr "Создание PDF"
+
+msgid "TIFF compression"
+msgstr "Сжатие TIFF"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "Цветные и серые страницы:"
+
+msgid "Lossless"
+msgstr "Без потерь"
+
+msgid "JPEG quality:"
+msgstr "Качество JPEG:"
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "Записанные страницы в порядке книги; чёрно-белые — в CCITT G4. Ещё не записанные страницы пропускаются."
+
+msgid "Export PDF…"
+msgstr "Экспорт в PDF…"
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Group 4: самые маленькие файлы для чёрно-белых страниц. Цветные и полутоновые страницы записываются с LZW."
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "Собрать записанные страницы в один PDF-файл в порядке книги"
+
+msgid "Export PDF"
+msgstr "Экспорт в PDF"
+
+msgid "PDF document"
+msgstr "Документ PDF"
+
+msgid "The PDF export was cancelled."
+msgstr "Экспорт в PDF отменён."
+
+msgid "Cannot export the PDF: {error}"
+msgstr "Не удалось экспортировать PDF: {error}"
+
+msgid "PDF Exported"
+msgstr "PDF экспортирован"
+
+msgid "not analyzed yet"
+msgstr "ещё не проанализирована"
+
+msgid "not written yet"
+msgstr "ещё не записана"
+
+msgid "its file is gone"
+msgstr "её файл пропал"
+
+msgid "Open PDF"
+msgstr "Открыть PDF"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "{n} страница экспортирована в {path}"
+msgstr[1] "{n} страницы экспортированы в {path}"
+msgstr[2] "{n} страниц экспортировано в {path}"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n} страница в {file} ({size} МБ), создан за {seconds} с."
+msgstr[1] "{n} страницы в {file} ({size} МБ), создан за {seconds} с."
+msgstr[2] "{n} страниц в {file} ({size} МБ), создан за {seconds} с."
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "Пропущена {n} страница:"
+msgstr[1] "Пропущены {n} страницы:"
+msgstr[2] "Пропущено {n} страниц:"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "{n} страница записана до последних изменений или не из этого проекта:"
+msgstr[1] "{n} страницы записаны до последних изменений или не из этого проекта:"
+msgstr[2] "{n} страниц записано до последних изменений или не из этого проекта:"

@@ -12,8 +12,8 @@ use scantailor_core::imageproc::RectF;
 use scantailor_core::project::DpiSource;
 use scantailor_core::{
     AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OrientationSource,
-    OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, ProcessingOptions, Project,
-    SplitLayout, SubPage,
+    OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, PdfReport, ProcessingOptions,
+    Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -176,7 +176,17 @@ pub struct Doc {
     /// Analyze every image, even with background analysis turned off.
     pub analyze_all: bool,
     pub last_report: Option<(BatchReport, bool, Duration)>,
+    /// The end of the last PDF export, not shown yet.
+    pub last_pdf: Option<PdfDone>,
     frame: u64,
+}
+
+/// How a PDF export ended.
+pub struct PdfDone {
+    pub path: PathBuf,
+    pub result: Result<PdfReport, String>,
+    pub cancelled: bool,
+    pub elapsed: Duration,
 }
 
 pub fn hash_of(v: &impl Hash) -> u64 {
@@ -233,6 +243,7 @@ impl Doc {
             scroll_to_current: true,
             analyze_all: false,
             last_report: None,
+            last_pdf: None,
             frame: 0,
         };
         doc.rebuild_entries();
@@ -968,6 +979,21 @@ impl Doc {
                         self.last_report = Some((report, cancelled, elapsed));
                         msg
                     }
+                    BatchEvent::PdfFinished {
+                        path,
+                        result,
+                        cancelled,
+                        elapsed,
+                    } => {
+                        self.batch = None;
+                        self.last_pdf = Some(PdfDone {
+                            path,
+                            result,
+                            cancelled,
+                            elapsed,
+                        });
+                        None
+                    }
                 }
             }
         }
@@ -1008,6 +1034,30 @@ impl Doc {
             done: 0,
             total: 0,
             phase: Phase::Starting,
+            started: Instant::now(),
+        });
+    }
+
+    /// Puts the output files of the pages in the PDF file `path`, in the background.
+    pub fn start_pdf(&mut self, workers: &Workers, path: PathBuf, jobs: usize) {
+        if self.batch.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        worker::spawn_pdf(
+            self.epoch,
+            self.project.clone(),
+            path,
+            jobs,
+            workers.sender(),
+            workers.ctx().clone(),
+            cancel.clone(),
+        );
+        self.batch = Some(Batch {
+            cancel,
+            done: 0,
+            total: 0,
+            phase: Phase::MakingPdf,
             started: Instant::now(),
         });
     }

@@ -69,6 +69,28 @@ msgid "Output Folder"
 msgstr ""
 
 #: app.rs
+msgid "Export PDF"
+msgstr ""
+
+#: app.rs
+msgid "PDF document"
+msgstr ""
+
+#: app.rs
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
+msgid "The PDF export was cancelled."
+msgstr ""
+
+#: app.rs
+msgid "Cannot export the PDF: {error}"
+msgstr ""
+
+#: app.rs
 msgid "Cancelled after writing {n} page in {seconds} s"
 msgid_plural "Cancelled after writing {n} pages in {seconds} s"
 msgstr[0] ""
@@ -118,6 +140,14 @@ msgstr ""
 
 #: app.rs
 msgid "Save As…"
+msgstr ""
+
+#: app.rs panels.rs
+msgid "Export PDF…"
+msgstr ""
+
+#: app.rs
+msgid "Put the written pages in one PDF file, in the order of the book"
 msgstr ""
 
 #: app.rs
@@ -609,6 +639,44 @@ msgstr ""
 
 #: app.rs
 msgid "Version {version} is the latest one."
+msgstr ""
+
+#: app.rs
+msgid "PDF Exported"
+msgstr ""
+
+#: app.rs
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
+msgid "not analyzed yet"
+msgstr ""
+
+#: app.rs
+msgid "not written yet"
+msgstr ""
+
+#: app.rs
+msgid "its file is gone"
+msgstr ""
+
+#: app.rs
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
+msgid "Open PDF"
 msgstr ""
 
 #: app.rs
@@ -1154,11 +1222,39 @@ msgid "Format:"
 msgstr ""
 
 #: panels.rs
+msgid "TIFF compression"
+msgstr ""
+
+#: panels.rs
 msgid "Folder:"
 msgstr ""
 
 #: panels.rs
 msgid "Change…"
+msgstr ""
+
+#: panels.rs
+msgid "PDF"
+msgstr ""
+
+#: panels.rs
+msgid "Color and gray pages:"
+msgstr ""
+
+#: panels.rs
+msgid "Lossless"
+msgstr ""
+
+#: panels.rs
+msgid "JPEG quality:"
+msgstr ""
+
+#: panels.rs
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr ""
+
+#: panels.rs
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr ""
 
 #: stage.rs
@@ -1219,6 +1315,10 @@ msgstr ""
 
 #: worker.rs
 msgid "Writing"
+msgstr ""
+
+#: worker.rs
+msgid "Making the PDF"
 msgstr ""
 
 #: worker.rs

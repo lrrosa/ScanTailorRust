@@ -3869,6 +3869,7 @@ name = "scantailor-core"
 version = "0.1.2"
 dependencies = [
  "anyhow",
+ "fax",
  "flate2",
  "image",
  "log",

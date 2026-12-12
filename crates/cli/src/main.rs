@@ -1,6 +1,7 @@
 //! `scantailor-cli`: batch processing from the command line. Option names follow ScanTailor
 //! Universal's `scantailor-cli`; `--accel`, `--jobs`, `--threshold-method`, `--output-format`,
-//! `--project`, `--analyze-only`, `--gpu-info` and `--benchmark` are extensions of this port.
+//! `--project`, `--analyze-only`, `--pdf`, `--gpu-info` and `--benchmark` are extensions of this
+//! port.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,7 +19,7 @@ use scantailor_core::*;
     name = "scantailor-cli",
     version,
     about = "ScanTailor Universal (Rust port): batch post-processing of scanned pages",
-    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
+    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
 )]
 struct Cli {
     /// Input images or directories, then the output directory (unless --output-dir or
@@ -171,13 +172,29 @@ struct Cli {
     #[arg(long, value_parser = parse_with(parse_despeckle))]
     despeckle: Option<DespeckleArg>,
 
-    /// lzw | deflate | packbits | none
+    /// lzw | deflate | packbits | none | g4 (CCITT Group 4, the smallest for black-and-white
+    /// pages; color and grayscale pages get LZW)
     #[arg(long, value_parser = parse_with(TiffCompression::parse))]
     tiff_compression: Option<TiffCompression>,
 
     /// tiff | png
     #[arg(long, value_parser = parse_with(parse_format))]
     output_format: Option<OutputFormat>,
+
+    // ---- PDF
+    /// After writing, put the output files of all pages in this PDF file, in the order of the
+    /// book: black-and-white pages as CCITT Group 4, color and grayscale pages as JPEG or Flate
+    /// (--pdf-image-compression). Pages without an output file are left out, with a warning.
+    #[arg(long, value_name = "FILE", conflicts_with = "analyze_only")]
+    pdf: Option<PathBuf>,
+
+    /// jpeg | flate (lossless): how color and grayscale pages go in the PDF (default jpeg)
+    #[arg(long, value_parser = parse_with(PdfImageCompression::parse))]
+    pdf_image_compression: Option<PdfImageCompression>,
+
+    /// JPEG quality of the color and grayscale pages in the PDF, 1-100 (default 85).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
+    pdf_jpeg_quality: Option<u8>,
 
     // ---- Execution
     /// auto | cpu | gpu
@@ -425,6 +442,12 @@ impl Cli {
         if let Some(v) = self.output_format {
             out.format = v;
         }
+        if let Some(v) = self.pdf_image_compression {
+            o.pdf.image_compression = v;
+        }
+        if let Some(v) = self.pdf_jpeg_quality {
+            o.pdf.jpeg_quality = v;
+        }
     }
 }
 
@@ -580,18 +603,30 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         if cli.only_changed {
             log::info!("{} page(s) up to date, left alone", report.up_to_date.len());
         }
+        let pdf = cli.pdf.as_ref().map(|file| {
+            project
+                .export_pdf(file, None, jobs, &mut |_, _| true)
+                .with_context(|| format!("cannot write the PDF {}", file.display()))
+        });
+        if let Some(Err(e)) = &pdf {
+            log::error!("{e:#}");
+        }
+        let pdf_failed = matches!(pdf, Some(Err(_)));
         let stats = accel.stats();
         if cli.json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "outputs": report.outputs,
-                    "errors": report.errors,
-                    "up_to_date": report.up_to_date,
-                    "seconds": started.elapsed().as_secs_f64(),
-                    "accel": stats,
-                }))?
-            );
+            let mut out = serde_json::json!({
+                "outputs": report.outputs,
+                "errors": report.errors,
+                "up_to_date": report.up_to_date,
+                "seconds": started.elapsed().as_secs_f64(),
+                "accel": stats,
+            });
+            match pdf {
+                Some(Ok(r)) => out["pdf"] = serde_json::to_value(r)?,
+                Some(Err(e)) => out["pdf_error"] = format!("{e:#}").into(),
+                None => {}
+            }
+            println!("{}", serde_json::to_string_pretty(&out)?);
         } else {
             log::info!(
                 "{} page(s) written in {:.1} s; GPU operations: {}, CPU: {}, GPU fallbacks: {}",
@@ -602,7 +637,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 stats.gpu_fallbacks
             );
         }
-        if report.errors.is_empty() {
+        if report.errors.is_empty() && !pdf_failed {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE

@@ -13,7 +13,8 @@ use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
-    PageId, PageOverrides, PagePlan, ProcessingOptions, Project, SplitLayout, preview,
+    PageId, PageOverrides, PagePlan, PdfImageCompression, ProcessingOptions, Project, SplitLayout,
+    preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -87,6 +88,7 @@ impl Server {
             "preview_analysis" => self.preview_analysis(&a),
             "preview_sheet" => self.preview_sheet(&a, ctx),
             "process" => self.process(&a, ctx).map(text),
+            "export_pdf" => self.export_pdf(&a, ctx).map(text),
             _ => bail!("tool {name} is not implemented"),
         }
     }
@@ -874,6 +876,79 @@ impl Server {
             "warnings": warnings,
             "accel": self.accel.stats(),
             "outputs": outputs,
+        }))
+    }
+
+    fn export_pdf(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
+        let path = check_path(&self.allow, Path::new(&a.req::<String>("path")?))?;
+        let pages: Option<Vec<PageId>> = a
+            .get::<Vec<String>>("pages")?
+            .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
+            .transpose()?;
+        let compression: Option<String> = a.get("image_compression")?;
+        let quality: Option<u8> = a.get("jpeg_quality")?;
+        let jobs = self.jobs;
+        let p = project_mut(&mut self.project)?;
+        for id in pages.iter().flatten() {
+            p.image(id.image)?;
+        }
+        let mut options = p.options.clone();
+        if let Some(c) = compression {
+            options.pdf.image_compression = PdfImageCompression::parse(&c)
+                .with_context(|| format!("unknown image_compression {c:?}"))?;
+        }
+        if let Some(q) = quality {
+            ensure!((1..=100).contains(&q), "jpeg_quality must be 1 to 100");
+            options.pdf.jpeg_quality = q;
+        }
+        if options != p.options {
+            p.set_options(options);
+            self.dirty = true;
+        }
+        let started = Instant::now();
+        let report = p.export_pdf(&path, pages.as_deref(), jobs, &mut |done, total| {
+            ctx.progress(
+                done,
+                total,
+                &format!("put {done} of {total} pages in the PDF"),
+            );
+            ctx.check().is_ok()
+        })?;
+        let warnings: Vec<Value> = report
+            .pages
+            .iter()
+            .filter_map(|r| {
+                let w = r.warning.as_ref()?;
+                Some(json!({"page": r.page, "warning": w}))
+            })
+            .collect();
+        let skipped: Vec<Value> = report
+            .skipped
+            .iter()
+            .map(|s| json!({"page": s.page, "file": file_name(&s.file), "reason": s.reason}))
+            .collect();
+        let pages: Vec<Value> = report
+            .pages
+            .iter()
+            .map(|r| {
+                json!({
+                    "page": r.page,
+                    "file": file_name(&r.file),
+                    "encoding": r.encoding,
+                    "size": [r.width, r.height],
+                    "dpi": r.dpi,
+                    "bytes": r.bytes,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "pdf": report.path,
+            "page_count": pages.len(),
+            "bytes": report.bytes,
+            "seconds": started.elapsed().as_secs_f64(),
+            "skipped": skipped,
+            "warnings": warnings,
+            "pages": pages,
         }))
     }
 }

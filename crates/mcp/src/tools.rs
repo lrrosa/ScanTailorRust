@@ -58,10 +58,11 @@ pub fn list() -> Vec<Value> {
 pub const INSTRUCTIONS: &str = "\
 Cleans up scanned book pages with the ScanTailor Universal pipeline (Rust port): fix the \
 orientation, split two-page spreads, deskew, find the content, add margins, then write \
-black-and-white or color TIFF/PNG files.
+black-and-white or color TIFF/PNG files, and put them in one PDF.
 Typical session: new_project (or open_project) -> analyze -> preview_sheet (many pages at \
 once), list_pages, preview_analysis and preview_page to check the results -> correct them with set_page (set_pages for many pages at \
-once), set_image or set_options -> process -> save_project to keep the settings.
+once), set_image or set_options -> process -> export_pdf for a PDF of the book -> save_project \
+to keep the settings.
 Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
 Rotations are degrees clockwise, margins millimeters, content boxes [x, y, width, height] in \
 pixels of the deskewed page at the image's work_dpi.";
@@ -427,6 +428,37 @@ static TOOLS: &[Tool] = &[
             })
         },
     },
+    Tool {
+        name: "export_pdf",
+        title: "Export a PDF",
+        description: "Puts the output files of the pages, in the order of the book, in one PDF \
+            file, each page the size of its file at its resolution: black-and-white pages as \
+            CCITT Group 4, color and grayscale ones as JPEG (default) or lossless Flate. Nothing \
+            is rendered: call process first. Pages without an output file are left out and \
+            listed in skipped; warnings lists the pages whose files are out of date (see \
+            output_status in list_pages). An existing file at path is overwritten. Reports \
+            progress.",
+        read_only: false,
+        destructive: true,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "The PDF file to write."},
+                    "pages": {"type": "array", "items": page_schema(), "description": "Pages to put in the PDF (default: all)."},
+                    "image_compression": {
+                        "enum": ["jpeg", "flate"],
+                        "description": "How color and grayscale pages are stored (default: the pdf option, jpeg). Kept in the options."
+                    },
+                    "jpeg_quality": {
+                        "type": "integer", "minimum": 1, "maximum": 100,
+                        "description": "JPEG quality (default: the pdf option, 85). Kept in the options."
+                    }
+                },
+                "required": ["path"]
+            })
+        },
+    },
 ];
 
 /// The arguments of `set_page`, also those of each item of `set_pages`.
@@ -657,7 +689,18 @@ fn options_schema() -> Value {
                     "white_margins": {"type": "boolean", "description": "Color/grayscale pages: paint everything outside the content white."},
                     "normalize_illumination": {"type": "boolean", "description": "Color/grayscale and mixed pages: even out the lighting (needs white_margins)."},
                     "format": {"enum": ["tiff", "png"]},
-                    "tiff_compression": {"enum": ["lzw", "deflate", "packbits", "none"]}
+                    "tiff_compression": {
+                        "enum": ["lzw", "deflate", "packbits", "none", "g4"],
+                        "description": "g4: CCITT Group 4, the smallest files for black-and-white pages; color and grayscale pages get lzw (default lzw)."
+                    }
+                }
+            },
+            "pdf": {
+                "type": "object",
+                "description": "The PDF of export_pdf.",
+                "properties": {
+                    "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate. Black-and-white pages are always CCITT Group 4."},
+                    "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 85."}
                 }
             }
         }

@@ -21,6 +21,7 @@ use crate::accel::Accelerator;
 use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, OutputImage, SourceImage};
 use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
+use crate::pdf::{self, PdfReport, PdfSkipped, PdfSource, SkipCause};
 use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
@@ -1561,6 +1562,109 @@ impl Project {
             });
         }
         Ok(records)
+    }
+
+    // ---- PDF ------------------------------------------------------------------------------
+
+    /// The pages (of `pages` only, when given) whose output files exist, in the order of the
+    /// book, for [`pdf::write_pdf`]; and those left out: pages not written yet, and images not
+    /// analyzed yet (their pages are not known). A file that may not be the one the current
+    /// settings give is taken, with a warning.
+    pub fn pdf_sources(&self, pages: Option<&[PageId]>) -> (Vec<PdfSource>, Vec<PdfSkipped>) {
+        let wanted = |id: PageId| pages.is_none_or(|ps| ps.contains(&id));
+        let files = self.output_files();
+        let mut sources = Vec::new();
+        let mut skipped = Vec::new();
+        for (i, img) in self.images.iter().enumerate() {
+            let id = PageId {
+                image: i,
+                sub: SubPage::Single,
+            };
+            if img.analysis.is_none() && pages.is_none_or(|ps| ps.iter().any(|p| p.image == i)) {
+                skipped.push(PdfSkipped {
+                    page: id,
+                    file: img.path.clone(),
+                    cause: SkipCause::NotAnalyzed,
+                    reason: "not analyzed yet".into(),
+                });
+            }
+        }
+        for plan in self.plan().into_iter().filter(|p| wanted(p.id)) {
+            let file = files.path(plan.id);
+            let status = files.status(&plan);
+            if !file.is_file() {
+                let (cause, reason) = match status {
+                    OutputStatus::NotWritten => (SkipCause::NotWritten, "not written yet"),
+                    _ => (SkipCause::FileGone, "its output file is gone"),
+                };
+                skipped.push(PdfSkipped {
+                    page: plan.id,
+                    file,
+                    cause,
+                    reason: reason.into(),
+                });
+                continue;
+            }
+            let warning = match status {
+                OutputStatus::Outdated => {
+                    Some("written with other settings: the file is out of date")
+                }
+                OutputStatus::NotWritten => {
+                    Some("not written from this project: the file may come from other settings")
+                }
+                OutputStatus::Missing | OutputStatus::UpToDate => None,
+            };
+            sources.push(PdfSource {
+                page: plan.id,
+                file,
+                warning: warning.map(String::from),
+            });
+        }
+        skipped.sort_by_key(|s| s.page);
+        (sources, skipped)
+    }
+
+    /// Writes the output files of the pages (of `pages` only, when given) to the PDF file
+    /// `path`, in the order of the book, with [`ProcessingOptions::pdf`]; the pages without an
+    /// output file are left out, with a warning ([`Project::pdf_sources`]). `progress` is that
+    /// of [`pdf::write_pdf`].
+    pub fn export_pdf(
+        &self,
+        path: &Path,
+        pages: Option<&[PageId]>,
+        jobs: usize,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<PdfReport> {
+        let (sources, mut skipped) = self.pdf_sources(pages);
+        for s in &skipped {
+            log::warn!("{}: {}; left out of the PDF", s.page, s.reason);
+        }
+        for s in &sources {
+            if let Some(w) = &s.warning {
+                log::warn!("{}: {w}", s.page);
+            }
+        }
+        if sources.is_empty() {
+            bail!("no page has an output file yet: write the pages before making a PDF");
+        }
+        let mut report = pdf::write_pdf(
+            &sources,
+            path,
+            &self.options.pdf,
+            self.options.output.dpi,
+            jobs,
+            progress,
+        )?;
+        skipped.append(&mut report.skipped);
+        skipped.sort_by_key(|s| s.page);
+        report.skipped = skipped;
+        log::info!(
+            "{} page(s) written to {} ({} KiB)",
+            report.pages.len(),
+            path.display(),
+            report.bytes.div_ceil(1024)
+        );
+        Ok(report)
     }
 }
 

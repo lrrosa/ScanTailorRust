@@ -3,8 +3,8 @@
 use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, Ui};
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
-    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, SplitLayout,
-    ThresholdMethod, TiffCompression, VAlign,
+    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, PdfImageCompression,
+    SplitLayout, ThresholdMethod, TiffCompression, VAlign,
 };
 
 use crate::doc::Doc;
@@ -18,6 +18,8 @@ pub enum Action {
     WriteChanged,
     WritePages(Vec<PageId>),
     ChooseOutputDir,
+    /// Put the written pages in a PDF file.
+    ExportPdf,
 }
 
 const MM_PER_INCH: f64 = 25.4;
@@ -752,6 +754,7 @@ fn compression_name(c: TiffCompression) -> &'static str {
         TiffCompression::Deflate => "Deflate",
         TiffCompression::Packbits => "PackBits",
         TiffCompression::None => tr!("None"),
+        TiffCompression::G4 => "CCITT G4",
     }
 }
 
@@ -936,16 +939,27 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         if o.format == OutputFormat::Tiff {
             ComboBox::from_id_salt("compression")
                 .selected_text(compression_name(o.tiff_compression))
-                .width(80.0)
+                .width(90.0)
                 .show_ui(ui, |ui| {
                     for c in [
                         TiffCompression::Lzw,
                         TiffCompression::Deflate,
                         TiffCompression::Packbits,
                         TiffCompression::None,
+                        TiffCompression::G4,
                     ] {
-                        ui.selectable_value(&mut o.tiff_compression, c, compression_name(c));
+                        let r =
+                            ui.selectable_value(&mut o.tiff_compression, c, compression_name(c));
+                        if c == TiffCompression::G4 {
+                            r.on_hover_text(g4_tip());
+                        }
                     }
+                })
+                .response
+                .on_hover_text(if o.tiff_compression == TiffCompression::G4 {
+                    g4_tip()
+                } else {
+                    tr!("TIFF compression")
                 });
         }
     });
@@ -966,5 +980,48 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     if doc.batch.is_none() && ui.button(tr!("Write all pages")).clicked() {
         action = Some(Action::WriteAll);
     }
+
+    section(ui, tr!("PDF"));
+    let mut pdf = doc.project.options.pdf;
+    ui.horizontal(|ui| {
+        ui.label(tr!("Color and gray pages:"));
+        ui.radio_value(
+            &mut pdf.image_compression,
+            PdfImageCompression::Jpeg,
+            "JPEG",
+        );
+        ui.radio_value(
+            &mut pdf.image_compression,
+            PdfImageCompression::Flate,
+            tr!("Lossless"),
+        );
+    });
+    ui.add_enabled_ui(pdf.image_compression == PdfImageCompression::Jpeg, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tr!("JPEG quality:"));
+            ui.add(Slider::new(&mut pdf.jpeg_quality, 10..=100));
+        });
+    });
+    if pdf != doc.project.options.pdf {
+        doc.set_options(|o| o.pdf = pdf);
+    }
+    ui.small(tr!(
+        "The written pages, in the order of the book; black-and-white pages as CCITT G4. \
+         Pages not written yet are left out."
+    ));
+    if ui
+        .add_enabled(doc.batch.is_none(), egui::Button::new(tr!("Export PDF…")))
+        .clicked()
+    {
+        action = Some(Action::ExportPdf);
+    }
     action
+}
+
+/// What CCITT G4 compression does, for its tooltips.
+fn g4_tip() -> &'static str {
+    tr!(
+        "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages \
+         are written with LZW."
+    )
 }

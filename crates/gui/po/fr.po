@@ -957,3 +957,80 @@ msgstr "Annulation"
 
 msgid "internal error (see the log)"
 msgstr "erreur interne (voir le journal)"
+
+msgid "Making the PDF"
+msgstr "Création du PDF"
+
+msgid "TIFF compression"
+msgstr "Compression TIFF"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "Pages en couleur et en gris :"
+
+msgid "Lossless"
+msgstr "Sans perte"
+
+msgid "JPEG quality:"
+msgstr "Qualité JPEG :"
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "Les pages écrites, dans l'ordre du livre ; celles en noir et blanc en CCITT G4. Les pages pas encore écrites sont omises."
+
+msgid "Export PDF…"
+msgstr "Exporter en PDF…"
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Groupe 4 : les fichiers les plus petits pour les pages en noir et blanc. Les pages en couleur et en niveaux de gris sont écrites en LZW."
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "Réunir les pages écrites dans un fichier PDF, dans l'ordre du livre"
+
+msgid "Export PDF"
+msgstr "Exporter en PDF"
+
+msgid "PDF document"
+msgstr "Document PDF"
+
+msgid "The PDF export was cancelled."
+msgstr "L'export en PDF a été annulé."
+
+msgid "Cannot export the PDF: {error}"
+msgstr "Impossible d'exporter le PDF : {error}"
+
+msgid "PDF Exported"
+msgstr "PDF exporté"
+
+msgid "not analyzed yet"
+msgstr "pas encore analysée"
+
+msgid "not written yet"
+msgstr "pas encore écrite"
+
+msgid "its file is gone"
+msgstr "son fichier a disparu"
+
+msgid "Open PDF"
+msgstr "Ouvrir le PDF"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "{n} page exportée vers {path}"
+msgstr[1] "{n} pages exportées vers {path}"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n} page dans {file} ({size} Mo), créé en {seconds} s."
+msgstr[1] "{n} pages dans {file} ({size} Mo), créé en {seconds} s."
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "{n} page omise :"
+msgstr[1] "{n} pages omises :"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "{n} page écrite avant les dernières modifications, ou pas depuis ce projet :"
+msgstr[1] "{n} pages écrites avant les dernières modifications, ou pas depuis ce projet :"

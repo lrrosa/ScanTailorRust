@@ -5,6 +5,7 @@ use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};
 use serde::{Deserialize, Serialize};
 
 use crate::io::{Dpi, OutputFormat, TiffCompression};
+use crate::pdf::PdfOptions;
 
 /// Stage 1, "Fix Orientation": rotation by a multiple of 90 degrees.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,6 +368,8 @@ pub struct ProcessingOptions {
     pub content: ContentOptions,
     pub page_layout: LayoutOptions,
     pub output: OutputOptions,
+    /// The PDF made of the output files ([`crate::pdf`]); not part of the output files.
+    pub pdf: PdfOptions,
 }
 
 impl Default for ProcessingOptions {
@@ -382,6 +385,7 @@ impl Default for ProcessingOptions {
             content: ContentOptions::default(),
             page_layout: LayoutOptions::default(),
             output: OutputOptions::default(),
+            pdf: PdfOptions::default(),
         }
     }
 }

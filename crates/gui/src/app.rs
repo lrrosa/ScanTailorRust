@@ -12,10 +12,11 @@ use eframe::egui::{
     Sense, Stroke, Ui, ViewportCommand, pos2, vec2,
 };
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
+use scantailor_core::pdf::SkipCause;
 use scantailor_core::project::{NewerProjectVersion, PROJECT_VERSION};
 use scantailor_core::{
-    AccelMode, Accelerator, BatchReport, Dpi, OutputStatus, PageId, ProcessingOptions, Project,
-    SubPage,
+    AccelMode, Accelerator, BatchReport, Dpi, OutputStatus, PageId, PdfReport, ProcessingOptions,
+    Project, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -222,6 +223,8 @@ enum Dialog {
         cancelled: bool,
         elapsed: Duration,
     },
+    /// A PDF written.
+    Pdf(PdfReport, Duration),
     Log,
     Error(String),
 }
@@ -616,6 +619,21 @@ impl App {
                     doc.set_output_dir(dir);
                 }
             }
+            Action::ExportPdf => {
+                let mut d = rfd::FileDialog::new()
+                    .set_title(tr!("Export PDF"))
+                    .add_filter(tr!("PDF document"), &["pdf"])
+                    .set_file_name(format!("{}.pdf", doc.name()));
+                if doc.project.output_dir.is_dir() {
+                    d = d.set_directory(&doc.project.output_dir);
+                }
+                if let Some(mut path) = d.save_file() {
+                    if path.extension().is_none() {
+                        path.set_extension("pdf");
+                    }
+                    doc.start_pdf(&self.workers, path, self.jobs);
+                }
+            }
         }
     }
 
@@ -641,12 +659,31 @@ impl App {
         let replies = self.workers.poll();
         let mut errors = Vec::new();
         let mut report = None;
+        let mut pdf = None;
         if let Some(doc) = &mut self.doc {
             errors.extend(replies.into_iter().filter_map(|r| doc.on_reply(r)));
             report = doc.last_report.take();
+            pdf = doc.last_pdf.take();
         }
         for e in errors {
             self.error(e);
+        }
+        if let Some(done) = pdf {
+            match done.result {
+                Ok(r) => {
+                    self.message(trn!(
+                        "Exported {n} page to {path}",
+                        "Exported {n} pages to {path}",
+                        r.pages.len(),
+                        path = done.path.display()
+                    ));
+                    if self.shot.is_none() {
+                        self.dialog = Some(Dialog::Pdf(r, done.elapsed));
+                    }
+                }
+                Err(_) if done.cancelled => self.message(tr!("The PDF export was cancelled.")),
+                Err(e) => self.fail(tr!("Cannot export the PDF: {error}", error = e)),
+            }
         }
         if let Some((report, cancelled, elapsed)) = report {
             let seconds = i18n::decimal(elapsed.as_secs_f64(), 1);
@@ -980,6 +1017,16 @@ impl App {
                         .clicked()
                     {
                         self.save(true);
+                    }
+                    ui.separator();
+                    if ui
+                        .add_enabled(idle, item(tr!("Export PDF…"), None))
+                        .on_hover_text(tr!(
+                            "Put the written pages in one PDF file, in the order of the book"
+                        ))
+                        .clicked()
+                    {
+                        self.on_action(Action::ExportPdf);
                     }
                     ui.separator();
                     if ui.add(item(tr!("Quit"), Some(shortcut(Key::Q)))).clicked() {
@@ -1319,6 +1366,7 @@ impl App {
                 cancelled,
                 elapsed,
             } => self.report_dialog(ctx, report, cancelled, elapsed),
+            Dialog::Pdf(report, elapsed) => pdf_dialog(ctx, report, elapsed),
             Dialog::Log => self.log_dialog(ctx),
             Dialog::Error(text) => error_dialog(ctx, text),
         };
@@ -1968,6 +2016,88 @@ fn up_to_date_dialog(ctx: &Context) -> Option<Dialog> {
     (!ok && !r.should_close()).then_some(Dialog::UpToDate)
 }
 
+/// What a PDF export did: the pages in it, those left out and why, those that may be out of
+/// date.
+fn pdf_dialog(ctx: &Context, report: PdfReport, elapsed: Duration) -> Option<Dialog> {
+    let mut open = true;
+    let mut close = false;
+    egui::Window::new(tr!("PDF Exported"))
+        .id(egui::Id::unique("pdf report"))
+        .collapsible(false)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .default_width(460.0)
+        .open(&mut open)
+        .show(ctx, |ui| {
+            ui.label(trn!(
+                "{n} page in {file} ({size} MB), made in {seconds} s.",
+                "{n} pages in {file} ({size} MB), made in {seconds} s.",
+                report.pages.len(),
+                file = report.path.display(),
+                size = i18n::decimal(report.bytes as f64 / 1e6, 1),
+                seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
+            ));
+            if !report.skipped.is_empty() {
+                ui.add_space(6.0);
+                ui.colored_label(
+                    WARNING,
+                    trn!(
+                        "{n} page left out:",
+                        "{n} pages left out:",
+                        report.skipped.len()
+                    ),
+                );
+                ScrollArea::vertical()
+                    .id_salt("left out")
+                    .max_height(160.0)
+                    .show(ui, |ui| {
+                        for s in &report.skipped {
+                            let why = match s.cause {
+                                SkipCause::NotAnalyzed => tr!("not analyzed yet").to_string(),
+                                SkipCause::NotWritten => tr!("not written yet").to_string(),
+                                SkipCause::FileGone => tr!("its file is gone").to_string(),
+                                SkipCause::Unreadable => s.reason.clone(),
+                            };
+                            ui.label(format!("{}: {why}", s.page));
+                        }
+                    });
+            }
+            let stale: Vec<String> = report
+                .pages
+                .iter()
+                .filter(|p| p.warning.is_some())
+                .map(|p| p.page.to_string())
+                .collect();
+            if !stale.is_empty() {
+                ui.add_space(6.0);
+                ui.colored_label(
+                    WARNING,
+                    trn!(
+                        "{n} page written before the last changes, or not from this project:",
+                        "{n} pages written before the last changes, or not from this project:",
+                        stale.len()
+                    ),
+                );
+                ScrollArea::vertical()
+                    .id_salt("stale")
+                    .max_height(120.0)
+                    .show(ui, |ui| ui.label(stale.join(", ")));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Open PDF")).clicked() {
+                    open_folder(&report.path);
+                }
+                if let Some(dir) = report.path.parent()
+                    && ui.button(tr!("Open Folder")).clicked()
+                {
+                    open_folder(dir);
+                }
+                close = ui.button(tr!("Close")).clicked();
+            });
+        });
+    (open && !close).then_some(Dialog::Pdf(report, elapsed))
+}
+
 fn error_dialog(ctx: &Context, text: String) -> Option<Dialog> {
     let mut ok = false;
     let r = egui::Modal::new(egui::Id::unique("error")).show(ctx, |ui| {
@@ -1981,6 +2111,7 @@ fn error_dialog(ctx: &Context, text: String) -> Option<Dialog> {
     (!ok && !r.should_close()).then_some(Dialog::Error(text))
 }
 
+/// Opens a folder, or a file with the program the system has for it.
 fn open_folder(path: &Path) {
     let program = if cfg!(windows) {
         "explorer"

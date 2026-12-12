@@ -76,9 +76,22 @@ The stages are the ones of ScanTailor:
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
    despeckling) or color/grayscale (white margins, illumination normalization), written as TIFF
-   (LZW, Deflate, PackBits or uncompressed; bilevel pages as 1 bit) or PNG, with the resolution
-   recorded. Areas of a page can be filled with white or another color (stains, punch holes,
-   stamps).
+   (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages; bilevel
+   pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled with
+   white or another color (stains, punch holes, stamps).
+
+The written pages can then be put in one PDF, in the order of the book (`--pdf` in the CLI,
+`export_pdf` in the MCP server, File > Export PDF in the GUI). Each page is an image the size of
+its file at its resolution: black-and-white pages as CCITT Group 4 (`CCITTFaxDecode`), color and
+grayscale pages as JPEG (`DCTDecode`, quality 85 by default) or lossless Flate. Nothing is
+rendered again: a G4 TIFF goes into the PDF as it is, other files are decoded and encoded once,
+and the file is written page by page. Pages without an output file are left out, with a
+warning; pages written before their last changes are included, with a warning.
+
+With `--tiff-compression=g4`, a black-and-white page at 600 DPI takes about 40% of its LZW size:
+67 to 91 KB instead of 150 to 226 KB on six pages of a typeset book (2420 x 4240 pixels). The
+files open in libtiff (and so in most programs) with the same pixels. Color and grayscale pages,
+which G4 cannot hold, are written with LZW.
 
 Only the pages whose settings, analysis, layout or input changed since they were last written
 need to be written again: `--only-changed` in the CLI, `only_changed` in the MCP `process`
@@ -245,7 +258,9 @@ the progress and the GPU in use at the bottom.
   found in their text nor set by hand: often a scan in the wrong orientation.
 - **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
   pages (stage 6), in the background, with progress and a Cancel button. Tools > Write Changed
-  Pages writes only the pages never written, or changed since.
+  Pages writes only the pages never written, or changed since. File > Export PDF (or the button
+  in the PDF section of the Output stage, where JPEG or lossless and the JPEG quality are
+  chosen) puts the written pages in one PDF, in the background too.
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
   prepared by an agent and checked in the GUI, or the other way round.
 
@@ -321,6 +336,7 @@ scantailor-cli scans/ out/
 scantailor-cli --layout=2 --margins=5 --output-dpi=600 scans/*.tif out/
 scantailor-cli --color-mode=color_grayscale --normalize-illumination scans/ out/
 scantailor-cli --analyze-only --json scans/ out/
+scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/
 scantailor-cli --project=book.json --output-project=book.json
 ```
 
@@ -332,7 +348,8 @@ never overwrites its input.
 The options follow upstream's `scantailor-cli` (`--layout`, `--deskew`, `--rotate`,
 `--content-box`, `--margins-*`, `--alignment-*`, `--dpi`, `--output-dpi`, `--color-mode`,
 `--threshold`, `--despeckle`, `--tiff-compression`, ...); `scantailor-cli --help` lists them.
-Additions:
+`--tiff-compression` also takes `g4` (CCITT Group 4 for black-and-white pages, LZW for the
+others). Additions:
 
 | Option | |
 |---|---|
@@ -345,6 +362,8 @@ Additions:
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
+| `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
+| `--pdf-image-compression jpeg\|flate`, `--pdf-jpeg-quality <1-100>` | How color and grayscale pages go in the PDF (default JPEG at 85); black-and-white pages are always CCITT Group 4 |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
 
 ### Project files
@@ -375,7 +394,9 @@ detection finds), `margins`, `color_mode`, `threshold_adjustment` and `fill_zone
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
 color is left out, in pixels of the deskewed page like `content_box`). `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
-be `original`.
+be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
+`g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`) and `jpeg_quality` for the
+PDF export.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line.
@@ -402,10 +423,11 @@ one project open and offers these tools:
 | `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
 | `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
+| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings` |
 
-Long operations (`analyze`, `process`) report progress notifications when the client asks for
-them and stop when the request is cancelled. Tool calls run one at a time; pings are answered
-while they run. Errors are tool results with `isError`, so that the agent can correct itself.
+Long operations (`analyze`, `process`, `export_pdf`) report progress notifications when the
+client asks for them and stop when the request is cancelled. Tool calls run one at a time; pings
+are answered while they run. Errors are tool results with `isError`, so that the agent can correct itself.
 
 Register it as a stdio server. `scantailor-mcp --register claude` (Claude Code, for all your
 projects) or `--register codex` (OpenAI Codex) does it, with the path of the program and the
@@ -452,7 +474,7 @@ not on where symbolic links point.
 
 A typical session: `new_project` → `analyze` → `preview_sheet`, `list_pages`,
 `preview_analysis` and `preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
-correct → `process` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
+correct → `process` → `export_pdf` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
 (`0`, `3L`, `3R`).
 
 ## GPU
@@ -498,7 +520,7 @@ Not ported yet:
 - dewarping, and picture zones (so the mixed mode is rendered as color/grayscale);
 - fill zones drawn as polygons in the GUI (it draws rectangles; polygons come from the project
   file or the MCP server), and fill colors picked from the page;
-- multi-page TIFF and PDF input (the first page of a TIFF is read) and CCITT G4 output;
+- multi-page TIFF and PDF input (the first page of a TIFF is read);
 - `--start-filter` / `--end-filter`.
 
 Differences:
@@ -529,6 +551,8 @@ Differences:
   and specks far from the text are left out.
 - The output files record what they were made from, so that only the pages changed since can be
   written again.
+- The written pages can be exported to one PDF (black and white as CCITT Group 4), which upstream
+  does not do; the image of each page goes in without being drawn again.
 - The orientation of each image is found in its text (see [Pipeline](#pipeline)); upstream
   detects none. The images whose width/height differs by more than 20% from the median of all,
   and whose orientation was neither found nor set by hand, are reported (CLI, MCP, and in the

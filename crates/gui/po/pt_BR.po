@@ -954,3 +954,80 @@ msgstr "Segure Ctrl e arraste sobre a página para adicionar uma; clique com o b
 
 msgid "Remove the areas of this page"
 msgstr "Remover as áreas desta página"
+
+msgid "Making the PDF"
+msgstr "Gerando o PDF"
+
+msgid "TIFF compression"
+msgstr "Compressão TIFF"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Color and gray pages:"
+msgstr "Páginas coloridas e em cinza:"
+
+msgid "Lossless"
+msgstr "Sem perda"
+
+msgid "JPEG quality:"
+msgstr "Qualidade do JPEG:"
+
+msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr "As páginas gravadas, na ordem do livro; as em preto e branco como CCITT G4. Páginas ainda não gravadas ficam de fora."
+
+msgid "Export PDF…"
+msgstr "Exportar PDF…"
+
+msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
+msgstr "CCITT Grupo 4: os menores arquivos para páginas em preto e branco. Páginas coloridas e em tons de cinza são gravadas com LZW."
+
+msgid "Put the written pages in one PDF file, in the order of the book"
+msgstr "Juntar as páginas gravadas em um arquivo PDF, na ordem do livro"
+
+msgid "Export PDF"
+msgstr "Exportar PDF"
+
+msgid "PDF document"
+msgstr "Documento PDF"
+
+msgid "The PDF export was cancelled."
+msgstr "A exportação do PDF foi cancelada."
+
+msgid "Cannot export the PDF: {error}"
+msgstr "Não foi possível exportar o PDF: {error}"
+
+msgid "PDF Exported"
+msgstr "PDF exportado"
+
+msgid "not analyzed yet"
+msgstr "ainda não analisada"
+
+msgid "not written yet"
+msgstr "ainda não gravada"
+
+msgid "its file is gone"
+msgstr "o arquivo dela sumiu"
+
+msgid "Open PDF"
+msgstr "Abrir PDF"
+
+msgid "Exported {n} page to {path}"
+msgid_plural "Exported {n} pages to {path}"
+msgstr[0] "{n} página exportada para {path}"
+msgstr[1] "{n} páginas exportadas para {path}"
+
+msgid "{n} page in {file} ({size} MB), made in {seconds} s."
+msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
+msgstr[0] "{n} página em {file} ({size} MB), gerado em {seconds} s."
+msgstr[1] "{n} páginas em {file} ({size} MB), gerado em {seconds} s."
+
+msgid "{n} page left out:"
+msgid_plural "{n} pages left out:"
+msgstr[0] "{n} página deixada de fora:"
+msgstr[1] "{n} páginas deixadas de fora:"
+
+msgid "{n} page written before the last changes, or not from this project:"
+msgid_plural "{n} pages written before the last changes, or not from this project:"
+msgstr[0] "{n} página gravada antes das últimas alterações, ou não por este projeto:"
+msgstr[1] "{n} páginas gravadas antes das últimas alterações, ou não por este projeto:"

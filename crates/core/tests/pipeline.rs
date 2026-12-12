@@ -679,3 +679,94 @@ fn only_changed_pages_are_written_again() {
             .all(|p| project.output_status(p) == OutputStatus::Outdated)
     );
 }
+
+/// A PDF of the written pages, in the order of the book: the pages not written, not analyzed or
+/// whose files are gone are left out, those written before their last changes go in with a
+/// warning. The settings of the PDF do not make the output files out of date.
+#[test]
+fn pdf_of_the_written_pages() {
+    use scantailor_core::pdf::SkipCause;
+    let tmp = TempDir::new("pdf");
+    let inputs: Vec<PathBuf> = ["a.png", "b.png", "c.png"]
+        .iter()
+        .map(|n| write_spread(&tmp.0, n, 150, 0.5, false))
+        .collect();
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(150);
+    options.output.tiff_compression = TiffCompression::G4;
+    // The sizes of the pages do not depend on the analysis of the others.
+    options.page_layout.match_layout = false;
+    let mut project = Project::new(&inputs, &tmp.0.join("out"), options);
+    let accel = Accelerator::cpu();
+    let id = |image, sub| PageId { image, sub };
+    let (a_left, a_right) = (id(0, SubPage::Left), id(0, SubPage::Right));
+    let (b_left, b_right) = (id(1, SubPage::Left), id(1, SubPage::Right));
+    assert!(project.analyze(&accel, Some(&[0, 1]), false, 1).is_empty());
+    let report = project.process(&accel, Some(&[a_left, a_right, b_right]), false, 1);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(
+        project.images[2].analysis.is_some(),
+        "process analyzes every image"
+    );
+    project.images[2].analysis = None;
+
+    let mut pdf_options = project.options.clone();
+    pdf_options.pdf.jpeg_quality = 50;
+    project.set_options(pdf_options);
+    assert_eq!(
+        project.output_status(&project.plan_for(a_left).unwrap()),
+        OutputStatus::UpToDate
+    );
+    let o = PageOverrides {
+        threshold_adjustment: Some(20),
+        ..Default::default()
+    };
+    project.set_page_overrides(a_right, o).unwrap();
+    std::fs::remove_file(project.output_path(b_right)).unwrap();
+
+    let file = tmp.0.join("book.pdf");
+    let mut calls = 0;
+    let report = project
+        .export_pdf(&file, None, 2, &mut |_, _| {
+            calls += 1;
+            true
+        })
+        .unwrap();
+    assert!(calls >= 2);
+    let pages: Vec<PageId> = report.pages.iter().map(|p| p.page).collect();
+    assert_eq!(pages, [a_left, a_right]);
+    assert!(report.pages.iter().all(|p| p.encoding == "ccitt_g4"));
+    assert_eq!(report.pages[0].warning, None);
+    assert!(report.pages[1].warning.is_some(), "a_right is out of date");
+    let skipped: Vec<(PageId, SkipCause)> =
+        report.skipped.iter().map(|s| (s.page, s.cause)).collect();
+    assert_eq!(
+        skipped,
+        [
+            (b_left, SkipCause::NotWritten),
+            (b_right, SkipCause::FileGone),
+            (id(2, SubPage::Single), SkipCause::NotAnalyzed),
+        ]
+    );
+    let bytes = std::fs::read(&file).unwrap();
+    assert_eq!(bytes.len() as u64, report.bytes);
+    let text = String::from_utf8_lossy(&bytes);
+    assert_eq!(text.matches("/Type /Page ").count(), 2);
+    assert_eq!(text.matches("/Filter /CCITTFaxDecode").count(), 2);
+    // The G4 data of the files goes in as it is: a page 2 x 150 DPI = 2 points per 3 pixels.
+    let size = report.pages[0].width as f64 * 72.0 / 150.0;
+    assert!(text.contains(&format!("/MediaBox [0 0 {}", (size * 1e4).round() / 1e4)));
+
+    // Only some pages; none written is an error, and no file is left.
+    let only = project
+        .export_pdf(&file, Some(&[a_right]), 1, &mut |_, _| true)
+        .unwrap();
+    assert_eq!(only.pages.len(), 1);
+    let none = tmp.0.join("none.pdf");
+    assert!(
+        project
+            .export_pdf(&none, Some(&[b_left]), 1, &mut |_, _| true)
+            .is_err()
+    );
+    assert!(!none.exists());
+}

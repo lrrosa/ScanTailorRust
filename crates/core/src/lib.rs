@@ -7,6 +7,7 @@ pub mod debug;
 pub mod geometry;
 pub mod io;
 pub mod params;
+pub mod pdf;
 pub mod preview;
 pub mod project;
 pub mod sample;
@@ -19,6 +20,7 @@ pub use params::{
     LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions, ThresholdSettings,
     VAlign,
 };
+pub use pdf::{PdfImageCompression, PdfOptions, PdfReport};
 pub use project::{
     AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, InkOutside,
     OrientationSource, OutputFiles, OutputRecord, OutputStatus, PageAnalysis, PageId,

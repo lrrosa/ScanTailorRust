@@ -283,6 +283,9 @@ pub enum TiffCompression {
     Deflate,
     Packbits,
     None,
+    /// CCITT Group 4 (T.6) for black-and-white pages, the smallest lossless encoding of them;
+    /// color and grayscale pages, which it cannot hold, are written with LZW.
+    G4,
 }
 
 impl TiffCompression {
@@ -292,9 +295,50 @@ impl TiffCompression {
             "deflate" => Some(Self::Deflate),
             "packbits" => Some(Self::Packbits),
             "none" => Some(Self::None),
+            "g4" | "ccitt" | "ccittg4" | "ccitt_g4" | "group4" | "fax4" | "t6" => Some(Self::G4),
             _ => None,
         }
     }
+
+    /// The compression `img` is written with: G4 only holds black-and-white images up to
+    /// 65535 pixels wide, the others get LZW.
+    pub fn for_image(self, img: &OutputImage) -> TiffCompression {
+        match (self, img) {
+            (Self::G4, OutputImage::Bilevel(b)) if b.width() <= G4_MAX_WIDTH => Self::G4,
+            (Self::G4, _) => Self::Lzw,
+            (c, _) => c,
+        }
+    }
+}
+
+/// The widest image the CCITT encoder takes, pixels.
+pub const G4_MAX_WIDTH: u32 = u16::MAX as u32;
+
+/// Encodes a black-and-white image with CCITT Group 4 (ITU-T T.6, `K < 0` in PDF): the data of
+/// a TIFF strip with `Compression` 4 and `FillOrder` 1, or of a PDF `CCITTFaxDecode` stream. The
+/// first run of each line is white (TIFF `WhiteIsZero`, PDF `BlackIs1 false`), and the data ends
+/// with an EOFB.
+pub fn encode_g4(img: &BinaryImage) -> Result<Vec<u8>> {
+    use fax::{Color, VecWriter, encoder::Encoder};
+    let width = img.width();
+    if width > G4_MAX_WIDTH {
+        bail!("CCITT G4 cannot encode an image {width} pixels wide (65535 at most)");
+    }
+    let mut enc = Encoder::new(VecWriter::new());
+    for y in 0..img.height() {
+        let line = img.line(y);
+        let pels = (0..width).map(|x| {
+            if line[(x / 32) as usize] & (1u32 << (31 - x % 32)) != 0 {
+                Color::Black
+            } else {
+                Color::White
+            }
+        });
+        // VecWriter cannot fail.
+        let Ok(()) = enc.encode_line(pels, width as u16);
+    }
+    let Ok(writer) = enc.finish();
+    Ok(writer.finish())
 }
 
 /// A rendered output page.
@@ -495,7 +539,12 @@ fn write_tiff<W: Write + Seek>(
         OutputImage::Rgb(c) => (c.data().to_vec(), 3, 8, 2),   // RGB
     };
     let row_bytes = (width as usize * samples as usize * bits as usize).div_ceil(8);
+    let compression = compression.for_image(img);
     let (data, comp_tag) = match compression {
+        TiffCompression::G4 => match img {
+            OutputImage::Bilevel(b) => (encode_g4(b)?, 4u16),
+            _ => unreachable!("G4 is only used for black-and-white images"),
+        },
         TiffCompression::None => (raw, 1u16),
         TiffCompression::Packbits => (packbits(&raw, row_bytes), 32773),
         TiffCompression::Lzw => (
@@ -523,6 +572,11 @@ fn write_tiff<W: Write + Seek>(
     }
     dir.write_tag(Tag::Compression, comp_tag)?;
     dir.write_tag(Tag::PhotometricInterpretation, photometric)?;
+    if compression == TiffCompression::G4 {
+        // The most significant bit first, and no uncompressed mode (T6Options).
+        dir.write_tag(Tag::FillOrder, 1u16)?;
+        dir.write_tag(Tag::Unknown(293), 0u32)?;
+    }
     dir.write_tag(Tag::StripOffsets, offset as u32)?;
     dir.write_tag(Tag::SamplesPerPixel, samples)?;
     dir.write_tag(Tag::RowsPerStrip, height)?;
@@ -596,7 +650,7 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -618,6 +672,7 @@ mod tests {
             (OutputFormat::Tiff, TiffCompression::Packbits),
             (OutputFormat::Tiff, TiffCompression::Deflate),
             (OutputFormat::Tiff, TiffCompression::None),
+            (OutputFormat::Tiff, TiffCompression::G4),
         ] {
             let p = dir.join(format!("b-{comp:?}.{}", fmt.extension()));
             save_image(
@@ -647,6 +702,108 @@ mod tests {
         .unwrap();
         assert_eq!(load_image(&p).unwrap().gray, g);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A black-and-white test image: text-like blocks, lines, noise, runs across word
+    /// boundaries and black at both edges.
+    pub(crate) fn busy_bilevel(width: u32, height: u32, seed: u64) -> BinaryImage {
+        let mut b = BinaryImage::new(width, height);
+        let mut state = seed | 1;
+        let mut rand = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for y in 0..height {
+            for x in 0..width {
+                let glyph = (y % 23) < 11 && (x % 17) < 9 && (x / 17 + y / 23) % 5 != 0;
+                let rule = y == height / 2 || x == width / 3;
+                let edge = x == 0 || x + 1 == width;
+                let noise = rand() % 97 == 0;
+                b.set(x, y, glyph ^ rule ^ edge ^ noise);
+            }
+        }
+        b
+    }
+
+    fn tiff_tag(path: &Path, tag: tiff::tags::Tag) -> Option<u32> {
+        let mut dec = tiff::decoder::Decoder::new(BufReader::new(File::open(path).ok()?)).ok()?;
+        dec.find_tag_unsigned(tag).ok().flatten()
+    }
+
+    /// G4 files decode back to the same pixels and carry the tags readers expect; images of any
+    /// width, all white or all black, survive it.
+    #[test]
+    fn g4_roundtrip() {
+        use tiff::tags::Tag;
+        let dir = std::env::temp_dir().join(format!("st-io-g4-{}", std::process::id()));
+        let mut images = vec![
+            BinaryImage::new(1, 1),
+            BinaryImage::filled(33, 5, scantailor_imageproc::BWColor::Black),
+            BinaryImage::new(64, 3),
+        ];
+        for (i, (w, h)) in [(7, 9), (31, 40), (32, 32), (100, 77), (1237, 301)]
+            .into_iter()
+            .enumerate()
+        {
+            images.push(busy_bilevel(w, h, i as u64 + 1));
+        }
+        for (i, b) in images.into_iter().enumerate() {
+            let p = dir.join(format!("g4-{i}.tif"));
+            let img = OutputImage::Bilevel(b.clone());
+            save_image(
+                &img,
+                &p,
+                OutputFormat::Tiff,
+                Dpi::square(400),
+                TiffCompression::G4,
+            )
+            .unwrap();
+            assert_eq!(tiff_tag(&p, Tag::Compression), Some(4), "{p:?}");
+            assert_eq!(tiff_tag(&p, Tag::PhotometricInterpretation), Some(0));
+            assert_eq!(tiff_tag(&p, Tag::FillOrder), Some(1));
+            assert_eq!(tiff_tag(&p, Tag::BitsPerSample), Some(1));
+            let back = load_image(&p).unwrap();
+            assert_eq!(back.dpi_from_file, Some(Dpi::square(400)));
+            assert_eq!(BinaryImage::from_gray(&back.gray, 128), b, "{p:?}");
+            // The data in memory is the same as in the file.
+            let lzw = dir.join(format!("lzw-{i}.tif"));
+            save_image(
+                &img,
+                &lzw,
+                OutputFormat::Tiff,
+                Dpi::square(400),
+                TiffCompression::Lzw,
+            )
+            .unwrap();
+            assert_eq!(load_image(&lzw).unwrap().gray, back.gray);
+        }
+        // Grayscale and color pages are written with LZW.
+        let g = OutputImage::Gray(GrayImage::new(20, 10));
+        let p = dir.join("gray-g4.tif");
+        save_image(
+            &g,
+            &p,
+            OutputFormat::Tiff,
+            Dpi::square(300),
+            TiffCompression::G4,
+        )
+        .unwrap();
+        assert_eq!(tiff_tag(&p, Tag::Compression), Some(5));
+        assert_eq!(load_image(&p).unwrap().gray, g.to_gray());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn compression_names() {
+        for s in ["g4", "G4", "ccitt", "group4"] {
+            assert_eq!(TiffCompression::parse(s), Some(TiffCompression::G4));
+        }
+        assert_eq!(
+            serde_json::to_string(&TiffCompression::G4).unwrap(),
+            "\"g4\""
+        );
     }
 
     /// A resolution below 150 DPI in a file is not taken; 150 is.

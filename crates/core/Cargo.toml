@@ -20,3 +20,4 @@ thiserror.workspace = true
 tiff.workspace = true
 weezl = "0.1"
 flate2 = "1"
+fax = "0.2"
