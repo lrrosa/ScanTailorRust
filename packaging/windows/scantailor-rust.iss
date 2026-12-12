@@ -88,6 +88,10 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignor
 Source: "..\..\NOTICE-ScanTailor.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
+[UninstallDelete]
+; The programs an update renamed because they were running (see MoveProgramAside below).
+Type: files; Name: "{app}\*.update-old*"
+
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
@@ -114,6 +118,79 @@ Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RelaunchAft
 function RelaunchAfterUpdate: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
+// A program of the installation that is running cannot be overwritten, and the Restart Manager
+// cannot close all of them: the MCP server, started by Claude Code or Codex, has no window, and
+// an update waited for it half a minute, then stopped (silently, with /SUPPRESSMSGBOXES). But a
+// running program can be renamed, as the application does when it updates a folder
+// (crates/gui/src/update.rs). So before Setup looks for the files in use, each program is
+// renamed <name>.update-old (or .update-old-1…) and a copy of it put back in its place, which the
+// installation replaces like any file and restores when it is rolled back. The renamed file is
+// deleted at once when nothing runs it, else by a later update or by the uninstaller: the
+// program that runs keeps it until it ends.
+const
+  OldSuffix = '.update-old';
+
+// Deletes the renamed programs of earlier updates that no longer run.
+procedure DeleteOldPrograms;
+var
+  Dir: String;
+  Rec: TFindRec;
+begin
+  Dir := ExpandConstant('{app}\');
+  if FindFirst(Dir + '*' + OldSuffix + '*', Rec) then
+    try
+      repeat
+        if (Rec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+          DeleteFile(Dir + Rec.Name);
+      until not FindNext(Rec);
+    finally
+      FindClose(Rec);
+    end;
+end;
+
+// Renames the program Name of the installation aside, with a copy of it in its place.
+procedure MoveProgramAside(Name: String);
+var
+  Path, Old: String;
+  N: Integer;
+begin
+  Path := ExpandConstant('{app}\') + Name;
+  if not FileExists(Path) then
+    exit;
+  Old := Path + OldSuffix;
+  N := 0;
+  while FileExists(Old) do
+  begin
+    N := N + 1;
+    Old := Path + OldSuffix + '-' + IntToStr(N);
+  end;
+  if not RenameFile(Path, Old) then
+  begin
+    Log(Format('Cannot rename %s to %s', [Path, Old]));
+    exit;
+  end;
+  if not CopyFile(Old, Path, True) then
+  begin
+    Log(Format('Cannot copy %s to %s', [Old, Path]));
+    DeleteFile(Path);
+    RenameFile(Old, Path);
+  end
+  else if not DeleteFile(Old) then
+    Log(Format('%s is running: renamed %s', [Name, ExtractFileName(Old)]));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  // Nothing to do for a first installation.
+  if not DirExists(ExpandConstant('{app}')) then
+    exit;
+  DeleteOldPrograms;
+  MoveProgramAside('scantailor-gui.exe');
+  MoveProgramAside('scantailor-cli.exe');
+  MoveProgramAside('scantailor-mcp.exe');
 end;
 
 // Registers the MCP server in the client Client (claude or codex), as the user who ran the

@@ -122,7 +122,15 @@ jobs:
           if ((Get-ItemProperty "$mcpKey\Mcp" -ErrorAction SilentlyContinue).claude -ne 1) { throw 'the registration of the MCP server was not recorded' }
 
           # An update as the application runs it (crates/gui/src/update.rs): the same folder, the
-          # PATH as it was, and the application started again.
+          # PATH as it was, and the application started again. Meanwhile the MCP server runs, as
+          # Claude Code keeps it, its standard input open: the Restart Manager cannot close it,
+          # and the setup renames it aside (MoveProgramAside).
+          $mcpStart = [Diagnostics.ProcessStartInfo]::new("$dir\scantailor-mcp.exe")
+          $mcpStart.UseShellExecute = $false
+          $mcpStart.RedirectStandardInput = $true
+          $mcp = [Diagnostics.Process]::Start($mcpStart)
+          Start-Sleep 2
+          if ($mcp.HasExited) { throw "the MCP server ended with code $($mcp.ExitCode)" }
           $updateLog = Join-Path $env:RUNNER_TEMP 'update.log'
           # Not Start-Process -Wait, which also waits for the processes the setup starts: the
           # application, which stays open. The handle keeps the exit code readable.
@@ -133,6 +141,10 @@ jobs:
           if (Test-Path "$env:LOCALAPPDATA\Programs\ScanTailor Rust") { throw 'the update went to another folder' }
           if (@(Get-UserPath | Where-Object { $_ -eq $dir }).Count -ne 1) { throw "$dir is not in the PATH once" }
           if (-not (Select-String -Path $updateLog -SimpleMatch '-- Run entry --' -Quiet)) { Get-Content $updateLog; throw 'the update did not start scantailor-gui again' }
+          if ($mcp.HasExited) { Get-Content $updateLog; throw 'the update closed the MCP server' }
+          if (-not (Test-Path "$dir\scantailor-mcp.exe.update-old")) { Get-Content $updateLog; throw 'the running MCP server was not renamed aside' }
+          $mcp.Kill()
+          $mcp.WaitForExit()
           # Without OpenGL it waits in a message box.
           Get-Process scantailor-gui -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 2
@@ -142,6 +154,7 @@ jobs:
           # The uninstaller runs a copy of itself from the temporary folder.
           for ($i = 0; $i -lt 60 -and (Test-Path "$dir\scantailor-gui.exe"); $i++) { Start-Sleep 1 }
           if (Test-Path "$dir\scantailor-gui.exe") { throw 'scantailor-gui.exe was not uninstalled' }
+          if (Test-Path "$dir\*.update-old*") { throw "the uninstaller left $((Get-Item "$dir\*.update-old*").Name)" }
           if ((Get-UserPath) -contains $dir) { throw "$dir was not removed from the PATH" }
           if ((Get-Calls)[-1] -ne 'mcp remove --scope user scantailor') { throw "the MCP server was not taken out of Claude Code: $(Get-Calls)" }
           if (Test-Path $mcpKey) { throw "$mcpKey was left behind" }
