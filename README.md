@@ -632,7 +632,7 @@ files protected by a password are not read.
 - `cargo run --release -p scantailor-core --example pdf_probe -- book.pdf ...` reads PDF files
   as the programs do and tells, file by file, how many pages gave their scanned image and how
   many were rendered, at what resolutions (`--dump <dir>` writes the pages as PNG files,
-  `RUST_LOG=info` names the pages rendered).
+  `RUST_LOG=info` names the pages rendered and why).
 
 ## License
 

@@ -81,10 +81,10 @@ pub fn load_page(path: &Path, page: u32) -> Result<PdfPage> {
         .map_err(|_| anyhow!("the PDF reader failed on this page"))
         .and_then(|r| r)
         .with_context(|| format!("page {page} of {}", path.display()))?;
-    if read.rendered {
+    let (read, why) = read;
+    if let Some(why) = why {
         log::info!(
-            "page {page} of {} holds more than a scanned image (text, drawings or several \
-             images): rendered at {} DPI",
+            "page {page} of {}: rendered at {} DPI ({why})",
             path.display(),
             read.dpi.x
         );
@@ -92,14 +92,14 @@ pub fn load_page(path: &Path, page: u32) -> Result<PdfPage> {
     Ok(read)
 }
 
-/// The scan of a page, or else the page rendered.
-fn read_page(page: &Page<'_>) -> Result<PdfPage> {
+/// The scan of a page, or else the page rendered and why.
+fn read_page(page: &Page<'_>) -> Result<(PdfPage, Option<String>)> {
     let survey = survey(page);
     let dpi = survey.render_dpi();
-    if let Some(scan) = survey.into_scan()? {
-        return Ok(scan);
-    }
-    Ok(render(page, dpi))
+    Ok(match survey.into_scan()? {
+        Ok(scan) => (scan, None),
+        Err(why) => (render(page, dpi), Some(why)),
+    })
 }
 
 /// The bytes of PDF files, shared by the loads of their pages.
@@ -235,22 +235,31 @@ fn survey(page: &Page<'_>) -> Survey {
 }
 
 impl Survey {
-    /// The image of a scanned page, upright, with its resolution.
-    fn into_scan(self) -> Result<Option<PdfPage>> {
-        let [img] = self.images.as_slice() else {
-            return Ok(None);
+    /// The image of a scanned page, upright, with its resolution; or why the page is not one.
+    fn into_scan(self) -> Result<Result<PdfPage, String>> {
+        let img = match self.images.as_slice() {
+            [img] => img,
+            [] => return Ok(Err("no image".into())),
+            many => return Ok(Err(format!("{} images", many.len()))),
         };
-        if self.other || !self.under.is_empty() || img.coverage < SCAN_COVERAGE {
-            return Ok(None);
+        if self.other {
+            return Ok(Err("text or drawings after the image".into()));
+        }
+        if !self.under.is_empty() {
+            return Ok(Err("text or drawings that the image does not hide".into()));
+        }
+        if img.coverage < SCAN_COVERAGE {
+            let part = img.coverage * 100.0;
+            return Ok(Err(format!("the image covers {part:.0}% of the page")));
         }
         if self.undecodable {
             bail!("cannot decode the image of the page");
         }
         let Some(pixels) = self.first else {
-            return Ok(None);
+            return Ok(Err("the image was not decoded".into()));
         };
         let Some(axes) = Axes::of(&img.transform) else {
-            return Ok(None);
+            return Ok(Err("the image is sheared".into()));
         };
         let [a, b, c, d, _, _] = img.transform.as_coeffs();
         // The decoded image may be another size than the file says (a damaged stream).
@@ -264,7 +273,7 @@ impl Survey {
             (x_dpi, y_dpi)
         };
         let dpi = Dpi::new(snap(x_dpi), snap(y_dpi));
-        Ok(Some(PdfPage {
+        Ok(Ok(PdfPage {
             pixels: pixels.oriented(axes),
             dpi,
             rendered: false,
@@ -903,6 +912,18 @@ mod tests {
         assert!(
             load_page(&path, 7).unwrap().rendered,
             "text beside the image"
+        );
+
+        // Why the pages are rendered, as the log says.
+        let pdf = open(&path).unwrap();
+        let why = |n: usize| survey(&pdf.pages()[n - 1]).into_scan().unwrap().err();
+        assert_eq!(why(1), None);
+        assert_eq!(why(2).as_deref(), Some("text or drawings after the image"));
+        assert_eq!(why(3).as_deref(), Some("2 images"));
+        assert_eq!(why(4).as_deref(), Some("no image"));
+        assert_eq!(
+            why(7).as_deref(),
+            Some("text or drawings that the image does not hide")
         );
     }
 
