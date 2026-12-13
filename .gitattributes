@@ -1,0 +1,2 @@
+# Shell scripts run in bash on every system, Windows included: LF line endings.
+*.sh text eol=lf

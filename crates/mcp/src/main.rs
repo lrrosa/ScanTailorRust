@@ -39,8 +39,9 @@ Options:
   --accel <auto|cpu|gpu>  Where image processing runs (default auto: the GPU when available)
   -j, --jobs <n>          Images processed in parallel (default: CPU cores / 4, 1 to 4)
   --project <file>        Open this project file at startup
-  --allow-dir <dir>       Only read and write files inside this directory (repeatable;
-                          default: no restriction)
+  --allow-dir <dir>...    Only read and write files inside these directories (one or
+                          more, up to the next option; repeatable; default: no
+                          restriction)
   -v, --verbose           More log output on stderr (-vv for even more)
   --register <client>     Register this server, with the other options given, in an MCP
                           client: claude (Claude Code, for all your projects) or codex
@@ -142,7 +143,7 @@ fn parse_args() -> Result<Option<Config>> {
     let mut print_config = false;
     let mut register = Vec::new();
     let mut unregister = Vec::new();
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
     while let Some(arg) = args.next() {
         let (key, inline) = match arg.split_once('=') {
             Some((k, v)) if k.starts_with("--") => (k.to_string(), Some(v.to_string())),
@@ -183,10 +184,20 @@ fn parse_args() -> Result<Option<Config>> {
                 cfg.project = Some(p);
             }
             "--allow-dir" => {
-                let p = PathBuf::from(value()?);
-                cfg.server_args
-                    .extend(["--allow-dir".into(), absolute_arg(&p)]);
-                cfg.allow.push(p);
+                let mut dirs = vec![value()?];
+                // More directories may follow up to the next option: the way an MCP bundle
+                // (Claude Desktop) passes the folders the user picked.
+                if inline.is_none() {
+                    while let Some(dir) = args.next_if(|a| !a.starts_with('-')) {
+                        dirs.push(dir);
+                    }
+                }
+                for dir in dirs {
+                    let p = PathBuf::from(dir);
+                    cfg.server_args
+                        .extend(["--allow-dir".into(), absolute_arg(&p)]);
+                    cfg.allow.push(p);
+                }
             }
             "--print-config" => print_config = true,
             "--register" => register.push(Client::parse(&value()?)?),

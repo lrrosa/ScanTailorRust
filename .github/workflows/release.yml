@@ -18,6 +18,8 @@ env:
   CARGO_TERM_COLOR: always
   # The application these builds make installs the next releases itself (crates/gui/src/update.rs).
   SCANTAILOR_SELF_UPDATE: "1"
+  # The packer of the Claude Desktop extensions (MCP bundles, packaging/mcpb).
+  MCPB: "@anthropic-ai/mcpb@2.1.2"
 
 jobs:
   version:
@@ -86,6 +88,14 @@ jobs:
           Copy-Item target\release\scantailor-gui.exe, target\release\scantailor-cli.exe, target\release\scantailor-mcp.exe, NOTICE-ScanTailor.txt, README.md "build\$name"
           Copy-Item LICENSE "build\$name\LICENSE.txt"
           Compress-Archive -Path "build\$name" -DestinationPath "dist\$name.zip"
+
+      - name: Claude Desktop extension
+        shell: bash
+        run: |
+          bundle=dist/ScanTailorRust-$VERSION-windows-x64.mcpb
+          bash packaging/mcpb/stage.sh "$VERSION" win32 target/release/scantailor-mcp.exe build/mcpb
+          npx --yes "$MCPB" pack build/mcpb "$bundle"
+          python packaging/mcpb/check.py "$bundle"
 
       - name: Installer
         run: |
@@ -250,6 +260,14 @@ jobs:
           mkdir -p dist build/$name
           cp build/universal/* LICENSE NOTICE-ScanTailor.txt README.md build/$name/
           tar -C build -czf dist/$name.tar.gz $name
+
+      - name: Claude Desktop extension
+        run: |
+          # Packed here, not on Windows: the bundle keeps the executable bit of the program.
+          bundle=dist/ScanTailorRust-$VERSION-macos-universal.mcpb
+          bash packaging/mcpb/stage.sh "$VERSION" darwin build/universal/scantailor-mcp build/mcpb
+          npx --yes "$MCPB" pack build/mcpb "$bundle"
+          python3 packaging/mcpb/check.py "$bundle"
 
       - name: Application and disk image
         run: |

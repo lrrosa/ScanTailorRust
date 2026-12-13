@@ -344,9 +344,12 @@ fn session() {
 #[test]
 fn print_config() {
     let dir = std::env::temp_dir().join("my scans");
+    let second = std::env::temp_dir().join("pages");
+    // Several folders after one --allow-dir, as an MCP bundle passes them, and an option after.
     let out = Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"))
         .args(["--print-config", "--allow-dir"])
-        .arg(&dir)
+        .args([&dir, &second])
+        .args(["--accel", "cpu"])
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -375,11 +378,72 @@ fn print_config() {
     let entry: Value = serde_json::from_str(&text[json_start..=json_end]).unwrap();
     let server = &entry["mcpServers"]["scantailor"];
     assert!(server["command"].as_str().unwrap().ends_with(name));
-    assert_eq!(server["args"][0], "--allow-dir");
+    let absolute = |p: &PathBuf| {
+        std::path::absolute(p)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string()
+    };
     assert_eq!(
-        server["args"][1].as_str().unwrap(),
-        std::path::absolute(&dir).unwrap().to_str().unwrap()
+        server["args"],
+        json!([
+            "--allow-dir",
+            absolute(&dir),
+            "--allow-dir",
+            absolute(&second),
+            "--accel",
+            "cpu"
+        ])
     );
+}
+
+/// The manifest of the MCP bundle (packaging/mcpb) lists the tools of the server, and passes
+/// the folders the user picks to --allow-dir.
+#[test]
+fn mcpb_manifest() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packaging/mcpb/manifest.json"
+    );
+    let text = std::fs::read_to_string(path)
+        .unwrap()
+        .replace("@VERSION@", env!("CARGO_PKG_VERSION"))
+        .replace("@EXE@", ".exe")
+        .replace("@PLATFORM@", "win32");
+    let manifest: Value = serde_json::from_str(&text).expect("the manifest is JSON");
+
+    let mut s = Session::start(&["--accel", "cpu"]);
+    let (list, _) = s.request("tools/list", json!({}));
+    let tools: Vec<&Value> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["name"])
+        .collect();
+    let listed: Vec<&Value> = manifest["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["name"])
+        .collect();
+    assert_eq!(listed, tools, "the tools of packaging/mcpb/manifest.json");
+    drop(s.stdin);
+    s.child.wait().unwrap();
+
+    let server = &manifest["server"];
+    assert_eq!(server["entry_point"], "server/scantailor-mcp.exe");
+    assert_eq!(
+        server["mcp_config"]["command"],
+        "${__dirname}/server/scantailor-mcp.exe"
+    );
+    assert_eq!(
+        server["mcp_config"]["args"],
+        json!(["--allow-dir", "${user_config.allowed_directories}"])
+    );
+    let folders = &manifest["user_config"]["allowed_directories"];
+    assert_eq!(folders["type"], "directory");
+    assert_eq!(folders["multiple"], true);
 }
 
 /// `--register` runs the command line of the client: here a stand-in that writes down what it

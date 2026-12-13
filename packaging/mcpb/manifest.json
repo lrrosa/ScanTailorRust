@@ -1,0 +1,62 @@
+{
+  "manifest_version": "0.3",
+  "name": "scantailor",
+  "display_name": "ScanTailor Rust",
+  "version": "@VERSION@",
+  "description": "Clean up scanned book pages: fix the orientation, split two-page spreads, deskew, find the content, add margins, write black-and-white or color pages and a PDF.",
+  "long_description": "The MCP server of [ScanTailor Rust](https://github.com/lrrosa/ScanTailorRust), a Rust port of ScanTailor Universal. Claude can process a scanned book, look at the pages (contact sheets of many pages, previews of a page as it will be written, the analysis drawn over a scan) and correct what the detection got wrong, then write TIFF or PNG pages and one PDF of the book.\n\nIt reads images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files whose pages are images, and ABBYY FineReader 12 and 14 projects. It only reads and writes files inside the folders you choose.\n\nThe prompts *Process a scanned book*, *Review and correct pages* and *Tune the output* walk Claude through a whole job.",
+  "author": {
+    "name": "ScanTailor Rust contributors",
+    "url": "https://github.com/lrrosa/ScanTailorRust"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lrrosa/ScanTailorRust"
+  },
+  "homepage": "https://github.com/lrrosa/ScanTailorRust",
+  "documentation": "https://github.com/lrrosa/ScanTailorRust#mcp-server",
+  "support": "https://github.com/lrrosa/ScanTailorRust/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/scantailor-mcp@EXE@",
+    "mcp_config": {
+      "command": "${__dirname}/server/scantailor-mcp@EXE@",
+      "args": ["--allow-dir", "${user_config.allowed_directories}"]
+    }
+  },
+  "tools": [
+    { "name": "server_info", "description": "Version, the GPU in use (or why none) and the state of the open project." },
+    { "name": "new_project", "description": "Start a project from image files, PDF files, folders or FineReader projects." },
+    { "name": "open_project", "description": "Open a saved project." },
+    { "name": "save_project", "description": "Save the open project, with its settings and analysis." },
+    { "name": "get_project", "description": "The options and images of the open project." },
+    { "name": "set_options", "description": "Change the options of the whole project." },
+    { "name": "analyze", "description": "Find the orientation, split, skew and content of the images." },
+    { "name": "list_pages", "description": "The pages, with their geometry, settings, output file and warnings." },
+    { "name": "get_page", "description": "Everything about one page." },
+    { "name": "set_page", "description": "Correct the settings of one page: deskew, content box, blank, margins, color, threshold, fill zones." },
+    { "name": "set_pages", "description": "Correct many pages in one call." },
+    { "name": "set_image", "description": "Correct the resolution, orientation, layout or split of one image." },
+    { "name": "preview_page", "description": "A page as it will be written, as an image, optionally zoomed in." },
+    { "name": "preview_analysis", "description": "A scan with the split, content boxes and page rectangles drawn over it." },
+    { "name": "preview_sheet", "description": "A contact sheet of up to 100 pages, to review a book fast." },
+    { "name": "process", "description": "Write the output files of the pages." },
+    { "name": "export_pdf", "description": "Put the written pages in one PDF, in the order of the book." }
+  ],
+  "prompts_generated": true,
+  "keywords": ["scan", "scanner", "book", "pages", "pdf", "deskew", "binarization", "scantailor", "finereader"],
+  "license": "GPL-3.0-or-later",
+  "compatibility": {
+    "platforms": ["@PLATFORM@"]
+  },
+  "user_config": {
+    "allowed_directories": {
+      "type": "directory",
+      "title": "Folders",
+      "description": "The folders with your scans and where the pages, PDFs and projects go. The server reads and writes files only inside them.",
+      "multiple": true,
+      "required": true
+    }
+  }
+}

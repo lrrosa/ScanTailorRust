@@ -26,6 +26,7 @@ ready to run:
 | `…-macos-universal.dmg` | macOS 11 or newer, Apple silicon and Intel: the application, with `scantailor-cli` and `scantailor-mcp` in `ScanTailor Rust.app/Contents/MacOS/` |
 | `…-macos-universal.tar.gz` | macOS, the programs without the application |
 | `…-linux-x86_64.tar.gz` | Linux x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later) |
+| `…-windows-x64.mcpb`, `…-macos-universal.mcpb` | The MCP server alone, as an extension of Claude Desktop: see [Claude Desktop](#claude-desktop) |
 
 They are not signed with a certificate, so the system warns before the first start. On Windows,
 "Windows protected your PC": More info, then Run anyway. On macOS, "Apple could not verify...":
@@ -498,7 +499,7 @@ command = "C:\\path\\to\\scantailor-mcp.exe"
 args = ["--allow-dir", "D:\\scans"]
 ```
 
-In Claude Desktop (`claude_desktop_config.json`) or other clients:
+In other clients, or in Claude Desktop without the extension (`claude_desktop_config.json`):
 
 ```json
 {
@@ -512,8 +513,8 @@ In Claude Desktop (`claude_desktop_config.json`) or other clients:
 ```
 
 Server options: `--accel auto|cpu|gpu`, `-j/--jobs`, `--project <file>` (open at startup),
-`--allow-dir <dir>` (repeatable), `-v`, `--register <client>`, `--unregister <client>` and
-`--print-config`. Logs go to stderr.
+`--allow-dir <dir>...` (one or more directories, up to the next option; repeatable), `-v`,
+`--register <client>`, `--unregister <client>` and `--print-config`. Logs go to stderr.
 
 **`--allow-dir` is recommended**: the tools read images and project files and write output
 files and projects at paths chosen by the agent. With `--allow-dir`, only paths inside the
@@ -524,6 +525,18 @@ A typical session: `new_project` → `analyze` → `preview_sheet`, `list_pages`
 `preview_analysis` and `preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
 correct → `process` → `export_pdf` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
 (`0`, `3L`, `3R`).
+
+### Claude Desktop
+
+The releases have the server as an extension of Claude Desktop (an
+[MCP bundle](https://github.com/modelcontextprotocol/mcpb)): `…-windows-x64.mcpb` for Windows,
+`…-macos-universal.mcpb` for macOS. Open the file with Claude Desktop, or install it in
+Settings > Extensions; choose the folders the server may use (those of the scans and those for
+the pages and PDFs) and enable it. Nothing else needs installing, and the folders can be
+changed later in the extension's settings.
+
+`packaging/mcpb` has its manifest: `stage.sh` lays out a bundle for `mcpb pack`, and
+`check.py` tries a packed bundle the way Claude Desktop runs it.
 
 ## GPU
 
