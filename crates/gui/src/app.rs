@@ -1894,7 +1894,6 @@ impl App {
         cancelled: bool,
         elapsed: Duration,
     ) -> Option<Dialog> {
-        let mut open = true;
         let mut close = false;
         let out_dir = self
             .doc
@@ -1906,68 +1905,65 @@ impl App {
         } else {
             tr!("Done")
         };
-        egui::Window::new(title)
-            .id(egui::Id::unique("report"))
-            .collapsible(false)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(460.0)
-            .open(&mut open)
-            .show(ctx, |ui| {
-                ui.label(trn!(
-                    "{n} page written to {folder} in {seconds} s.",
-                    "{n} pages written to {folder} in {seconds} s.",
-                    report.outputs.len(),
-                    folder = out_dir.display(),
-                    seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
-                ));
-                if !report.errors.is_empty() {
-                    ui.add_space(6.0);
-                    let errors = trn!("{n} error:", "{n} errors:", report.errors.len());
-                    ui.colored_label(ERROR, errors);
-                    ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                        for e in &report.errors {
-                            let name = e.file_name();
-                            let during = match e.stage {
-                                "analyze" => tr!("analysis"),
-                                "output" => tr!("output"),
-                                other => other,
-                            };
-                            ui.label(format!("{name} ({during}): {}", e.error));
-                        }
-                    });
-                }
-                let flagged: Vec<String> = report
-                    .outputs
-                    .iter()
-                    .filter(|o| !o.ink_outside.sides().is_empty())
-                    .map(|o| o.page.to_string())
-                    .collect();
-                if !flagged.is_empty() {
-                    ui.add_space(6.0);
-                    ui.colored_label(
-                        WARNING,
-                        trn!(
-                            "Ink just outside the content box, which may cut text, on {n} page \
-                             (marked in the list):",
-                            "Ink just outside the content box, which may cut text, on {n} pages \
-                             (marked in the list):",
-                            flagged.len()
-                        ),
-                    );
-                    ScrollArea::vertical()
-                        .id_salt("ink outside")
-                        .max_height(120.0)
-                        .show(ui, |ui| ui.label(flagged.join(", ")));
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button(tr!("Open Folder")).clicked() {
-                        open_folder(&out_dir);
+        let r = egui::Modal::new(egui::Id::unique("report")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading(title);
+            ui.add_space(6.0);
+            ui.label(trn!(
+                "{n} page written to {folder} in {seconds} s.",
+                "{n} pages written to {folder} in {seconds} s.",
+                report.outputs.len(),
+                folder = out_dir.display(),
+                seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
+            ));
+            if !report.errors.is_empty() {
+                ui.add_space(6.0);
+                let errors = trn!("{n} error:", "{n} errors:", report.errors.len());
+                ui.colored_label(ERROR, errors);
+                ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    for e in &report.errors {
+                        let name = e.file_name();
+                        let during = match e.stage {
+                            "analyze" => tr!("analysis"),
+                            "output" => tr!("output"),
+                            other => other,
+                        };
+                        ui.label(format!("{name} ({during}): {}", e.error));
                     }
-                    close = ui.button(tr!("Close")).clicked();
                 });
+            }
+            let flagged: Vec<String> = report
+                .outputs
+                .iter()
+                .filter(|o| !o.ink_outside.sides().is_empty())
+                .map(|o| o.page.to_string())
+                .collect();
+            if !flagged.is_empty() {
+                ui.add_space(6.0);
+                ui.colored_label(
+                    WARNING,
+                    trn!(
+                        "Ink just outside the content box, which may cut text, on {n} page \
+                             (marked in the list):",
+                        "Ink just outside the content box, which may cut text, on {n} pages \
+                             (marked in the list):",
+                        flagged.len()
+                    ),
+                );
+                ScrollArea::vertical()
+                    .id_salt("ink outside")
+                    .max_height(120.0)
+                    .show(ui, |ui| ui.label(flagged.join(", ")));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Open Folder")).clicked() {
+                    open_folder(&out_dir);
+                }
+                close = ui.button(tr!("Close")).clicked();
             });
-        (open && !close).then_some(Dialog::Report {
+        });
+        (!close && !r.should_close()).then_some(Dialog::Report {
             report,
             cancelled,
             elapsed,
@@ -2035,83 +2031,79 @@ fn up_to_date_dialog(ctx: &Context) -> Option<Dialog> {
 /// What a PDF export did: the pages in it, those left out and why, those that may be out of
 /// date.
 fn pdf_dialog(ctx: &Context, report: PdfReport, elapsed: Duration) -> Option<Dialog> {
-    let mut open = true;
     let mut close = false;
-    egui::Window::new(tr!("PDF Exported"))
-        .id(egui::Id::unique("pdf report"))
-        .collapsible(false)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .default_width(460.0)
-        .open(&mut open)
-        .show(ctx, |ui| {
-            ui.label(trn!(
-                "{n} page in {file} ({size} MB), made in {seconds} s.",
-                "{n} pages in {file} ({size} MB), made in {seconds} s.",
-                report.pages.len(),
-                file = report.path.display(),
-                size = i18n::decimal(report.bytes as f64 / 1e6, 1),
-                seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
-            ));
-            if !report.skipped.is_empty() {
-                ui.add_space(6.0);
-                ui.colored_label(
-                    WARNING,
-                    trn!(
-                        "{n} page left out:",
-                        "{n} pages left out:",
-                        report.skipped.len()
-                    ),
-                );
-                ScrollArea::vertical()
-                    .id_salt("left out")
-                    .max_height(160.0)
-                    .show(ui, |ui| {
-                        for s in &report.skipped {
-                            let why = match s.cause {
-                                SkipCause::NotAnalyzed => tr!("not analyzed yet").to_string(),
-                                SkipCause::NotWritten => tr!("not written yet").to_string(),
-                                SkipCause::FileGone => tr!("its file is gone").to_string(),
-                                SkipCause::Unreadable => s.reason.clone(),
-                            };
-                            ui.label(format!("{}: {why}", s.page));
-                        }
-                    });
+    let r = egui::Modal::new(egui::Id::unique("pdf report")).show(ctx, |ui| {
+        ui.set_width(460.0);
+        ui.heading(tr!("PDF Exported"));
+        ui.add_space(6.0);
+        ui.label(trn!(
+            "{n} page in {file} ({size} MB), made in {seconds} s.",
+            "{n} pages in {file} ({size} MB), made in {seconds} s.",
+            report.pages.len(),
+            file = report.path.display(),
+            size = i18n::decimal(report.bytes as f64 / 1e6, 1),
+            seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
+        ));
+        if !report.skipped.is_empty() {
+            ui.add_space(6.0);
+            ui.colored_label(
+                WARNING,
+                trn!(
+                    "{n} page left out:",
+                    "{n} pages left out:",
+                    report.skipped.len()
+                ),
+            );
+            ScrollArea::vertical()
+                .id_salt("left out")
+                .max_height(160.0)
+                .show(ui, |ui| {
+                    for s in &report.skipped {
+                        let why = match s.cause {
+                            SkipCause::NotAnalyzed => tr!("not analyzed yet").to_string(),
+                            SkipCause::NotWritten => tr!("not written yet").to_string(),
+                            SkipCause::FileGone => tr!("its file is gone").to_string(),
+                            SkipCause::Unreadable => s.reason.clone(),
+                        };
+                        ui.label(format!("{}: {why}", s.page));
+                    }
+                });
+        }
+        let stale: Vec<String> = report
+            .pages
+            .iter()
+            .filter(|p| p.warning.is_some())
+            .map(|p| p.page.to_string())
+            .collect();
+        if !stale.is_empty() {
+            ui.add_space(6.0);
+            ui.colored_label(
+                WARNING,
+                trn!(
+                    "{n} page written before the last changes, or not from this project:",
+                    "{n} pages written before the last changes, or not from this project:",
+                    stale.len()
+                ),
+            );
+            ScrollArea::vertical()
+                .id_salt("stale")
+                .max_height(120.0)
+                .show(ui, |ui| ui.label(stale.join(", ")));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button(tr!("Open PDF")).clicked() {
+                open_folder(&report.path);
             }
-            let stale: Vec<String> = report
-                .pages
-                .iter()
-                .filter(|p| p.warning.is_some())
-                .map(|p| p.page.to_string())
-                .collect();
-            if !stale.is_empty() {
-                ui.add_space(6.0);
-                ui.colored_label(
-                    WARNING,
-                    trn!(
-                        "{n} page written before the last changes, or not from this project:",
-                        "{n} pages written before the last changes, or not from this project:",
-                        stale.len()
-                    ),
-                );
-                ScrollArea::vertical()
-                    .id_salt("stale")
-                    .max_height(120.0)
-                    .show(ui, |ui| ui.label(stale.join(", ")));
+            if let Some(dir) = report.path.parent()
+                && ui.button(tr!("Open Folder")).clicked()
+            {
+                open_folder(dir);
             }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(tr!("Open PDF")).clicked() {
-                    open_folder(&report.path);
-                }
-                if let Some(dir) = report.path.parent()
-                    && ui.button(tr!("Open Folder")).clicked()
-                {
-                    open_folder(dir);
-                }
-                close = ui.button(tr!("Close")).clicked();
-            });
+            close = ui.button(tr!("Close")).clicked();
         });
-    (open && !close).then_some(Dialog::Pdf(report, elapsed))
+    });
+    (!close && !r.should_close()).then_some(Dialog::Pdf(report, elapsed))
 }
 
 fn error_dialog(ctx: &Context, text: String) -> Option<Dialog> {
