@@ -4,7 +4,7 @@
   "display_name": "ScanTailor Rust",
   "version": "@VERSION@",
   "description": "Clean up scanned book pages: fix the orientation, split two-page spreads, deskew, find the content, add margins, write black-and-white or color pages and a PDF.",
-  "long_description": "The MCP server of [ScanTailor Rust](https://github.com/lrrosa/ScanTailorRust), a Rust port of ScanTailor Universal. Claude can process a scanned book, look at the pages (contact sheets of many pages, previews of a page as it will be written, the analysis drawn over a scan) and correct what the detection got wrong, then write TIFF or PNG pages and one PDF of the book.\n\nIt reads images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files whose pages are images, and ABBYY FineReader 12 and 14 projects. It only reads and writes files inside the folders you choose.\n\nThe prompts *Process a scanned book*, *Review and correct pages* and *Tune the output* walk Claude through a whole job.",
+  "long_description": "The MCP server of [ScanTailor Rust](https://github.com/lrrosa/ScanTailorRust), a Rust port of ScanTailor Universal. Claude can process a scanned book, look at the pages (contact sheets of many pages, previews of a page as it will be written, the analysis drawn over a scan) and correct what the detection got wrong, then write TIFF or PNG pages and one PDF of the book.\n\nIt reads images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files whose pages are images, comic book archives (cbz, cbr, cb7) and ABBYY FineReader 12 and 14 projects. It only reads and writes files inside the folders you choose.\n\nThe prompts *Process a scanned book*, *Review and correct pages* and *Tune the output* walk Claude through a whole job.",
   "author": {
     "name": "ScanTailor Rust contributors",
     "url": "https://github.com/lrrosa/ScanTailorRust"
@@ -27,7 +27,7 @@
   },
   "tools": [
     { "name": "server_info", "description": "Version, the GPU in use (or why none) and the state of the open project." },
-    { "name": "new_project", "description": "Start a project from image files, PDF files, folders or FineReader projects." },
+    { "name": "new_project", "description": "Start a project from image files, PDF files, comic book archives, folders or FineReader projects." },
     { "name": "open_project", "description": "Open a saved project." },
     { "name": "save_project", "description": "Save the open project, with its settings and analysis." },
     { "name": "get_project", "description": "The options and images of the open project." },

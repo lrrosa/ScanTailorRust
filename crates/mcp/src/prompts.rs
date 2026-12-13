@@ -92,8 +92,9 @@ static PROMPTS: &[Prompt] = &[
         arguments: &[
             Argument {
                 name: "input",
-                description: "The scans: a folder of images, image or PDF files, or an ABBYY \
-                    FineReader project (asked for when not given).",
+                description: "The scans: a folder of images, image or PDF files, comic book \
+                    archives (cbz, cbr, cb7), or an ABBYY FineReader project (asked for when not \
+                    given).",
             },
             Argument {
                 name: "output_dir",
@@ -202,7 +203,8 @@ fn process_book(a: &Arguments) -> String {
     let input = match a.get("input") {
         Some(i) => format!("Input: {i}."),
         None => "Input: not given. Ask the user which scans to process: a folder of images, \
-                 image or PDF files, or an ABBYY FineReader project."
+                 image or PDF files, comic book archives (cbz, cbr, cb7), or an ABBYY \
+                 FineReader project."
             .into(),
     };
     let output = match a.get("output_dir") {
