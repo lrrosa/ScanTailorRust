@@ -1677,71 +1677,68 @@ impl App {
     }
 
     fn about_dialog(&mut self, ctx: &Context) -> Option<Dialog> {
-        let mut open = true;
-        egui::Window::new(tr!("About ScanTailor"))
-            .id(egui::Id::unique("about"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-            .open(&mut open)
-            .show(ctx, |ui| {
-                ui.set_width(420.0);
-                ui.heading(format!("ScanTailor {}", env!("CARGO_PKG_VERSION")));
-                ui.label(tr!(
-                    "A Rust port of ScanTailor Universal: post-processing of scanned pages."
-                ));
-                ui.hyperlink_to(
-                    "github.com/lrrosa/ScanTailorRust",
-                    "https://github.com/lrrosa/ScanTailorRust",
-                );
-                ui.label(tr!("License: GNU GPL version 3 or later."));
-                ui.add_space(8.0);
-                let gpu = match self.accel.gpu_info() {
-                    Some(g) => format!("GPU: {} ({}, {})", g.name, g.backend, g.device_type),
-                    None => tr!("GPU: not used").to_string(),
-                };
-                ui.label(gpu);
-                let s = self.accel.stats();
-                ui.label(tr!(
-                    "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}",
-                    gpu = s.gpu_ops,
-                    cpu = s.cpu_ops,
-                    fallbacks = s.gpu_fallbacks
-                ));
-                ui.add_space(8.0);
-                ui.label(RichText::new(tr!("Keyboard and mouse")).strong());
-                egui::Grid::new("keys").num_columns(2).show(ui, |ui| {
-                    for (k, what) in [
-                        ("Page Up / Page Down", tr!("previous / next page")),
-                        ("Home / End", tr!("first / last page")),
-                        (
-                            tr!("Ctrl+click, Shift+click"),
-                            tr!("select pages in the list"),
-                        ),
-                        ("Ctrl+A", tr!("select all pages")),
-                        (
-                            tr!("Right click in the list"),
-                            tr!("select the following pages, or every other page"),
-                        ),
-                        (
-                            trc!("key", "Delete"),
-                            tr!("Select Content: back to the automatic content box"),
-                        ),
-                        (tr!("Mouse wheel"), tr!("zoom")),
-                        (
-                            tr!("Drag"),
-                            tr!("move the page (or the handle under the pointer)"),
-                        ),
-                        (tr!("Double click"), tr!("fit the page in the window")),
-                        ("Ctrl+N, Ctrl+O, Ctrl+S", tr!("new, open, save")),
-                    ] {
-                        ui.label(k);
-                        ui.label(what);
-                        ui.end_row();
-                    }
-                });
+        let mut close = false;
+        // Modal, like the other dialogs: the window behind takes no clicks while it is open.
+        let r = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(format!("ScanTailor {}", env!("CARGO_PKG_VERSION")));
+            ui.label(tr!(
+                "A Rust port of ScanTailor Universal: post-processing of scanned pages."
+            ));
+            ui.hyperlink_to(
+                "github.com/lrrosa/ScanTailorRust",
+                "https://github.com/lrrosa/ScanTailorRust",
+            );
+            ui.label(tr!("License: GNU GPL version 3 or later."));
+            ui.add_space(8.0);
+            let gpu = match self.accel.gpu_info() {
+                Some(g) => format!("GPU: {} ({}, {})", g.name, g.backend, g.device_type),
+                None => tr!("GPU: not used").to_string(),
+            };
+            ui.label(gpu);
+            let s = self.accel.stats();
+            ui.label(tr!(
+                "Operations on the GPU: {gpu}, on the CPU: {cpu}, GPU fallbacks: {fallbacks}",
+                gpu = s.gpu_ops,
+                cpu = s.cpu_ops,
+                fallbacks = s.gpu_fallbacks
+            ));
+            ui.add_space(8.0);
+            ui.label(RichText::new(tr!("Keyboard and mouse")).strong());
+            egui::Grid::new("keys").num_columns(2).show(ui, |ui| {
+                for (k, what) in [
+                    ("Page Up / Page Down", tr!("previous / next page")),
+                    ("Home / End", tr!("first / last page")),
+                    (
+                        tr!("Ctrl+click, Shift+click"),
+                        tr!("select pages in the list"),
+                    ),
+                    ("Ctrl+A", tr!("select all pages")),
+                    (
+                        tr!("Right click in the list"),
+                        tr!("select the following pages, or every other page"),
+                    ),
+                    (
+                        trc!("key", "Delete"),
+                        tr!("Select Content: back to the automatic content box"),
+                    ),
+                    (tr!("Mouse wheel"), tr!("zoom")),
+                    (
+                        tr!("Drag"),
+                        tr!("move the page (or the handle under the pointer)"),
+                    ),
+                    (tr!("Double click"), tr!("fit the page in the window")),
+                    ("Ctrl+N, Ctrl+O, Ctrl+S", tr!("new, open, save")),
+                ] {
+                    ui.label(k);
+                    ui.label(what);
+                    ui.end_row();
+                }
             });
-        open.then_some(Dialog::About)
+            ui.add_space(10.0);
+            close = ui.button(tr!("Close")).clicked();
+        });
+        (!close && !r.should_close()).then_some(Dialog::About)
     }
 
     fn checking_dialog(&mut self, ctx: &Context) -> Option<Dialog> {
