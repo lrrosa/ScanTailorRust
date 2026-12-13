@@ -296,9 +296,6 @@ msgid_plural "Processing on the CPU, {n} images at a time"
 msgstr[0] "Processando na CPU, {n} imagem por vez"
 msgstr[1] "Processando na CPU, {n} imagens por vez"
 
-msgid "About ScanTailor"
-msgstr "Sobre o ScanTailor"
-
 msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
 msgstr "Uma versão em Rust do ScanTailor Universal: pós-processamento de páginas digitalizadas."
 

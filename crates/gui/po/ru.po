@@ -313,9 +313,6 @@ msgstr[0] "Обработка на CPU, по {n} изображению за р�
 msgstr[1] "Обработка на CPU, по {n} изображения за раз"
 msgstr[2] "Обработка на CPU, по {n} изображений за раз"
 
-msgid "About ScanTailor"
-msgstr "О программе ScanTailor"
-
 msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
 msgstr "Порт ScanTailor Universal на Rust: постобработка отсканированных страниц."
 

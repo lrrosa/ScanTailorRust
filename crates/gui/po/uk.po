@@ -337,9 +337,6 @@ msgstr[0] "Обробка на CPU, {n} зображення одночасно"
 msgstr[1] "Обробка на CPU, {n} зображення одночасно"
 msgstr[2] "Обробка на CPU, {n} зображень одночасно"
 
-msgid "About ScanTailor"
-msgstr "Про ScanTailor"
-
 msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
 msgstr "Перенесення ScanTailor Universal на Rust: остаточна обробка сканованих сторінок."
 

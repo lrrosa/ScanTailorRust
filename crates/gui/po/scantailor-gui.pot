@@ -431,10 +431,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: app.rs
-msgid "About ScanTailor"
-msgstr ""
-
-#: app.rs
 msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
 msgstr ""
 
@@ -517,6 +513,10 @@ msgstr ""
 
 #: app.rs
 msgid "new, open, save"
+msgstr ""
+
+#: app.rs
+msgid "Close"
 msgstr ""
 
 #: app.rs
@@ -615,10 +615,6 @@ msgstr[1] ""
 
 #: app.rs
 msgid "Open Folder"
-msgstr ""
-
-#: app.rs
-msgid "Close"
 msgstr ""
 
 #: app.rs

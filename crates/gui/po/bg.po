@@ -328,9 +328,6 @@ msgid_plural "Processing on the CPU, {n} images at a time"
 msgstr[0] "Обработка на CPU, по {n} изображение наведнъж"
 msgstr[1] "Обработка на CPU, по {n} изображения наведнъж"
 
-msgid "About ScanTailor"
-msgstr "За ScanTailor"
-
 msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
 msgstr "ScanTailor Universal, пренесен на Rust: последваща обработка на сканирани страници."
 

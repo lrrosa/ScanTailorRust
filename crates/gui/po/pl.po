@@ -313,9 +313,6 @@ msgstr[0] "Przetwarzanie na CPU, {n} obraz naraz"
 msgstr[1] "Przetwarzanie na CPU, {n} obrazy naraz"
 msgstr[2] "Przetwarzanie na CPU, {n} obrazów naraz"
 
-msgid "About ScanTailor"
-msgstr "O programie ScanTailor"
-
 msgid "A Rust port of ScanTailor Universal: post-processing of scanned pages."
 msgstr "Wersja ScanTailor Universal w języku Rust: obróbka zeskanowanych stron."
 
