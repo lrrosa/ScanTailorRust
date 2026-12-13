@@ -24,6 +24,13 @@ flate2 = "1"
 # scans (pure Rust).
 hayro = "0.10"
 fax = "0.2"
+# Comic book archives (cbz, cbr, cb7): ZIP, RAR and 7z, read in pure Rust.
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "deflate64", "bzip2"] }
+rars = { version = "0.13", default-features = false }
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["bzip2", "ppmd", "deflate"] }
 
 [dev-dependencies]
 env_logger.workspace = true
+# Archives for the tests.
+rars = { version = "0.13", default-features = false, features = ["write", "encryption"] }
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress"] }

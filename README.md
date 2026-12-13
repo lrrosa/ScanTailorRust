@@ -36,9 +36,10 @@ System Settings > Privacy & Security, Open Anyway; or `xattr -dr com.apple.quara
 From then on, the application offers the new versions and installs them itself: see
 [Updates](#updates).
 
-The programs read the scans as images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs and PDF
-files, every page of which is an image: nothing else needs installing to read PDF files (see
-[PDF and multi-page TIFF input](#pdf-and-multi-page-tiff-input)).
+The programs read the scans as images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files
+and comic book archives (cbz, cbr, cb7), every page of which is an image: nothing else needs
+installing to read PDF files or archives (see [PDF and multi-page TIFF
+input](#pdf-and-multi-page-tiff-input) and [Comic book archives](#comic-book-archives)).
 
 ## Crates
 
@@ -230,6 +231,7 @@ scantailor-gui                       # start empty: File > New Project, or drop 
 scantailor-gui book.json             # open a project
 scantailor-gui scans/                # a new project from images and folders, written to scans/out
 scantailor-gui book.pdf              # a new project from the pages of a PDF, written to out/
+scantailor-gui magazine.cbr          # a new project from the pages of a comic book archive
 scantailor-gui fr-project/           # a new project from the pages of an ABBYY FineReader project
 ```
 
@@ -352,10 +354,11 @@ scantailor-cli --project=book.json --output-project=book.json
 ```
 
 The inputs are files or directories (scanned in natural order: `page2` before `page10`),
-followed by the output directory. Every page of a multi-page TIFF or of a PDF is an input
-image. Output files are named like upstream's: `scan.tif` gives `scan.tif` for a single page
-and `scan_1L.tif`, `scan_2R.tif` for split spreads; page 3 of `book.pdf` or of a multi-page
-`book.tif` gives `book_page0003.tif`, or `book_page0003_1L.tif` and `book_page0003_2R.tif`.
+followed by the output directory. Every page of a multi-page TIFF, of a PDF or of a comic book
+archive (cbz, cbr, cb7) is an input image. Output files are named like upstream's: `scan.tif`
+gives `scan.tif` for a single page and `scan_1L.tif`, `scan_2R.tif` for split spreads; page 3 of
+`book.pdf`, of `book.cbz` or of a multi-page `book.tif` gives `book_page0003.tif`, or
+`book_page0003_1L.tif` and `book_page0003_2R.tif`.
 An output never overwrites its input.
 
 The options follow upstream's `scantailor-cli` (`--layout`, `--deskew`, `--rotate`,
@@ -403,7 +406,8 @@ paths and the output directory are relative to the project file:
 }
 ```
 
-An image is a file, or a `page` (counted from 1) of a multi-page TIFF or of a PDF. A project
+An image is a file, or a `page` (counted from 1) of a multi-page TIFF, of a PDF or of a comic
+book archive. A project
 with such pages is saved as version 3, which earlier versions of the programs refuse to open
 (they would take every page for the first); the others are still saved as version 2.
 
@@ -586,6 +590,7 @@ Not ported yet:
 Differences:
 
 - PDF input (see [below](#pdf-and-multi-page-tiff-input)); Universal reads no PDF files.
+- [Comic book archives](#comic-book-archives) (cbz, cbr, cb7) as input.
 - 16 more [threshold methods](#threshold-methods), from scantailor-experimental.
 - The resolution stored in each input file is used, as in Universal's GUI. A resolution below
   150 DPI is not: cameras and screen programs write 72 or 96, which would make the output many
@@ -646,6 +651,25 @@ are read, their images decoded and their pages rendered by
 [hayro](https://github.com/LaurenzV/hayro), in Rust, so there is no library to install. PDF
 files protected by a password are not read.
 
+### Comic book archives
+
+A cbz, cbr or cb7 file, a ZIP, RAR or 7z archive of the images of the pages, is read in place,
+without extracting it: every image in it is a page, with the resolution its file records. The
+format comes from the first bytes of the file, not from its extension: many `.cbr` files are ZIP
+archives (a `.zip`, `.rar` or `.7z` file named as an input is read the same way; a directory only
+gives its cbz, cbr and cb7 files). The images may be in folders, and go in the natural order of
+their paths (`page 2` before `page 10`, folder by folder, ignoring case), whatever the order the
+archive keeps them in. The files that are not images (`ComicInfo.xml`, text files) are left out,
+and so is the `__MACOSX` folder of archives made on macOS, with its `._` copies of the images.
+
+The archives are read in Rust, with no library to install: ZIP by
+[zip](https://github.com/zip-rs/zip2), RAR of every version (1.5 to 4.x, 5 and 7), solid or not,
+by [rars](https://github.com/bitplane/rars), 7z by
+[sevenz-rust2](https://github.com/hasenbanck/sevenz-rust). A file of a solid archive (RAR or 7z)
+can only be decoded with the ones before it, so the pages of the solid archive read last are
+decoded at once and kept in memory, up to 1 GiB. Archives protected by a password, or split into
+volumes, are not read.
+
 ## Debugging
 
 - `SCANTAILOR_DEBUG_DIR=<dir>` makes the stages write their intermediate images there (like
@@ -657,6 +681,9 @@ files protected by a password are not read.
   as the programs do and tells, file by file, how many pages gave their scanned image and how
   many were rendered, at what resolutions (`--dump <dir>` writes the pages as PNG files,
   `RUST_LOG=info` names the pages rendered and why).
+- `cargo run --release -p scantailor-core --example archive_probe -- book.cbr ...` reads comic
+  book archives as the programs do and tells, file by file, the format, the pages and their
+  resolutions (`--names` lists the pages in order).
 
 ## License
 

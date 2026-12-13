@@ -88,7 +88,8 @@ static TOOLS: &[Tool] = &[
         title: "New project",
         description: "Starts a project (replacing the open one) from image files and \
             directories; directories are scanned for images, non-recursively, in natural order. \
-            Every page of a multi-page TIFF or of a PDF is an image. An ABBYY FineReader project \
+            Every page of a multi-page TIFF, of a PDF or of a comic book archive (cbz, cbr, cb7: \
+            its images in natural order of their paths) is an image. An ABBYY FineReader project \
             (versions 12 and 14: its folder or its _FRBatch.pac) gives its pages, in the order of \
             the document, read in place and labeled with their numbers there. Nothing is \
             processed yet. The output files will go to output_dir.",
@@ -100,7 +101,7 @@ static TOOLS: &[Tool] = &[
                 "properties": {
                     "inputs": {
                         "type": "array", "items": {"type": "string"}, "minItems": 1,
-                        "description": "Image files (TIFF, PNG, JPEG, BMP, ...), PDF files, directories and FineReader projects."
+                        "description": "Image files (TIFF, PNG, JPEG, BMP, ...), PDF files, comic book archives (cbz, cbr, cb7), directories and FineReader projects."
                     },
                     "output_dir": {"type": "string", "description": "Directory of the output files."},
                     "options": {

@@ -1,5 +1,6 @@
 //! Image file input/output with resolution metadata (`ImageLoader`, `ImageMetadataLoader`,
-//! `TiffWriter` of the original). Every page of a multi-page TIFF or of a PDF is an input image.
+//! `TiffWriter` of the original). Every page of a multi-page TIFF, of a PDF or of a comic book
+//! archive (cbz, cbr, cb7) is an input image.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -13,7 +14,7 @@ use anyhow::{Context, Result, bail};
 use scantailor_imageproc::{BinaryImage, GrayImage, Rect, RgbImage};
 use serde::{Deserialize, Serialize};
 
-use crate::finereader;
+use crate::{archive, finereader};
 
 /// Resolution in dots per inch (horizontal, vertical). Deserializes from `{"x": .., "y": ..}` or
 /// from a single number.
@@ -82,7 +83,8 @@ impl Dpi {
     }
 }
 
-/// An input image: an image file, or a page of a multi-page TIFF or of a PDF.
+/// An input image: an image file, or a page of a multi-page TIFF, of a PDF or of a comic book
+/// archive.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InputImage {
     pub path: PathBuf,
@@ -173,10 +175,11 @@ impl SourceImage {
     }
 }
 
-/// Extensions of the input files collected from a directory: images, and PDF files.
+/// Extensions of the input files collected from a directory: images, PDF files and comic book
+/// archives ([`crate::archive`]).
 pub const INPUT_EXTENSIONS: &[&str] = &[
     "tif", "tiff", "png", "jpg", "jpeg", "bmp", "gif", "webp", "pnm", "pbm", "pgm", "ppm", "tga",
-    "pdf",
+    "pdf", "cbz", "cbr", "cb7",
 ];
 
 pub fn is_supported_input(path: &Path) -> bool {
@@ -186,14 +189,14 @@ pub fn is_supported_input(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Loads an image file: the first page of a multi-page TIFF or of a PDF; or the folder of a page
-/// of a FineReader project ([`crate::finereader`]).
+/// Loads an image file: the first page of a multi-page TIFF, of a PDF or of a comic book archive;
+/// or the folder of a page of a FineReader project ([`crate::finereader`]).
 pub fn load_image(path: &Path) -> Result<SourceImage> {
     load_page(path, None)
 }
 
-/// Loads page `page` (counted from 1) of a multi-page TIFF or of a PDF, or an image file or the
-/// folder of a page of a FineReader project (`None`).
+/// Loads page `page` (counted from 1) of a multi-page TIFF, of a PDF or of a comic book archive,
+/// or an image file or the folder of a page of a FineReader project (`None`).
 pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
     let (gray, color, file_dpi) = match (input_kind(path)?, page) {
         (FileKind::Pdf, _) => {
@@ -216,6 +219,16 @@ pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
             let (gray, color) =
                 decode(reader).with_context(|| format!("page {n} of {}", path.display()))?;
             (gray, color, tiff_dpi(open()?).ok().flatten())
+        }
+        (FileKind::Archive, _) => {
+            let p = archive::read_page(path, page.unwrap_or(1))?;
+            let context = || format!("{} in {}", p.name, path.display());
+            let reader = image::ImageReader::new(std::io::Cursor::new(&p.data))
+                .with_guessed_format()
+                .with_context(context)?;
+            let (gray, color) = decode(reader).with_context(context)?;
+            let dpi = read_dpi_from(std::io::Cursor::new(&p.data)).ok().flatten();
+            (gray, color, dpi)
         }
         (_, Some(n)) if n != 1 => bail!("{} has no page {n}", path.display()),
         (FileKind::FineReader, _) => {
@@ -285,6 +298,8 @@ fn split_color(rgb: RgbImage) -> (GrayImage, Option<RgbImage>) {
 enum FileKind {
     Tiff,
     Pdf,
+    /// A ZIP, RAR or 7z archive ([`crate::archive`]).
+    Archive,
     Other,
     /// The folder of a page of a FineReader project ([`input_kind`]).
     FineReader,
@@ -306,6 +321,9 @@ fn file_kind(path: &Path) -> Result<FileKind> {
     Ok(
         if head.len() >= 4 && matches!(&head[..4], b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+") {
             FileKind::Tiff
+        } else if archive::Format::detect(&head).is_some() {
+            // Before PDF: an archive may hold a PDF stored near its start.
+            FileKind::Archive
         } else if head.windows(5).any(|w| w == b"%PDF-") {
             // A PDF may start with other bytes, up to 1024 of them.
             FileKind::Pdf
@@ -315,17 +333,20 @@ fn file_kind(path: &Path) -> Result<FileKind> {
     )
 }
 
-/// The number of pages of a file: of a multi-page TIFF or of a PDF, else 1.
+/// The number of pages of a file: of a multi-page TIFF, of a PDF or of a comic book archive, else
+/// 1.
 pub fn page_count(path: &Path) -> Result<u32> {
     Ok(match input_kind(path)? {
         FileKind::Pdf => crate::pdf::read::page_count(path)?,
+        FileKind::Archive => archive::page_count(path)?,
         FileKind::Tiff => tiff_pages(path)?.ifds.len() as u32,
         FileKind::Other | FileKind::FineReader => 1,
     })
 }
 
-/// The input images of a file: one per page of a multi-page TIFF or of a PDF. A file whose
-/// pages cannot be counted is one image, which will not load.
+/// The input images of a file: one per page of a multi-page TIFF, of a PDF or of a comic book
+/// archive. A file whose pages cannot be counted, or that has none, is one image, which will not
+/// load.
 pub fn input_images(path: &Path) -> Vec<InputImage> {
     match page_count(path) {
         Ok(n) if n > 1 => (1..=n).map(|i| InputImage::new(path, Some(i))).collect(),
@@ -539,7 +560,11 @@ pub fn input_signature(path: &Path) -> Option<(u64, Option<SystemTime>)> {
 
 /// Reads the resolution stored in PNG (pHYs), TIFF (X/YResolution) or JPEG (JFIF) files.
 pub fn read_dpi(path: &Path) -> Result<Option<Dpi>> {
-    let mut f = BufReader::new(File::open(path)?);
+    read_dpi_from(BufReader::new(File::open(path)?))
+}
+
+/// Reads the resolution stored in a PNG, TIFF or JPEG file ([`read_dpi`]).
+pub fn read_dpi_from<R: BufRead + Seek>(mut f: R) -> Result<Option<Dpi>> {
     let mut magic = [0u8; 8];
     let n = f.read(&mut magic)?;
     f.rewind()?;
@@ -976,9 +1001,9 @@ fn write_tiff<W: Write + Seek>(
 
 /// Lists input images: files are taken as-is, directories are scanned (non-recursively) for
 /// supported extensions, in natural (`SmartFilenameOrdering`) order; every page of a
-/// multi-page TIFF or of a PDF is an image. A FineReader project (its folder or its
-/// `_FRBatch.pac`) gives the folders of its pages, in the order of the document, and the folder
-/// of one of its pages, that page.
+/// multi-page TIFF, of a PDF or of a comic book archive is an image. A FineReader project (its
+/// folder or its `_FRBatch.pac`) gives the folders of its pages, in the order of the document,
+/// and the folder of one of its pages, that page.
 pub fn collect_inputs(paths: &[PathBuf]) -> Result<Vec<InputImage>> {
     Ok(collect_files(paths)?
         .iter()

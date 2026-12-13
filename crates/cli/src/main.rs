@@ -22,9 +22,10 @@ use scantailor_core::*;
     after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli book.pdf out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
 )]
 struct Cli {
-    /// Input images (every page of a multi-page TIFF or of a PDF is one) or directories, then
-    /// the output directory (unless --output-dir or --project gives it). An ABBYY FineReader
-    /// project (its folder or its _FRBatch.pac) gives its pages, in the order of the document.
+    /// Input images (every page of a multi-page TIFF, of a PDF or of a cbz, cbr or cb7 archive
+    /// is one) or directories, then the output directory (unless --output-dir or --project gives
+    /// it). An ABBYY FineReader project (its folder or its _FRBatch.pac) gives its pages, in the
+    /// order of the document.
     paths: Vec<PathBuf>,
 
     /// Output directory.

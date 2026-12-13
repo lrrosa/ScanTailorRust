@@ -2057,8 +2057,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    /// A scanned PDF and a multi-page TIFF go through the whole pipeline page by page, at the
-    /// resolution of the PDF's page and of the TIFF's.
+    /// A scanned PDF, a multi-page TIFF and a comic book archive go through the whole pipeline
+    /// page by page, at the resolution of the PDF's page, of the TIFF's and of the images in the
+    /// archive.
     #[test]
     fn pages_of_files_are_processed() {
         use crate::pdf::testing::*;
@@ -2103,8 +2104,26 @@ mod tests {
             }
         }
 
-        let inputs = io::collect_inputs(&[tmp.join("book.pdf"), tmp.join("scans.tif")]).unwrap();
-        assert_eq!(inputs.len(), 4);
+        // And in a cbz, as two PNG files at 300 DPI, in a folder.
+        {
+            let png =
+                io::encode_png(&io::OutputImage::Gray(spread.clone()), Dpi::square(300)).unwrap();
+            let mut z = zip::ZipWriter::new(std::fs::File::create(tmp.join("comic.cbz")).unwrap());
+            for name in ["pages/02.png", "pages/01.png"] {
+                z.start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                z.write_all(&png).unwrap();
+            }
+            z.finish().unwrap();
+        }
+
+        let inputs = io::collect_inputs(&[
+            tmp.join("book.pdf"),
+            tmp.join("scans.tif"),
+            tmp.join("comic.cbz"),
+        ])
+        .unwrap();
+        assert_eq!(inputs.len(), 6);
         let options = ProcessingOptions {
             layout: LayoutType::TwoPages,
             output: crate::params::OutputOptions {
@@ -2116,8 +2135,8 @@ mod tests {
         let mut p = Project::new(&inputs, &tmp.join("out"), options);
         let report = p.process(&Accelerator::cpu(), None, false, 2);
         assert!(report.errors.is_empty(), "{:?}", report.errors);
-        assert_eq!(report.outputs.len(), 8);
-        for (i, dpi) in [(0, 150), (1, 150), (2, 200), (3, 200)] {
+        assert_eq!(report.outputs.len(), 12);
+        for (i, dpi) in [(0, 150), (1, 150), (2, 200), (3, 200), (4, 300), (5, 300)] {
             let a = p.analysis(i).unwrap();
             assert_eq!((a.dpi, a.dpi_source), (Dpi::square(dpi), DpiSource::File));
         }
@@ -2134,6 +2153,10 @@ mod tests {
                 "book_page0001_2R.tif",
                 "book_page0002_1L.tif",
                 "book_page0002_2R.tif",
+                "comic_page0001_1L.tif",
+                "comic_page0001_2R.tif",
+                "comic_page0002_1L.tif",
+                "comic_page0002_2R.tif",
                 "scans_page0001_1L.tif",
                 "scans_page0001_2R.tif",
                 "scans_page0002_1L.tif",

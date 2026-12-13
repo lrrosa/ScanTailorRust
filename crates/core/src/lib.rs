@@ -3,6 +3,7 @@
 //! with per-image/per-page overrides, and GPU acceleration with a CPU fallback.
 
 pub mod accel;
+pub mod archive;
 pub mod debug;
 pub mod finereader;
 pub mod geometry;
