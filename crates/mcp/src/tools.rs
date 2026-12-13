@@ -65,7 +65,13 @@ once), set_image or set_options -> process -> export_pdf for a PDF of the book -
 to keep the settings.
 Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
 Rotations are degrees clockwise, margins millimeters, content boxes [x, y, width, height] in \
-pixels of the deskewed page at the image's work_dpi.";
+pixels of the deskewed page at the image's work_dpi.
+Look at every page before process: in preview_sheet, content boxes (red) that cut off text or \
+take in the spine's shadow or the paper's edge, sides in orange (ink just outside the box), \
+wrong splits, leftover skew. With match_layout one box that is too large makes every page \
+larger. To correct a box, move the sides of the current one (get_page: analysis.page_size, \
+analysis.content_box) rather than guessing a new one.
+The prompts process_book, review_pages and tune_output walk through a whole job.";
 
 static TOOLS: &[Tool] = &[
     Tool {

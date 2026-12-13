@@ -2,6 +2,7 @@
 //! over stdio, one message per line. Tool calls run one at a time on a worker thread, so pings
 //! and cancellations are answered while a long batch runs. Logs go to stderr.
 
+mod prompts;
 mod server;
 mod tools;
 
@@ -703,10 +704,11 @@ fn handle_request(method: &str, id: Value, params: Value, tx: &mpsc::Sender<Call
                 }
             }
         }
+        "prompts/list" => Ok(json!({ "prompts": prompts::list() })),
+        "prompts/get" => prompts::get(&params).map_err(|e| (INVALID_PARAMS, e)),
         // Not advertised, but some clients ask anyway.
         "resources/list" => Ok(json!({ "resources": [] })),
         "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
-        "prompts/list" => Ok(json!({ "prompts": [] })),
         _ => Err((METHOD_NOT_FOUND, format!("method not found: {method}"))),
     };
     send(&match result {
@@ -739,7 +741,10 @@ fn initialize(params: &Value) -> Value {
     );
     json!({
         "protocolVersion": version,
-        "capabilities": { "tools": { "listChanged": false } },
+        "capabilities": {
+            "tools": { "listChanged": false },
+            "prompts": { "listChanged": false },
+        },
         "serverInfo": {
             "name": "scantailor-mcp",
             "title": "ScanTailor Universal (Rust port)",

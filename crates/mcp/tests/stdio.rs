@@ -121,6 +121,7 @@ fn session() {
     );
     assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
     assert!(init["result"]["capabilities"]["tools"].is_object());
+    assert!(init["result"]["capabilities"]["prompts"].is_object());
     let (init, _) = s.request("initialize", json!({"protocolVersion": "1999-01-01"}));
     assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
     s.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
@@ -137,6 +138,32 @@ fn session() {
     assert_eq!(resp["error"]["code"], -32601);
     let (resp, _) = s.request("ping", json!({}));
     assert_eq!(resp["result"], json!({}));
+
+    // Prompts: a whole job, with the arguments given put in the text.
+    let (list, _) = s.request("prompts/list", json!({}));
+    let names: Vec<&str> = list["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["process_book", "review_pages", "tune_output"]);
+    let (resp, _) = s.request(
+        "prompts/get",
+        json!({"name": "process_book", "arguments": {"input": "D:/scans/My Book"}}),
+    );
+    let message = &resp["result"]["messages"][0];
+    assert_eq!(message["role"], "user", "{resp}");
+    let text = message["content"]["text"].as_str().unwrap();
+    assert!(text.contains("Input: D:/scans/My Book."), "{text}");
+    assert!(text.contains("Output folder: not given"), "{text}");
+    let (resp, _) = s.request("prompts/get", json!({"name": "nope"}));
+    assert_eq!(resp["error"]["code"], -32602);
+    let (resp, _) = s.request(
+        "prompts/get",
+        json!({"name": "tune_output", "arguments": {"page": "3"}}),
+    );
+    assert_eq!(resp["error"]["code"], -32602);
 
     // Tool errors are results with isError, so that the model can correct itself.
     let (content, is_error) = s.call("analyze", json!({}));

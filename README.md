@@ -462,6 +462,17 @@ one project open and offers these tools:
 | `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
 | `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings` |
 
+It also offers three prompts, ready-made requests that walk an agent through a whole job and
+tell it what to look for at each step (Claude Code shows them as `/mcp__scantailor__<name>`,
+Claude Desktop in its prompt menu). Their arguments are optional: the agent asks for what is
+missing.
+
+| Prompt | Arguments | |
+|---|---|---|
+| `process_book` | `input`, `output_dir`, `goal` | From the scans to the pages, the PDF and the project: analyze, review every page with contact sheets, correct, choose the output, write |
+| `review_pages` | `project`, `pages` | Review the pages of a project and correct content boxes, splits, deskew and blank pages; write again only what changed |
+| `tune_output` | `pages` | Check the black-and-white pages at full resolution, tune the threshold, its method and despeckling; choose the pages that stay in color |
+
 Long operations (`analyze`, `process`, `export_pdf`) report progress notifications when the
 client asks for them and stop when the request is cancelled. Tool calls run one at a time; pings
 are answered while they run. Errors are tool results with `isError`, so that the agent can correct itself.
