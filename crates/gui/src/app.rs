@@ -901,7 +901,10 @@ impl App {
             }
             if delete && self.stage == Stage::Content {
                 // Back to the automatic content box.
-                doc.update_page(doc.current, |o| o.content_box = None);
+                doc.update_page(doc.current, |o| {
+                    o.content_box = None;
+                    o.full_page = false;
+                });
             }
             let delta = match (prev, next, first, last) {
                 (true, ..) => -1,

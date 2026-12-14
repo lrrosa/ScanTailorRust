@@ -65,26 +65,29 @@ The stages are the ones of ScanTailor:
 2. **Split pages**: one page, one page with an offcut, or two pages, detected from the
    whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A page scanned on a
    dark background (an open lid), which often makes the image wider than tall, is cut at the
-   edges of the paper instead of being split in two.
+   edges of the paper instead of being split in two (the printed dark sides of a dark cover are
+   not taken for that background).
 3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
    angle is not applied to a page without content.
 4. **Select content**: detection of the content box (`ContentBoxFinder`: shadows and specks
    removed, blocks of content between the largest white rectangles, and the blocks along the
    sides that lie closer to the garbage, such as the texture of the paper edge, than to the text
-   trimmed off), a manual box, or a page marked blank; optionally with some millimeters of
-   padding around every box. The paper is found where dark borders (the scanner background)
-   surround it (`PageFinder`).
+   trimmed off), a manual box, the whole page, or a page marked blank; optionally with some
+   millimeters of padding around every box. The paper is found where dark borders (the scanner
+   background) surround it (`PageFinder`). A row of punched holes along an edge (a spiral, comb
+   or ring binding), which a dark background shows as dark dots, is left out of the content.
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
-   (`--match-layout`). Besides top, center, bottom, left and right, the content can keep its
-   position on the paper (`original`): the extra space goes on each side in the proportion of
-   the paper there.
+   (`--match-layout`), which a page of another size can be left out of. Besides top, center,
+   bottom, left and right, the content can keep its position on the paper (`original`): the
+   extra space goes on each side in the proportion of the paper there.
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
-   despeckling) or color/grayscale (white margins, illumination normalization), written as TIFF
-   (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages; bilevel
-   pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled with
-   white or another color (stains, punch holes, stamps).
+   despeckling) or color/grayscale (white margins, illumination normalization, which also
+   turns cream or yellowed paper white, and leaves dark pages such as covers alone), written as
+   TIFF (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages;
+   bilevel pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled
+   with white or another color (stains, punch holes, stamps).
 
 The written pages can then be put in one PDF, in the order of the book (`--pdf` in the CLI,
 `export_pdf` in the MCP server, File > Export PDF in the GUI). Each page is an image the size of
@@ -411,10 +414,16 @@ book archive. A project
 with such pages is saved as version 3, which earlier versions of the programs refuse to open
 (they would take every page for the first); the others are still saved as version 2.
 
-The settings of a page are `rotation`, `content_box`, `blank` (no content, whatever the
-detection finds), `margins`, `color_mode`, `threshold_adjustment` and `fill_zones` (areas filled
+The settings of a page are `rotation`, `content_box`, `full_page` (the whole page is the
+content, whatever the detection finds), `blank` (no content, whatever the detection finds),
+`margins`, `match_layout` (`false` keeps the size of the page out of the matched size, for a
+sheet of another size; `true` matches it when the option is off), `color_mode`,
+`threshold_adjustment`, `normalize_illumination` (`true` or `false` for this color or grayscale
+page, whatever the option says; `true` whitens its margins too) and `fill_zones` (areas filled
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
-color is left out, in pixels of the deskewed page like `content_box`). `options.content.padding`
+color is left out, in pixels of the deskewed page like `content_box`). A project that uses
+`full_page`, `match_layout` or `normalize_illumination` on a page is saved as version 4, which
+earlier versions refuse to open, as they would drop these settings. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`) and `jpeg_quality` for the
@@ -459,7 +468,7 @@ one project open and offers these tools:
 | `set_options` | Change project options with a partial object (`null` resets a field) |
 | `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation; warnings for the images whose proportions differ from those of most |
 | `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others) |
-| `set_page`, `set_image` | Per-page rotation, content box or blank, margins, color mode, threshold, fill zones; per-image resolution, orientation, layout, manual split |
+| `set_page`, `set_image` | Per-page rotation, content box, whole page or blank, margins, matched size, color mode, threshold, illumination, fill zones; per-image resolution, orientation, layout, manual split |
 | `set_pages` | `set_page` for a list of pages in one call: all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
 | `preview_page` | The page as it will be written, as an image, optionally zoomed into a region |
 | `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
@@ -601,7 +610,19 @@ Differences:
   DPI is 36 x 51 mm), the resolution at which it is a page about 280 mm tall is used instead,
   rounded to a usual one, with a warning (`dpi_source` `estimated`).
 - A page scanned on a dark background that makes the image wider than tall is one page cut at
-  the paper, not two pages.
+  the paper, not two pages. Printed dark borders (a halftone, unlike the flat dark of a scanner
+  background) around a page that is mostly dark too (a dark cover) are not taken for the
+  scanner background, in the split stage and in the paper box.
+- A row of punched holes along an edge of the paper (spiral, comb, wire or ring binding: solid
+  blobs of one size, at regular intervals, within 14 mm of the edge, with nothing between them
+  and the edge) is left out of the content detection, of the offcut detection and of the ink
+  looked for outside a content box.
+- Illumination normalization of color pages evens out each color channel on its own (within 15%
+  of the gray background), so that cream or yellowed paper comes out white; upstream divides the
+  three by the gray background, which keeps the tint. A page whose background is darker than
+  mid-gray (a dark cover) is left as it is, instead of turning into washed-out colors.
+- A page can have its own matched size (`match_layout` of the page), its own illumination
+  normalization, and its whole as content (`full_page`).
 - The content detection keeps white text on a black band that bleeds off the page (a heading)
   as content; upstream takes such a band for a shadow.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.

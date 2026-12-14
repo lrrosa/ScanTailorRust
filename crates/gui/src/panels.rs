@@ -406,7 +406,7 @@ impl ContentMode {
     fn of(o: &PageOverrides) -> Self {
         if o.blank {
             ContentMode::Blank
-        } else if o.content_box.is_some() {
+        } else if o.full_page || o.content_box.is_some() {
             ContentMode::Manual
         } else {
             ContentMode::Automatic
@@ -462,6 +462,7 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
         doc.update_page(id, |o| {
             o.content_box = b.map(|r| [r.x, r.y, r.w, r.h]);
             o.blank = mode == ContentMode::Blank;
+            o.full_page = false;
         });
     }
     let mm = |px: f64| i18n::decimal(px * MM_PER_INCH / dpi, 1);

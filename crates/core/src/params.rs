@@ -266,7 +266,9 @@ pub struct OutputOptions {
     pub color_mode: ColorMode,
     pub dpi: Dpi,
     pub threshold: ThresholdSettings,
-    /// `None` = off.
+    /// `None` = off. Written as `null`; read from `null`, `"off"` or `"none"` too, so that an
+    /// options patch, where `null` means the default, can turn it off.
+    #[serde(deserialize_with = "despeckle_level")]
     pub despeckle: Option<DespeckleLevel>,
     /// Color/grayscale mode: paint everything outside the content box white.
     pub white_margins: bool,
@@ -289,6 +291,21 @@ impl Default for OutputOptions {
             format: OutputFormat::Tiff,
             tiff_compression: TiffCompression::Lzw,
         }
+    }
+}
+
+/// A despeckling level, or `None` for `null`, `"off"` and `"none"`.
+fn despeckle_level<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<DespeckleLevel>, D::Error> {
+    match Option::<String>::deserialize(d)? {
+        None => Ok(None),
+        Some(s) if s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("none") => Ok(None),
+        Some(s) => DespeckleLevel::parse(&s).map(Some).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown despeckle level `{s}`, expected cautious, normal, aggressive or off"
+            ))
+        }),
     }
 }
 

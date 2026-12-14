@@ -35,7 +35,7 @@
     { "name": "analyze", "description": "Find the orientation, split, skew and content of the images." },
     { "name": "list_pages", "description": "The pages, with their geometry, settings, output file and warnings." },
     { "name": "get_page", "description": "Everything about one page." },
-    { "name": "set_page", "description": "Correct the settings of one page: deskew, content box, blank, margins, color, threshold, fill zones." },
+    { "name": "set_page", "description": "Correct the settings of one page: deskew, content box, whole page, blank, margins, matched size, color, threshold, illumination, fill zones." },
     { "name": "set_pages", "description": "Correct many pages in one call." },
     { "name": "set_image", "description": "Correct the resolution, orientation, layout or split of one image." },
     { "name": "preview_page", "description": "A page as it will be written, as an image, optionally zoomed in." },

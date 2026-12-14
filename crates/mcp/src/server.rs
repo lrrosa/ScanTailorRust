@@ -194,7 +194,7 @@ impl Server {
             "project_file": self.project_file,
             "unsaved_changes": self.dirty,
             "output_dir": p.output_dir,
-            "options": p.options,
+            "options": options_value(&p.options),
             "image_count": p.images.len(),
             "analyzed_images": p.images.len() - p.unanalyzed().len(),
             "offset": offset,
@@ -219,7 +219,7 @@ impl Server {
         }
         let discarded = before - analyzed(p);
         self.dirty = true;
-        let mut v = json!({"options": p.options, "output_dir": p.output_dir});
+        let mut v = json!({"options": options_value(&p.options), "output_dir": p.output_dir});
         if discarded > 0 {
             v["analysis_discarded"] = json!(discarded);
             v["note"] = json!("the images will be analyzed again by analyze or process");
@@ -410,8 +410,12 @@ impl Server {
             "overrides": o,
             "effective": {
                 "margins": o.margins.unwrap_or(p.options.page_layout.margins),
+                "match_layout": o.match_layout.unwrap_or(p.options.page_layout.match_layout),
                 "color_mode": o.color_mode.unwrap_or(oo.color_mode),
                 "threshold": threshold,
+                "normalize_illumination": o
+                    .normalize_illumination
+                    .unwrap_or(oo.normalize_illumination),
                 "output_dpi": dpi_value(oo.dpi),
             },
             "output": output,
@@ -972,7 +976,18 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             );
         }
     }
+    // The content: a box, the whole page or none; giving one of them removes the others.
     let blank = a.get::<bool>("blank")?;
+    let full_page = a.get::<bool>("full_page")?;
+    let given = [
+        a.raw("content_box").is_some(),
+        full_page == Some(true),
+        blank == Some(true),
+    ];
+    ensure!(
+        given.iter().filter(|&&g| g).count() <= 1,
+        "give one of content_box, full_page=true and blank=true: a page has one content"
+    );
     if a.has("content_box") {
         o.content_box = a.get("content_box")?;
         if let Some(b) = o.content_box {
@@ -980,17 +995,22 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
                 b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
                 "content_box is [x, y, width, height] with a positive width and height"
             );
-            ensure!(
-                blank != Some(true),
-                "a blank page has no content box: give blank or content_box"
-            );
             o.blank = false;
+            o.full_page = false;
+        }
+    }
+    if a.has("full_page") {
+        o.full_page = full_page.unwrap_or(false);
+        if o.full_page {
+            o.blank = false;
+            o.content_box = None;
         }
     }
     if a.has("blank") {
         o.blank = blank.unwrap_or(false);
         if o.blank {
             o.content_box = None;
+            o.full_page = false;
         }
     }
     if a.has("margins") {
@@ -1004,8 +1024,14 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             );
         }
     }
+    if a.has("match_layout") {
+        o.match_layout = a.get("match_layout")?;
+    }
     if a.has("color_mode") {
         o.color_mode = a.get("color_mode")?;
+    }
+    if a.has("normalize_illumination") {
+        o.normalize_illumination = a.get("normalize_illumination")?;
     }
     if a.has("threshold_adjustment") {
         o.threshold_adjustment = a.get("threshold_adjustment")?;
@@ -1319,6 +1345,16 @@ fn paging(a: &Args) -> Result<(usize, usize)> {
     ))
 }
 
+/// The options as the tools show them: despeckling that is off is `"off"`, which an options
+/// patch can give back (`null` there means the default).
+fn options_value(o: &ProcessingOptions) -> Value {
+    let mut v = json!(o);
+    if o.output.despeckle.is_none() {
+        v["output"]["despeckle"] = json!("off");
+    }
+    v
+}
+
 /// Applies a partial options object to `current`: objects merge, other values replace, null
 /// resets a field to its default (JSON merge patch, RFC 7386). Unknown fields are errors.
 fn patch_options(current: &ProcessingOptions, patch: &Value) -> Result<ProcessingOptions> {
@@ -1442,6 +1478,50 @@ mod tests {
         let e = patch_options(&o, &json!({"output": {"colour_mode": "color"}})).unwrap_err();
         assert!(e.to_string().contains("output.colour_mode"), "{e}");
         assert!(patch_options(&o, &json!({"output": {"color_mode": "rainbow"}})).is_err());
+        // Despeckling is turned off with "off"; null is its default, as for every option.
+        let off = patch_options(&o, &json!({"output": {"despeckle": "off"}})).unwrap();
+        assert_eq!(off.output.despeckle, None);
+        assert_eq!(options_value(&off)["output"]["despeckle"], "off");
+        let back = patch_options(&off, &options_value(&off)).unwrap();
+        assert_eq!(back.output.despeckle, None);
+        let again = patch_options(&off, &json!({"output": {"despeckle": null}})).unwrap();
+        assert_eq!(
+            again.output.despeckle,
+            Some(scantailor_core::DespeckleLevel::Normal)
+        );
+        assert_eq!(options_value(&again)["output"]["despeckle"], "normal");
+        assert!(patch_options(&o, &json!({"output": {"despeckle": "loud"}})).is_err());
+    }
+
+    #[test]
+    fn page_settings_of_set_page() {
+        let tool = tools::find("set_page").unwrap();
+        let boxed = PageOverrides {
+            content_box: Some([1.0, 2.0, 3.0, 4.0]),
+            ..Default::default()
+        };
+        let set = |v: Value| Args::new(&v, tool).and_then(|a| page_settings(&a, boxed.clone()));
+        // A page has one content: a box, the whole page or none.
+        let o = set(json!({"page": "0", "full_page": true})).unwrap();
+        assert!(o.full_page && o.content_box.is_none() && !o.blank);
+        let o = set(json!({"page": "0", "blank": true})).unwrap();
+        assert!(o.blank && !o.full_page && o.content_box.is_none());
+        for both in [
+            json!({"page": "0", "full_page": true, "blank": true}),
+            json!({"page": "0", "full_page": true, "content_box": [1, 2, 3, 4]}),
+        ] {
+            assert!(set(both).is_err());
+        }
+        let o = set(json!({"page": "0", "full_page": null})).unwrap();
+        assert_eq!(o, boxed);
+        let o = set(json!({"page": "0", "match_layout": false, "normalize_illumination": false}))
+            .unwrap();
+        assert_eq!(
+            (o.match_layout, o.normalize_illumination),
+            (Some(false), Some(false))
+        );
+        let o = set(json!({"page": "0", "match_layout": null})).unwrap();
+        assert_eq!(o.match_layout, None);
     }
 
     #[test]

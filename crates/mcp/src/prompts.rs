@@ -152,9 +152,12 @@ warnings of the page in the result say which side and over how many millimeters.
 correcting: the ink may be a cut-off line, page number or note, or only punched holes, dirt or \
 the edge of the paper, which are best left outside the box;
 - a box that takes in what is not content: the shadow of the spine, the edge of the paper, the \
-scanner lid, a finger, a punched hole. With match_layout (the default) every page gets the size \
-of the largest, so one box that is too large makes every page larger: in list_pages, compare \
-the sizes of the content boxes and look at the pages whose box is much larger than the others;
+scanner lid, a finger, a punched hole (a row of holes along an edge, as of a spiral binding, is \
+left out by the detection; a lone hole may not be). With match_layout (the default) every page \
+gets the size of the largest, so one box that is too large makes every page larger: in \
+list_pages, compare the sizes of the content boxes and look at the pages whose box is much \
+larger than the others. A sheet of another size, such as a warranty card or a foldout, gets \
+match_layout false with set_pages: it keeps its own size and leaves the others theirs;
 - a page with content but no box, or a blank page with a box around specks;
 - a page still skewed, or a straight page turned by a wrong skew (rotation in list_pages; \
 skew.reliable and skew.applied in get_page);
@@ -170,6 +173,7 @@ Correct the pages with set_pages, all those of a sheet in one call:
 analysis.page_size and the current analysis.content_box: move the sides of the current box by \
 what the picture shows (say, the bottom side down by 4% of the page height to take in the page \
 number) rather than guessing a new box;
+- full_page: true for a page whose whole is content (a cover, a picture to the edges);
 - blank: true for a page without content (it is written blank, the size of the others);
 - rotation: the deskew angle in degrees clockwise, 0 for none;
 - fill_zones: white (or another color) over stains, punch holes and stamps;
@@ -184,7 +188,9 @@ const OUTPUT: &str = "\
 Pages are written in black and white by default, which suits text. Photographs, halftone \
 pictures, color covers and maps look better as color_grayscale: set color_mode on those pages \
 with set_pages (image.color in get_page tells whether a scan has color at all). For color pages \
-on paper that should look white, set_options output white_margins and normalize_illumination.
+on paper that should look white, set_options output white_margins and normalize_illumination; \
+a page that should keep its colors as scanned (a cover, a photograph) gets normalize_illumination \
+false with set_pages (pages with a dark background are left as they are anyway).
 Check the binarization of a few typical pages at full resolution: preview_page with a region on \
 a paragraph (e.g. [0.1, 0.2, 0.4, 0.15]) and max_dpi 600. Then:
 - broken, faint or eaten letters, lost thin lines: raise the threshold adjustment (thicker \
@@ -194,7 +200,7 @@ strokes), in steps of 5 to 10;
 the spine: the global methods (otsu, the default, and mean) cannot follow uneven paper; try a \
 local one (sauvola, wolf, bradley, ...) with set_options output.threshold, with the window_size \
 and coef suggested for it in the set_options schema;
-- specks: output.despeckle (cautious, normal or aggressive; null turns it off).
+- specks: output.despeckle (cautious, normal, aggressive, or off).
 The threshold of the whole book goes in set_options output.threshold; a page that needs another \
 adjustment gets its own threshold_adjustment with set_pages. Compare the same region before and \
 after each change. output.tiff_compression g4 gives the smallest black-and-white files.";

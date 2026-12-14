@@ -1,8 +1,15 @@
 //! Stage 6, "Output". Port of the non-dewarping path of `OutputGenerator`.
+//!
+//! Two additions to the illumination of color and grayscale pages: the background of each
+//! color channel is evened out on its own, so that cream or yellowed paper comes out white
+//! (the original divides the three by the gray background, which keeps the tint); and a page
+//! whose background is dark, such as a dark cover, is left as it is, as there is no paper to
+//! make white.
 
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
 use scantailor_imageproc::despeckle::despeckle_in_place;
+use scantailor_imageproc::polynomial::PolynomialSurface;
 use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
 use scantailor_imageproc::{
     Affine2, BWColor, BinarizeParams, BinaryImage, DespeckleLevel, GrayImage, PointF, Rect,
@@ -96,8 +103,14 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
             let mut rgb = accel.warp_rgb(color, &inv, w, h, [0xff; 3]);
             if normalize {
                 let surface = estimate_background(&rgb.to_gray(), Some(&job.outline));
-                let bg = surface.render(w, h);
-                normalize_rgb(&mut rgb, &bg);
+                if is_light(&surface) {
+                    let channels: [PolynomialSurface; 3] = std::array::from_fn(|c| {
+                        estimate_background(&channel(&rgb, c), Some(&job.outline))
+                    });
+                    let bg = surface.render(w, h);
+                    let channel_bg = channels.map(|s| s.render(w, h));
+                    normalize_rgb(&mut rgb, &bg, &channel_bg);
+                }
             }
             if white_margins {
                 whiten_outside_rgb(&mut rgb, content);
@@ -109,7 +122,9 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
             let mut gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
             if normalize {
                 let surface = estimate_background(&gray, Some(&job.outline));
-                gray = accel.normalize_illumination(&gray, &surface);
+                if is_light(&surface) {
+                    gray = accel.normalize_illumination(&gray, &surface);
+                }
             }
             if white_margins {
                 whiten_outside_gray(&mut gray, content);
@@ -172,16 +187,53 @@ fn fill_zones_rgb(img: &mut RgbImage, zones: &[(Vec<PointF>, [u8; 3])]) {
     }
 }
 
-/// `RaiseAboveBackground` applied to every channel.
-fn normalize_rgb(rgb: &mut RgbImage, bg: &GrayImage) {
+/// Below this median level the background of a page is not paper: its illumination is left as
+/// it is.
+const MIN_PAPER_LEVEL: u8 = 128;
+
+/// Whether the background `surface` is light, as paper is (its median over the page).
+fn is_light(surface: &PolynomialSurface) -> bool {
+    let mut levels = surface.render(32, 32).into_raw();
+    levels.sort_unstable();
+    levels[levels.len() / 2] >= MIN_PAPER_LEVEL
+}
+
+/// Channel `c` (0 red, 1 green, 2 blue) of `rgb`.
+fn channel(rgb: &RgbImage, c: usize) -> GrayImage {
+    let data = rgb.data().iter().skip(c).step_by(3).copied().collect();
+    GrayImage::from_raw(rgb.width(), rgb.height(), data)
+}
+
+/// How far the background of a channel may lie from the gray one, as a fraction of it: the tint
+/// of paper that is nearly white (cream, yellowed) is removed, while a page of colored paper
+/// keeps most of its color.
+const MAX_TINT: f64 = 0.15;
+
+/// `RaiseAboveBackground` applied to every channel, each with its own background `channel_bg`,
+/// kept within [`MAX_TINT`] of the gray one `bg`.
+fn normalize_rgb(rgb: &mut RgbImage, bg: &GrayImage, channel_bg: &[GrayImage; 3]) {
     let w = rgb.width() as usize;
+    let [r, g, b] = channel_bg;
     rgb.data_mut()
         .par_chunks_mut(w * 3)
-        .zip(bg.data().par_chunks(w))
-        .for_each(|(row, bg_row)| {
-            for (px, &b) in row.as_chunks_mut::<3>().0.iter_mut().zip(bg_row) {
-                for c in px {
-                    *c = raise_above_background(*c, b);
+        .enumerate()
+        .for_each(|(y, row)| {
+            let line = y * w..(y + 1) * w;
+            let gray = &bg.data()[line.clone()];
+            let rows = [
+                &r.data()[line.clone()],
+                &g.data()[line.clone()],
+                &b.data()[line],
+            ];
+            for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let level = gray[x] as f64;
+                let (lo, hi) = (
+                    level * (1.0 - MAX_TINT),
+                    (level * (1.0 + MAX_TINT)).min(255.0),
+                );
+                for (c, v) in px.iter_mut().enumerate() {
+                    let b = (rows[c][x] as f64).clamp(lo, hi).round() as u8;
+                    *v = raise_above_background(*v, b);
                 }
             }
         });

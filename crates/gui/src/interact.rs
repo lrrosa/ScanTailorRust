@@ -444,6 +444,7 @@ fn content_handles(ui: &Ui, doc: &mut Doc, id: PageId, scene: &Scene, xf: &Xf) {
             doc.update_page(id, |o| {
                 o.content_box = Some([b.x, b.y, b.w, b.h]);
                 o.blank = false;
+                o.full_page = false;
             });
         }
     }

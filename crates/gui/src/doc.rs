@@ -328,7 +328,11 @@ impl Doc {
             return;
         }
         let _ = self.project.set_page_overrides(id, o.clone());
-        if old.rotation != o.rotation || old.content_box != o.content_box || old.blank != o.blank {
+        if old.rotation != o.rotation
+            || old.content_box != o.content_box
+            || old.blank != o.blank
+            || old.full_page != o.full_page
+        {
             self.bump(id.image);
             // A manual content box is applied in place: show it at once.
             if let Some(a) = &self.project.images[id.image].analysis {

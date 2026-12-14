@@ -192,6 +192,100 @@ fn color_output_and_overrides() {
     assert_eq!(loaded, project);
 }
 
+/// Settings of one page: a sheet of another size left out of the matched size, a page whose
+/// whole is its content, and the illumination evened out on one page only, which turns its
+/// cream paper white.
+#[test]
+fn settings_of_one_page() {
+    let tmp = TempDir::new("onepage");
+    let book = write_spread(&tmp.0, "a.png", 150, 0.0, true);
+    // The same spread twice as large: a larger sheet in the book.
+    let big = tmp.0.join("big.png");
+    save_image(
+        &OutputImage::Rgb(sample::spread(300, 0.0, true)),
+        &big,
+        OutputFormat::Png,
+        Dpi::square(150),
+        TiffCompression::Lzw,
+    )
+    .unwrap();
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(150);
+    options.output.color_mode = ColorMode::ColorGrayscale;
+    let mut project = Project::new(&[book, big], &tmp.0.join("out"), options);
+    let accel = Accelerator::cpu();
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    let id = |image, sub| PageId { image, sub };
+    let (left, right) = (id(0, SubPage::Left), id(0, SubPage::Right));
+    let size = |p: &Project, page| p.plan_for(page).unwrap().size_mm;
+    // With match_layout, every page gets the size of the large ones.
+    let large = size(&project, id(1, SubPage::Left));
+    assert_eq!(size(&project, left), large);
+
+    // Left out of it, the large sheet keeps its size, and the others get theirs back.
+    for sub in [SubPage::Left, SubPage::Right] {
+        let mut po = project.page_overrides(id(1, sub));
+        po.match_layout = Some(false);
+        project.set_page_overrides(id(1, sub), po).unwrap();
+    }
+    assert_eq!(size(&project, id(1, SubPage::Left)), large);
+    let small = size(&project, left);
+    assert!(small[0] < 0.6 * large[0], "{small:?} {large:?}");
+    assert_eq!(size(&project, right), small);
+
+    // The whole page as content, applied without a new analysis.
+    let mut po = project.page_overrides(right);
+    po.full_page = true;
+    project.set_page_overrides(right, po).unwrap();
+    let p = project.page_analysis(right).expect("still analyzed");
+    assert_eq!(
+        p.content_box.map(|r| [r.x, r.y, r.w, r.h]),
+        Some([0.0, 0.0, p.page_size[0], p.page_size[1]])
+    );
+
+    // The illumination of the left page only: its cream paper becomes white.
+    let mut po = project.page_overrides(left);
+    po.normalize_illumination = Some(true);
+    project.set_page_overrides(left, po).unwrap();
+    let paper_blue = |page: PageId| {
+        let src = project.images[page.image].load().unwrap();
+        let plan = project.plan_for(page).unwrap();
+        let job = project.render_job(&plan, None).unwrap();
+        let OutputImage::Rgb(rgb) = project.render_page(&accel, &src, &plan, None).unwrap() else {
+            panic!("a color page expected")
+        };
+        let c = job.content.expect("content");
+        let mut blue: Vec<u8> = Vec::new();
+        for y in c.y..c.bottom() {
+            for x in c.x..c.right() {
+                let [r, g, b] = rgb.get(x as u32, y as u32);
+                if r as u32 + g as u32 > 300 {
+                    blue.push(b);
+                }
+            }
+        }
+        blue.sort_unstable();
+        (
+            job.normalize_illumination,
+            job.white_margins,
+            blue[blue.len() / 2],
+        )
+    };
+    let (normalized, white, blue) = paper_blue(left);
+    assert!(normalized && white);
+    assert!(blue >= 245, "paper of the left page: blue {blue}");
+    let (normalized, _, blue) = paper_blue(id(1, SubPage::Left));
+    assert!(!normalized);
+    assert!(blue < 225, "cream paper as scanned: blue {blue}");
+
+    // Saved as version 4, and read back.
+    let file = tmp.0.join("project.json");
+    project.save(&file).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"version\": 4"), "{}", &text[..80]);
+    assert_eq!(Project::load(&file).unwrap(), project);
+}
+
 /// A camera's 72 DPI is not taken as the resolution of the scan: the default is used, so the
 /// page keeps its real size instead of becoming four times as large on each side.
 #[test]

@@ -227,8 +227,8 @@ static TOOLS: &[Tool] = &[
         title: "Set page settings",
         description: "Overrides settings of one page. null removes an override (back to the \
             project option or the automatic result); reset=true removes all of them first. \
-            rotation and content_box replace the automatic deskew and content detection; \
-            blank=true marks a page without content. A new rotation, or removing a content \
+            rotation and content_box (or full_page=true) replace the automatic deskew and \
+            content detection; blank=true marks a page without content. A new rotation, or removing a content \
             box, analyzes the image again at once; a new content box or blank is applied as \
             is, unless it changes the deskew (reanalyzed in the result tells). Returns the page \
             like get_page. To change many pages, set_pages takes a list.",
@@ -483,16 +483,30 @@ fn page_settings() -> Value {
             "type": ["array", "null"], "items": {"type": "number"},
             "minItems": 4, "maxItems": 4,
             "description": "[x, y, width, height] in pixels of the deskewed page \
-                (at the image's work_dpi; see get_page for the page size). Removes blank."
+                (at the image's work_dpi; see get_page for the page size). Removes blank and \
+                full_page."
+        },
+        "full_page": {
+            "type": ["boolean", "null"],
+            "description": "true: the whole page is the content, whatever the detection finds \
+                (a cover, a picture to the edges); it follows the page when its rotation \
+                changes. Removes blank and content_box. false or null: back to the detection."
         },
         "blank": {
             "type": ["boolean", "null"],
             "description": "true: the page has no content, whatever the detection finds, \
                 and it is not deskewed by a detected angle (it is written blank, with the size \
-                of the others). Removes a content box. false or null: back to content_box or \
+                of the others). Removes content_box and full_page. false or null: back to \
                 the detection."
         },
         "margins": nullable(margins_schema("Margins around the content, millimeters.")),
+        "match_layout": {
+            "type": ["boolean", "null"],
+            "description": "false: the page keeps its own size, and its size counts for no \
+                other page, such as a sheet of another size in the book (a warranty card, a \
+                foldout); true: it gets the size of the largest of the pages matched, even \
+                when the option match_layout is off. null: the option."
+        },
         "color_mode": {
             "enum": ["black_and_white", "color_grayscale", "mixed", null],
             "description": "Output mode of this page."
@@ -501,6 +515,13 @@ fn page_settings() -> Value {
             "type": ["integer", "null"],
             "description": "Black-and-white threshold of this page: negative = \
                 thinner strokes, positive = thicker."
+        },
+        "normalize_illumination": {
+            "type": ["boolean", "null"],
+            "description": "Color/grayscale page: even out the lighting and the tint of the \
+                paper (true, which whitens the margins of the page too), or leave its colors \
+                as scanned (false), whatever the option normalize_illumination says. null: \
+                the option."
         },
         "fill_zones": {
             "type": ["array", "null"], "items": fill_zone_schema(),
@@ -682,7 +703,7 @@ fn options_schema() -> Value {
                     "margins": margins_schema("Margins added around the content, millimeters (default 0)."),
                     "vertical": {"enum": ["top", "center", "bottom", "original"], "description": "Content position when a page is taller than its content needs (default top). original: where it is on the paper, the extra height above and below it in the proportion of the paper above and below it (the paper is paper_box where the scan shows dark borders around it, otherwise the page)."},
                     "horizontal": {"enum": ["left", "center", "right", "original"], "description": "Content position when a page is wider than its content needs (default center). original: where it is on the paper, as for vertical."},
-                    "match_layout": {"type": "boolean", "description": "Give every page the size of the largest one (default true)."}
+                    "match_layout": {"type": "boolean", "description": "Give every page the size of the largest one (default true). set_page match_layout=false leaves out one page, such as a sheet of another size."}
                 }
             },
             "output": {
@@ -695,9 +716,9 @@ fn options_schema() -> Value {
                     },
                     "dpi": dpi_schema("Output resolution (default 600)."),
                     "threshold": threshold_schema(),
-                    "despeckle": {"enum": ["cautious", "normal", "aggressive", null], "description": "Speck removal of black-and-white pages; null = off."},
+                    "despeckle": {"enum": ["cautious", "normal", "aggressive", "off", null], "description": "Speck removal of black-and-white pages: off turns it off; null, as for every option, resets it to the default, normal."},
                     "white_margins": {"type": "boolean", "description": "Color/grayscale pages: paint everything outside the content white."},
-                    "normalize_illumination": {"type": "boolean", "description": "Color/grayscale and mixed pages: even out the lighting (needs white_margins)."},
+                    "normalize_illumination": {"type": "boolean", "description": "Color/grayscale and mixed pages: even out the lighting and the tint of the paper, so that it comes out white (needs white_margins). Pages whose background is dark, such as a dark cover, are left as they are. set_page turns it on or off for one page."},
                     "format": {"enum": ["tiff", "png"]},
                     "tiff_compression": {
                         "enum": ["lzw", "deflate", "packbits", "none", "g4"],

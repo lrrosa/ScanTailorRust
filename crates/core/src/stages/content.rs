@@ -36,7 +36,9 @@ pub fn find_content_box(
     if w == 0 || h == 0 {
         return None;
     }
-    let bw = binarize_page(gray150, outline150, BWColor::Black);
+    let mut bw = binarize_page(gray150, outline150, BWColor::Black);
+    // Punched holes are not content.
+    super::holes::remove_hole_rows(&mut bw, CONTENT_DPI);
     crate::debug::gray("content_gray150", gray150);
     crate::debug::binary("content_bw150", &bw);
 
@@ -711,12 +713,18 @@ const PAPER_GAP: usize = 10;
 const PAPER_MIN_BORDER: usize = 6;
 /// Wider dark borders, as a fraction of the page, are left out.
 const PAPER_MAX_BORDER: f64 = 0.3;
+/// The paper is not darker than the threshold over at least this fraction of it, or the borders
+/// are flat; otherwise the borders are the dark parts of a dark page, such as a cover.
+const PAPER_MIN_LIGHT: f64 = 0.5;
+/// Dark borders are flat, as a scanner background is, when at most this fraction of their
+/// pixels reaches a third of the threshold; printed dark areas (a halftone) have more.
+const PAPER_MAX_LIGHT_IN_FLAT_BORDER: f64 = 0.1;
 
 /// The paper in `gray150` (a page at 150 DPI, dark outside the image), when there are dark
 /// borders around it, such as the background of the scanner (`PageFinder::detectBorders`):
 /// from each side, the columns or rows of which at least 95% is darker than `threshold`.
-/// Borders narrower than 1 mm or wider than 30% of the page are left out. `None` without
-/// such borders.
+/// Borders narrower than 1 mm or wider than 30% of the page are left out, and so are printed
+/// borders around "paper" that is mostly dark too (a dark cover). `None` without such borders.
 pub fn find_paper_box(gray150: &GrayImage, threshold: u8) -> Option<Rect> {
     let (w, h) = (gray150.width() as usize, gray150.height() as usize);
     if w < 3 * PAPER_GAP || h < 3 * PAPER_GAP {
@@ -771,12 +779,29 @@ pub fn find_paper_box(gray150: &GrayImage, threshold: u8) -> Option<Rect> {
     if l + r + t + b == 0 {
         return None;
     }
-    Some(Rect::from_ltrb(
-        l as i32,
-        t as i32,
-        (w - r) as i32,
-        (h - b) as i32,
-    ))
+    let paper = Rect::from_ltrb(l as i32, t as i32, (w - r) as i32, (h - b) as i32);
+    // A dark cover on a dark background still has its paper: only borders that look printed
+    // around paper that is dark too belong to the page.
+    let faint = threshold.div_ceil(3);
+    let (mut light, mut border, mut light_in_border) = (0usize, 0usize, 0usize);
+    for y in 0..h {
+        let on_paper = (t..h - b).contains(&y);
+        for (x, &v) in gray150.row(y as u32).iter().enumerate() {
+            if on_paper && (l..w - r).contains(&x) {
+                light += usize::from(v >= threshold);
+            } else {
+                border += 1;
+                light_in_border += usize::from(v >= faint);
+            }
+        }
+    }
+    if (light as f64) < PAPER_MIN_LIGHT * paper.area() as f64
+        && light_in_border as f64 > PAPER_MAX_LIGHT_IN_FLAT_BORDER * border as f64
+    {
+        log::debug!("printed dark borders around a page that is mostly dark too: no paper box");
+        return None;
+    }
+    Some(paper)
 }
 
 /// `paper` without the borders that `content` reaches into: what lies there is not the
@@ -977,6 +1002,31 @@ mod tests {
             }
         }
         assert_eq!(find_paper_box(&g, 128), None);
+        // A dark cover with a lighter panel in the middle: its printed dark sides are not
+        // borders.
+        let mut g = GrayImage::filled(400, 600, 20);
+        for y in 0..600 {
+            for x in 0..400 {
+                if (110..290).contains(&x) && (100..250).contains(&y) {
+                    g.set(x, y, 200);
+                } else if (x + y) % 3 == 0 {
+                    g.set(x, y, 80);
+                }
+            }
+        }
+        assert_eq!(find_paper_box(&g, 128), None);
+        // A dark cover on a flat dark background has its paper.
+        let mut g = GrayImage::filled(400, 600, 5);
+        for y in 30..570 {
+            for x in 40..360 {
+                let light = (x / 20 + y / 20) % 3 == 0;
+                g.set(x, y, if light { 220 } else { 60 });
+            }
+        }
+        assert_eq!(
+            find_paper_box(&g, 128),
+            Some(Rect::from_ltrb(40, 30, 360, 570))
+        );
     }
 
     #[test]

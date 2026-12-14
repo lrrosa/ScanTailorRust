@@ -32,9 +32,11 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// padding, the record of the files written), which a program of version 1 would drop on saving.
 /// 3: images that are pages of a multi-page TIFF or of a PDF ([`ProjectImage::page`]), which a
 /// program of version 2 would all take for the first page, and the pages of FineReader projects,
-/// named by their number in the document ([`ProjectImage::label`]). A project without them is
-/// written as version 2 ([`Project::file_version`]), which older programs still read.
-pub const PROJECT_VERSION: u32 = 3;
+/// named by their number in the document ([`ProjectImage::label`]). 4: settings of a page that
+/// version 3 does not know ([`PageOverrides::full_page`], [`PageOverrides::match_layout`],
+/// [`PageOverrides::normalize_illumination`]). A project is written as the lowest version that
+/// holds what it has ([`Project::file_version`]), which older programs still read.
+pub const PROJECT_VERSION: u32 = 4;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -134,12 +136,26 @@ pub struct PageOverrides {
     /// deskewed by a detected angle. Takes precedence over `content_box`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub blank: bool,
+    /// The whole page is the content, whatever the detection would find. Takes precedence over
+    /// `content_box`; `blank` takes precedence over it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub full_page: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margins: Option<Margins>,
+    /// Whether the page gets the size of the largest one among the pages that do
+    /// ([`crate::params::LayoutOptions::match_layout`]); `Some(false)` leaves out a sheet of another size,
+    /// whose own size then counts for no other page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_layout: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_mode: Option<ColorMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub threshold_adjustment: Option<i32>,
+    /// Even out the illumination of this color or grayscale page, or not
+    /// ([`crate::params::OutputOptions::normalize_illumination`]); turned on here, it whitens the margins of
+    /// the page too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normalize_illumination: Option<bool>,
     /// Areas filled with a color in the output, such as stains, punch holes or a library stamp
     /// (the fill zones of the output stage).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -201,12 +217,14 @@ fn manual_content_box(b: [f64; 4], page_size: [f64; 2]) -> Option<RectF> {
     Some(RectF::new(b[0], b[1], b[2], b[3]).intersect(&page)).filter(|r| !r.is_empty())
 }
 
-/// Applies the manual content of `o` (blank, or a content box) to an analyzed page; false if
-/// that needs a new analysis: `o` leaves the content to the detection, or the deskew rotation
-/// changes with it.
+/// Applies the manual content of `o` (blank, the whole page, or a content box) to an analyzed
+/// page; false if that needs a new analysis: `o` leaves the content to the detection, or the
+/// deskew rotation changes with it.
 fn apply_manual_content(p: &mut PageAnalysis, o: &PageOverrides) -> bool {
     let content = if o.blank {
         None
+    } else if o.full_page {
+        Some(RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]))
     } else if let Some(b) = o.content_box {
         manual_content_box(b, p.page_size)
     } else {
@@ -759,12 +777,21 @@ impl Project {
     /// The version a project file of this project is written with: the lowest that holds what
     /// it has, so that older programs read it when they lose nothing ([`PROJECT_VERSION`]).
     pub fn file_version(&self) -> u32 {
+        let page_settings_of_4 = |o: &PageOverrides| {
+            o.full_page || o.match_layout.is_some() || o.normalize_illumination.is_some()
+        };
         if self
+            .images
+            .iter()
+            .any(|i| i.pages.values().any(page_settings_of_4))
+        {
+            4
+        } else if self
             .images
             .iter()
             .any(|i| i.page.is_some() || i.label.is_some())
         {
-            PROJECT_VERSION
+            3
         } else {
             2
         }
@@ -929,16 +956,19 @@ impl Project {
     }
 
     /// Replaces the overrides of a page. A new rotation drops the analysis of the image; a new
-    /// manual content box, or marking the page blank, is applied to it in place, as it needs no
-    /// detection, unless it changes the deskew rotation (a detected skew is not applied to a
-    /// page without content).
+    /// manual content box, or marking the page blank or wholly content, is applied to it in
+    /// place, as it needs no detection, unless it changes the deskew rotation (a detected skew
+    /// is not applied to a page without content).
     pub fn set_page_overrides(&mut self, id: PageId, overrides: PageOverrides) -> Result<()> {
         self.image(id.image)?;
         let img = &mut self.images[id.image];
         let old = img.pages.get(&id.sub).cloned().unwrap_or_default();
         if old.rotation != overrides.rotation {
             img.drop_analysis();
-        } else if old.content_box != overrides.content_box || old.blank != overrides.blank {
+        } else if old.content_box != overrides.content_box
+            || old.blank != overrides.blank
+            || old.full_page != overrides.full_page
+        {
             let page = img
                 .analysis
                 .as_mut()
@@ -1207,9 +1237,9 @@ impl Project {
                     RectF::new(r.x / c, r.y / c, r.w / c, r.h / c).intersect(&whole_page)
                 };
                 let paper = content::find_paper_box(&gray150, threshold).map(from150);
-                let (content_box, detected) = if let Some(b) =
-                    po.content_box.or(opts.content.manual_box)
-                {
+                let (content_box, detected) = if po.full_page {
+                    (Some(whole_page), false)
+                } else if let Some(b) = po.content_box.or(opts.content.manual_box) {
                     (manual_content_box(b, [pw, ph]), false)
                 } else if !opts.content.enabled {
                     (Some(paper.unwrap_or(whole_page)), false)
@@ -1276,8 +1306,8 @@ impl Project {
 
     // ---- stage 5 ------------------------------------------------------------------------
 
-    /// Page rects of all analyzed pages (with matched sizes, the largest page among them
-    /// determines the size of all).
+    /// Page rects of all analyzed pages (with matched sizes, the largest of the pages that are
+    /// matched determines the size of all of them).
     pub fn plan(&self) -> Vec<PagePlan> {
         struct Item {
             id: PageId,
@@ -1285,6 +1315,7 @@ impl Project {
             paper: RectF,
             has_content: bool,
             margins: Margins,
+            matched: bool,
             dpi: f64,
             hard: (f64, f64),
         }
@@ -1293,11 +1324,9 @@ impl Project {
         for (i, img) in self.images.iter().enumerate() {
             let Some(a) = &img.analysis else { continue };
             for p in &a.pages {
-                let margins = img
-                    .pages
-                    .get(&p.sub)
-                    .and_then(|o| o.margins)
-                    .unwrap_or(lo.margins);
+                let po = img.pages.get(&p.sub);
+                let margins = po.and_then(|o| o.margins).unwrap_or(lo.margins);
+                let matched = po.and_then(|o| o.match_layout).unwrap_or(lo.match_layout);
                 let size = (p.page_size[0], p.page_size[1]);
                 let has_content = p.content_box.is_some_and(|r| !r.is_empty());
                 let dpi = a.work_dpi as f64;
@@ -1315,19 +1344,23 @@ impl Project {
                     paper: p.paper_box.unwrap_or(RectF::new(0.0, 0.0, size.0, size.1)),
                     has_content,
                     margins,
+                    matched,
                     dpi,
                     hard: layout::hard_size_mm(&content, &margins, dpi),
                 });
             }
         }
-        let aggregate = items.iter().fold((0.0f64, 0.0f64), |acc, it| {
-            (acc.0.max(it.hard.0), acc.1.max(it.hard.1))
-        });
+        let aggregate = items
+            .iter()
+            .filter(|it| it.matched)
+            .fold((0.0f64, 0.0f64), |acc, it| {
+                (acc.0.max(it.hard.0), acc.1.max(it.hard.1))
+            });
         let out = self.options.output.dpi;
         items
             .into_iter()
             .map(|it| {
-                let soft = if lo.match_layout {
+                let soft = if it.matched {
                     layout::soft_margins_mm(
                         it.hard,
                         aggregate,
@@ -1417,8 +1450,11 @@ impl Project {
             color_mode: po.color_mode.unwrap_or(oo.color_mode),
             binarize: threshold.to_params(),
             despeckle: oo.despeckle,
-            white_margins: oo.white_margins,
-            normalize_illumination: oo.normalize_illumination,
+            // Turned on for one page, the illumination needs white margins there.
+            white_margins: oo.white_margins || po.normalize_illumination == Some(true),
+            normalize_illumination: po
+                .normalize_illumination
+                .unwrap_or(oo.normalize_illumination),
             fill_zones,
         })
     }
@@ -1477,6 +1513,9 @@ impl Project {
         // What touches the page edges is the shadow or the texture of the paper edge, or the
         // background of the scanner: not ink the box would cut.
         let mut bw = content::binarize_page(&gray, &outline, BWColor::Black);
+        // Nor are punched holes, which a box should leave out (found while the edge of the
+        // paper still shows).
+        crate::stages::holes::remove_hole_rows(&mut bw, content::CONTENT_DPI);
         content::remove_what_touches_the_edges(&mut bw);
         // Specks far from the text are not either.
         scantailor_imageproc::despeckle::despeckle_in_place(

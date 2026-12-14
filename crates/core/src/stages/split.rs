@@ -4,7 +4,9 @@
 //! Before it, an addition of this port: a page scanned on a dark background (an open scanner
 //! lid) often makes the image wider than tall, which the original takes for two pages. When
 //! dark bands along the left or right edge leave a sheet of paper taller than wide, the image is
-//! one page, cut at the edges of the paper.
+//! one page, cut at the edges of the paper. The printed dark sides of a dark cover (a halftone,
+//! unlike the flat dark of a scanner background) are not taken for such bands. Another addition: a row of punched holes along an edge
+//! ([`super::holes`]) is not taken for content, nor for the edge of an offcut.
 
 use scantailor_imageproc::conncomp::find_components;
 use scantailor_imageproc::morphology::{dilate_brick, open_brick};
@@ -219,6 +221,7 @@ pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType)
     };
 
     let mut img = remove_garbage_and_2x_downscale(&BinaryImage::from_gray(gray300, threshold));
+    super::holes::remove_hole_rows(&mut img, 150);
     let (bw, bh) = img.size();
     let left_offcut = check_for_offcut(&img, true);
     let right_offcut = check_for_offcut(&img, false);
@@ -261,6 +264,10 @@ pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType)
     };
     match cut_at_whitespace_deskewed150(layout_type, num_pages, &img, left_offcut, right_offcut) {
         Cut::Uncut => SplitLayout::SinglePageUncut,
+        // An offcut found where there is none to cut (a blank page with ink along an edge).
+        Cut::Single(l, r) if layout_type == LayoutType::Auto && l <= 0.0 && r >= sheared_w => {
+            SplitLayout::SinglePageUncut
+        }
         Cut::Single(l, r) => SplitLayout::SinglePageCut {
             left: to_line(l),
             right: to_line(r),
@@ -275,6 +282,13 @@ const DARK_COLUMN: f64 = 0.9;
 const DARK_GAP: f64 = 0.004;
 /// Narrower dark bands, as a fraction of the width, are ignored.
 const MIN_DARK_BAND: f64 = 0.03;
+/// The paper between dark bands is lighter than the threshold over at least this fraction of
+/// it, or the bands are flat; otherwise the bands are the dark parts of a dark page, such as a
+/// cover.
+const MIN_LIGHT_PAPER: f64 = 0.5;
+/// Dark bands are flat, as a scanner background is, when at most this fraction of their pixels
+/// reaches a third of the threshold; printed dark areas (a halftone) have more.
+const MAX_LIGHT_IN_FLAT_BAND: f64 = 0.1;
 
 /// One page, between the dark bands (scanner background) along the left and right edges of
 /// `gray300`, when there are such bands and the paper between them is taller than wide.
@@ -300,6 +314,19 @@ fn paper_between_dark_bands(gray300: &GrayImage, threshold: u8) -> Option<SplitL
     if paper_right - paper_left > hf || paper_right - paper_left < 0.2 * wf {
         return None;
     }
+    // A dark cover on a dark background is still cut at its edges: only bands that look printed
+    // around paper that is dark too belong to the page.
+    let (x0, x1) = (paper_left as u32, paper_right as u32);
+    let light = light_fraction(gray300, threshold, &[(x0, x1)]);
+    if light < MIN_LIGHT_PAPER {
+        let in_bands = light_fraction(gray300, threshold.div_ceil(3), &[(0, x0), (x1, w)]);
+        if in_bands > MAX_LIGHT_IN_FLAT_BAND {
+            log::debug!(
+                "dark bands: printed ({in_bands:.2} light), around a dark page ({light:.2} light)"
+            );
+            return None;
+        }
+    }
     // The edge of the paper may slant: where it is at the top and at the bottom of the image,
     // from where it is in the top and bottom quarters.
     let line = |full: usize, from_right: bool| -> CutLine {
@@ -322,6 +349,26 @@ fn paper_between_dark_bands(gray300: &GrayImage, threshold: u8) -> Option<SplitL
         left: left.map_or(CutLine::vertical(0.0), |x| line(x, false)),
         right: right.map_or(CutLine::vertical(1.0), |x| line(x, true)),
     })
+}
+
+/// The fraction of the pixels of the column ranges `columns` of `gray` (every other one, of
+/// every other row) that are not darker than `level`.
+fn light_fraction(gray: &GrayImage, level: u8, columns: &[(u32, u32)]) -> f64 {
+    let (mut light, mut all) = (0u64, 0u64);
+    for y in (0..gray.height()).step_by(2) {
+        let row = gray.row(y);
+        for &(x0, x1) in columns {
+            for x in (x0..x1.min(gray.width())).step_by(2) {
+                all += 1;
+                light += u64::from(row[x as usize] >= level);
+            }
+        }
+    }
+    if all == 0 {
+        0.0
+    } else {
+        light as f64 / all as f64
+    }
 }
 
 /// For each column of `gray` (every other one, rows `y0..y1`, every other one), the fraction
@@ -670,6 +717,36 @@ mod tests {
         assert!((at(left, 0.0) - 600.0).abs() < 8.0, "{left:?}");
         assert!((at(left, 1.0) - 620.0).abs() < 8.0, "{left:?}");
         assert!((at(right, 0.5) - 2010.0).abs() < 8.0, "{right:?}");
+        // The printed dark sides of a dark cover are not a background: the paper between them
+        // is dark too.
+        let mut cover = GrayImage::filled(1400, 2000, 20);
+        for y in 0..2000 {
+            for x in 0..1400 {
+                if (450..950).contains(&x) && (300..900).contains(&y) {
+                    cover.set(x, y, 200);
+                } else if (x + y) % 3 == 0 {
+                    cover.set(x, y, 80);
+                }
+            }
+        }
+        assert_eq!(
+            detect_split(&cover, 100, LayoutType::Auto),
+            SplitLayout::SinglePageUncut
+        );
+        // A dark cover on a flat dark background is still cut at its edges.
+        let mut g = GrayImage::filled(w, h, 5);
+        for y in 0..h {
+            let shade = if (y / 100) % 5 < 2 { 220 } else { 60 };
+            for x in 600..2000 {
+                g.set(x, y, shade);
+            }
+        }
+        let layout = detect_split(&g, 100, LayoutType::Auto);
+        let SplitLayout::SinglePageCut { left, right } = layout else {
+            panic!("expected a dark cover cut at its edges, got {layout:?}")
+        };
+        assert!((at(left, 0.5) - 600.0).abs() < 8.0, "{left:?}");
+        assert!((at(right, 0.5) - 2000.0).abs() < 8.0, "{right:?}");
         // Without dark bands, a wide image is still two pages.
         assert!(matches!(
             detect_split(&spread(2400, 1500, 1300), 128, LayoutType::Auto),

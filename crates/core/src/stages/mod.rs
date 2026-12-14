@@ -3,6 +3,7 @@
 
 pub mod content;
 pub mod deskew;
+pub mod holes;
 pub mod layout;
 pub mod orientation;
 pub mod output;
