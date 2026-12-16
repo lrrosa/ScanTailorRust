@@ -21,8 +21,9 @@ use crate::accel::Accelerator;
 use crate::finereader;
 use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
+use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
-use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, SkipCause, write_pdf};
+use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
@@ -1798,14 +1799,15 @@ impl Project {
 
     /// Writes the output files of the pages (of `pages` only, when given) to the PDF file
     /// `path`, in the order of the book, with [`ProcessingOptions::pdf`]; the pages without an
-    /// output file are left out, with a warning ([`Project::pdf_sources`]). `progress` is that
-    /// of [`write_pdf`].
+    /// output file are left out, with a warning ([`Project::pdf_sources`]). With OCR on, the
+    /// text of the pages is read by Tesseract ([`TesseractOcr`]), which must be installed with
+    /// the languages wanted. `progress` is that of [`write_pdf`].
     pub fn export_pdf(
         &self,
         path: &Path,
         pages: Option<&[PageId]>,
         jobs: usize,
-        progress: &mut dyn FnMut(usize, usize) -> bool,
+        progress: &mut dyn FnMut(PdfStep, usize, usize) -> bool,
     ) -> Result<PdfReport> {
         let (sources, mut skipped) = self.pdf_sources(pages);
         for s in &skipped {
@@ -1819,12 +1821,21 @@ impl Project {
         if sources.is_empty() {
             bail!("no page has an output file yet: write the pages before making a PDF");
         }
+        let ocr = if self.options.pdf.ocr {
+            Some(
+                TesseractOcr::new(&self.options.pdf.ocr_languages)
+                    .context("cannot read the text of the pages")?,
+            )
+        } else {
+            None
+        };
         let mut report = write_pdf(
             &sources,
             path,
             &self.options.pdf,
             self.options.output.dpi,
             jobs,
+            ocr.as_ref().map(|o| o as &dyn Recognizer),
             progress,
         )?;
         skipped.append(&mut report.skipped);
@@ -1836,6 +1847,17 @@ impl Project {
             path.display(),
             report.bytes.div_ceil(1024)
         );
+        if let Some(o) = &report.ocr {
+            log::info!(
+                "text: {} word(s); {} page(s) read by {} ({}), {} kept from before, {} unread",
+                o.words,
+                o.recognized,
+                o.engine,
+                o.languages,
+                o.cached,
+                o.failed
+            );
+        }
         Ok(report)
     }
 }

@@ -977,6 +977,9 @@ msgstr "Analiza"
 msgid "Writing"
 msgstr "Zapisywanie"
 
+msgid "Reading the text"
+msgstr "Odczytywanie tekstu"
+
 msgid "Cancelling"
 msgstr "Anulowanie"
 
@@ -1001,8 +1004,32 @@ msgstr "Bezstratnie"
 msgid "JPEG quality:"
 msgstr "Jakość JPEG:"
 
+msgid "Searchable text (OCR)"
+msgstr "Tekst z możliwością wyszukiwania (OCR)"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "Odczytuje tekst stron za pomocą programu Tesseract i umieszcza go w pliku PDF, niewidoczny nad obrazami, aby można go było wyszukiwać i kopiować. Zajmuje to kilka sekund na stronę; odczytany tekst jest zachowywany na następny eksport."
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "Zapisane strony w kolejności książki; czarno-białe jako CCITT G4. Strony jeszcze niezapisane są pomijane."
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "Nie znaleziono programu Tesseract: zainstaluj go z językami swoich książek, aby odczytywać tekst stron."
+
+msgid "How to install Tesseract"
+msgstr "Jak zainstalować Tesseract"
+
+msgid "Look again"
+msgstr "Szukaj ponownie"
+
+msgid "Languages:"
+msgstr "Języki:"
+
+msgid "Not installed: {languages}"
+msgstr "Niezainstalowane: {languages}"
+
+msgid "Choose the languages of the text."
+msgstr "Wybierz języki tekstu."
 
 msgid "Export PDF…"
 msgstr "Eksportuj PDF…"
@@ -1051,6 +1078,18 @@ msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
 msgstr[0] "{n} strona w {file} ({size} MB), utworzono w {seconds} s."
 msgstr[1] "{n} strony w {file} ({size} MB), utworzono w {seconds} s."
 msgstr[2] "{n} stron w {file} ({size} MB), utworzono w {seconds} s."
+
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "Odczytano tekst na {n} stronie (słów: {words})."
+msgstr[1] "Odczytano tekst na {n} stronach (słów: {words})."
+msgstr[2] "Odczytano tekst na {n} stronach (słów: {words})."
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "Nie udało się odczytać tekstu na {n} stronie:"
+msgstr[1] "Nie udało się odczytać tekstu na {n} stronach:"
+msgstr[2] "Nie udało się odczytać tekstu na {n} stronach:"
 
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"

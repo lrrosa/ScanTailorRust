@@ -13,8 +13,8 @@ use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
-    PageId, PageOverrides, PagePlan, PdfImageCompression, ProcessingOptions, Project, SplitLayout,
-    preview,
+    PageId, PageOverrides, PagePlan, PdfImageCompression, PdfStep, ProcessingOptions, Project,
+    SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -105,6 +105,7 @@ impl Server {
             "parallel_images": self.jobs,
             "allowed_directories": if self.allow.is_empty() { json!("any") } else { json!(self.allow) },
             "input_extensions": io::INPUT_EXTENSIONS,
+            "ocr": ocr_info(),
             "project": self.project.as_ref().map(|p| json!({
                 "file": self.project_file,
                 "images": p.images.len(),
@@ -892,6 +893,8 @@ impl Server {
             .transpose()?;
         let compression: Option<String> = a.get("image_compression")?;
         let quality: Option<u8> = a.get("jpeg_quality")?;
+        let ocr: Option<bool> = a.get("ocr")?;
+        let ocr_languages: Option<String> = a.get("ocr_languages")?;
         let jobs = self.jobs;
         let p = project_mut(&mut self.project)?;
         for id in pages.iter().flatten() {
@@ -906,17 +909,24 @@ impl Server {
             ensure!((1..=100).contains(&q), "jpeg_quality must be 1 to 100");
             options.pdf.jpeg_quality = q;
         }
+        if let Some(o) = ocr {
+            options.pdf.ocr = o;
+        }
+        if let Some(l) = ocr_languages {
+            ensure!(!l.trim().is_empty(), "ocr_languages is empty");
+            options.pdf.ocr_languages = l.trim().to_string();
+        }
         if options != p.options {
             p.set_options(options);
             self.dirty = true;
         }
         let started = Instant::now();
-        let report = p.export_pdf(&path, pages.as_deref(), jobs, &mut |done, total| {
-            ctx.progress(
-                done,
-                total,
-                &format!("put {done} of {total} pages in the PDF"),
-            );
+        let report = p.export_pdf(&path, pages.as_deref(), jobs, &mut |step, done, total| {
+            let message = match step {
+                PdfStep::Recognizing => format!("read the text of {done} of {total} pages"),
+                PdfStep::Writing => format!("put {done} of {total} pages in the PDF"),
+            };
+            ctx.progress(done, total, &message);
             ctx.check().is_ok()
         })?;
         let warnings: Vec<Value> = report
@@ -936,17 +946,24 @@ impl Server {
             .pages
             .iter()
             .map(|r| {
-                json!({
+                let mut v = json!({
                     "page": r.page,
                     "file": file_name(&r.file),
                     "encoding": r.encoding,
                     "size": [r.width, r.height],
                     "dpi": r.dpi,
                     "bytes": r.bytes,
-                })
+                });
+                if let Some(o) = &r.ocr {
+                    v["words"] = json!(o.words);
+                    if let Some(e) = &o.error {
+                        v["ocr_error"] = json!(e);
+                    }
+                }
+                v
             })
             .collect();
-        Ok(json!({
+        let mut out = json!({
             "pdf": report.path,
             "page_count": pages.len(),
             "bytes": report.bytes,
@@ -954,11 +971,36 @@ impl Server {
             "skipped": skipped,
             "warnings": warnings,
             "pages": pages,
-        }))
+        });
+        if let Some(o) = &report.ocr {
+            out["ocr"] = json!(o);
+            if o.failed > 0 {
+                out["note"] = json!("the pages with ocr_error have no text in the PDF");
+            }
+        }
+        Ok(out)
     }
 }
 
 // ---- summaries ------------------------------------------------------------------------------
+
+/// Tesseract, for `server_info`: the program, its version and languages, or why there is none.
+fn ocr_info() -> Value {
+    match ocr::Tesseract::find() {
+        Ok(t) => {
+            let languages = t.languages().unwrap_or_default();
+            json!({
+                "tesseract": t.program,
+                "version": t.version,
+                "languages": languages.iter().filter(|l| *l != "osd").collect::<Vec<_>>(),
+            })
+        }
+        Err(e) => json!({
+            "unavailable": format!("{e:#}"),
+            "install": ocr::tesseract::INSTALL_URL,
+        }),
+    }
+}
 
 /// The overrides of a page after the arguments of `set_page` are applied to `current`.
 fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {

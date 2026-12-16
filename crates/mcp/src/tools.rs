@@ -446,8 +446,11 @@ static TOOLS: &[Tool] = &[
             CCITT Group 4, color and grayscale ones as JPEG (default) or lossless Flate. Nothing \
             is rendered: call process first. Pages without an output file are left out and \
             listed in skipped; warnings lists the pages whose files are out of date (see \
-            output_status in list_pages). An existing file at path is overwritten. Reports \
-            progress.",
+            output_status in list_pages). With ocr, the text of the pages is read by Tesseract \
+            (which must be installed: see ocr in server_info) and put in the PDF, invisible over \
+            the images, so that it can be searched and copied; it takes a few seconds a page, \
+            and what was read is kept for the next export while the output file stays the same. \
+            An existing file at path is overwritten. Reports progress.",
         read_only: false,
         destructive: true,
         schema: || {
@@ -463,6 +466,14 @@ static TOOLS: &[Tool] = &[
                     "jpeg_quality": {
                         "type": "integer", "minimum": 1, "maximum": 100,
                         "description": "JPEG quality (default: the pdf option, 85). Kept in the options."
+                    },
+                    "ocr": {
+                        "type": "boolean",
+                        "description": "Read the text of the pages (OCR) and make the PDF searchable (default: the pdf option, off). Kept in the options."
+                    },
+                    "ocr_languages": {
+                        "type": "string",
+                        "description": "The languages of the text, Tesseract's names joined with + (eng, por+eng, deu+fra): those in ocr.languages of server_info (default: the pdf option, eng). Kept in the options."
                     }
                 },
                 "required": ["path"]
@@ -731,7 +742,9 @@ fn options_schema() -> Value {
                 "description": "The PDF of export_pdf.",
                 "properties": {
                     "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate. Black-and-white pages are always CCITT Group 4."},
-                    "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 85."}
+                    "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 85."},
+                    "ocr": {"type": "boolean", "description": "Read the text of the pages with Tesseract and put it in the PDF, invisible: a searchable PDF (default false)."},
+                    "ocr_languages": {"type": "string", "description": "Tesseract's names of the languages of the text, joined with + (default eng)."}
                 }
             }
         }

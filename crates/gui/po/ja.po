@@ -483,6 +483,14 @@ msgid "{n} page in {file} ({size} MB), made in {seconds} s."
 msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
 msgstr[0] "{n}ページを{file}（{size} MB）に収めました（作成時間{seconds}秒）。"
 
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "{n}ページのテキストを読み取りました（{words}語）。"
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "{n}ページのテキストを読み取れませんでした："
+
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] "含めなかったページ（{n}ページ）："
@@ -967,8 +975,32 @@ msgstr "可逆圧縮"
 msgid "JPEG quality:"
 msgstr "JPEGの品質："
 
+msgid "Searchable text (OCR)"
+msgstr "検索可能なテキスト（OCR）"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "Tesseractでページのテキストを読み取り、画像の上に見えないようにPDFへ入れて、検索やコピーができるようにします。1ページに数秒かかります。読み取った内容は次回のエクスポートのために保存されます。"
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "書き出したページを本の順に収めます。白黒ページはCCITT G4で圧縮します。まだ書き出していないページは含まれません。"
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "Tesseractが見つかりません。ページのテキストを読み取るには、書籍の言語とともにインストールしてください。"
+
+msgid "How to install Tesseract"
+msgstr "Tesseractのインストール方法"
+
+msgid "Look again"
+msgstr "もう一度探す"
+
+msgid "Languages:"
+msgstr "言語："
+
+msgid "Not installed: {languages}"
+msgstr "未インストール：{languages}"
+
+msgid "Choose the languages of the text."
+msgstr "テキストの言語を選んでください。"
 
 msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr "CCITT Group 4：白黒ページのファイルが最も小さくなります。カラーとグレースケールのページはLZWで書き出します。"
@@ -1017,6 +1049,9 @@ msgstr "解析中"
 
 msgid "Writing"
 msgstr "書き出し中"
+
+msgid "Reading the text"
+msgstr "テキストを読み取り中"
 
 msgid "Making the PDF"
 msgstr "PDFを作成中"

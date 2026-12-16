@@ -652,6 +652,18 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: app.rs
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] ""
@@ -1267,7 +1279,39 @@ msgid "JPEG quality:"
 msgstr ""
 
 #: panels.rs
+msgid "Searchable text (OCR)"
+msgstr ""
+
+#: panels.rs
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr ""
+
+#: panels.rs
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgstr ""
+
+#: panels.rs
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr ""
+
+#: panels.rs
+msgid "How to install Tesseract"
+msgstr ""
+
+#: panels.rs
+msgid "Look again"
+msgstr ""
+
+#: panels.rs
+msgid "Languages:"
+msgstr ""
+
+#: panels.rs
+msgid "Not installed: {languages}"
+msgstr ""
+
+#: panels.rs
+msgid "Choose the languages of the text."
 msgstr ""
 
 #: panels.rs
@@ -1332,6 +1376,10 @@ msgstr ""
 
 #: worker.rs
 msgid "Writing"
+msgstr ""
+
+#: worker.rs
+msgid "Reading the text"
 msgstr ""
 
 #: worker.rs

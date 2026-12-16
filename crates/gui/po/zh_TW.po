@@ -483,6 +483,14 @@ msgid "{n} page in {file} ({size} MB), made in {seconds} s."
 msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
 msgstr[0] "{file} 共 {n} 頁（{size} MB），耗時 {seconds} 秒產生。"
 
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "已讀取 {n} 頁的文字（{words} 個字詞）。"
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "有 {n} 頁的文字無法讀取："
+
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] "有 {n} 頁未納入："
@@ -967,8 +975,32 @@ msgstr "無失真"
 msgid "JPEG quality:"
 msgstr "JPEG 品質："
 
+msgid "Searchable text (OCR)"
+msgstr "可搜尋的文字（OCR）"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "以 Tesseract 讀取頁面的文字，以不可見的方式放在 PDF 中的影像上方，以便搜尋和複製。每頁需要幾秒鐘；讀取的結果會保留，供下次匯出使用。"
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "已輸出的頁面依書中順序排列；黑白頁面以 CCITT G4 壓縮。尚未輸出的頁面不會納入。"
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "找不到 Tesseract：請安裝它及書籍所用的語言，才能讀取頁面的文字。"
+
+msgid "How to install Tesseract"
+msgstr "如何安裝 Tesseract"
+
+msgid "Look again"
+msgstr "重新尋找"
+
+msgid "Languages:"
+msgstr "語言："
+
+msgid "Not installed: {languages}"
+msgstr "未安裝：{languages}"
+
+msgid "Choose the languages of the text."
+msgstr "請選擇文字的語言。"
 
 msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr "CCITT Group 4：黑白頁面的檔案最小。彩色和灰階頁面以 LZW 壓縮。"
@@ -1017,6 +1049,9 @@ msgstr "正在分析"
 
 msgid "Writing"
 msgstr "正在輸出"
+
+msgid "Reading the text"
+msgstr "正在讀取文字"
 
 msgid "Making the PDF"
 msgstr "正在產生 PDF"

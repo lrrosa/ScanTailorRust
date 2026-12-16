@@ -496,6 +496,16 @@ msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
 msgstr[0] "{n} страница в {file} ({size} MB), създаден за {seconds} s."
 msgstr[1] "{n} страници в {file} ({size} MB), създаден за {seconds} s."
 
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "Прочетен е текстът на {n} страница (думи: {words})."
+msgstr[1] "Прочетен е текстът на {n} страници (думи: {words})."
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "Текстът на {n} страница не можа да бъде прочетен:"
+msgstr[1] "Текстът на {n} страници не можа да бъде прочетен:"
+
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] "Пропусната е {n} страница:"
@@ -990,8 +1000,32 @@ msgstr "Без загуби"
 msgid "JPEG quality:"
 msgstr "Качество на JPEG:"
 
+msgid "Searchable text (OCR)"
+msgstr "Текст с възможност за търсене (OCR)"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "Разчита текста на страниците с Tesseract и го поставя в PDF файла, невидим върху изображенията, за да може да се търси и копира. Отнема няколко секунди на страница; разчетеното се запазва за следващия експорт."
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "Записаните страници в реда на книгата; черно-белите страници като CCITT G4. Още незаписаните страници се пропускат."
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "Tesseract не е намерен: инсталирайте го с езиците на вашите книги, за да се разчита текстът на страниците."
+
+msgid "How to install Tesseract"
+msgstr "Как да инсталирате Tesseract"
+
+msgid "Look again"
+msgstr "Потърсете отново"
+
+msgid "Languages:"
+msgstr "Езици:"
+
+msgid "Not installed: {languages}"
+msgstr "Не са инсталирани: {languages}"
+
+msgid "Choose the languages of the text."
+msgstr "Изберете езиците на текста."
 
 msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr "CCITT Group 4: най-малките файлове за черно-бели страници. Цветните и сивите страници се записват с LZW."
@@ -1040,6 +1074,9 @@ msgstr "Анализиране"
 
 msgid "Writing"
 msgstr "Записване"
+
+msgid "Reading the text"
+msgstr "Разчитане на текста"
 
 msgid "Making the PDF"
 msgstr "Създаване на PDF"

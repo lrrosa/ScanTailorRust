@@ -4,8 +4,13 @@ use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, U
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
     OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, PdfImageCompression,
-    SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    PdfOptions, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
 };
+
+use std::sync::{Arc, Mutex};
+
+use scantailor_core::ocr;
+use scantailor_core::pdf::write::DEFAULT_OCR_LANGUAGES;
 
 use crate::doc::Doc;
 use crate::i18n::{self, tr, trc, trn};
@@ -1032,7 +1037,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     }
 
     section(ui, tr!("PDF"));
-    let mut pdf = doc.project.options.pdf;
+    let mut pdf = doc.project.options.pdf.clone();
     ui.horizontal(|ui| {
         ui.label(tr!("Color and gray pages:"));
         ui.radio_value(
@@ -1052,6 +1057,16 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             ui.add(Slider::new(&mut pdf.jpeg_quality, 10..=100));
         });
     });
+    let was_on = pdf.ocr;
+    ui.checkbox(&mut pdf.ocr, tr!("Searchable text (OCR)"))
+        .on_hover_text(tr!(
+            "Read the text of the pages with Tesseract and put it in the PDF, invisible over the \
+             images, so that it can be searched and copied. It takes a few seconds a page; what \
+             was read is kept for the next export."
+        ));
+    if pdf.ocr {
+        ocr_languages(ui, &mut pdf, !was_on);
+    }
     if pdf != doc.project.options.pdf {
         doc.set_options(|o| o.pdf = pdf);
     }
@@ -1066,6 +1081,138 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         action = Some(Action::ExportPdf);
     }
     action
+}
+
+/// Tesseract as installed: its version and languages, or why it cannot be run.
+struct Installed {
+    version: String,
+    languages: Vec<String>,
+}
+
+static TESSERACT: Mutex<Option<Arc<Result<Installed, String>>>> = Mutex::new(None);
+
+/// [`Installed`], looked for the first time it is needed, and again after [`forget_tesseract`].
+fn tesseract() -> Arc<Result<Installed, String>> {
+    let mut t = TESSERACT.lock().unwrap_or_else(|e| e.into_inner());
+    t.get_or_insert_with(|| {
+        let found = ocr::Tesseract::find().and_then(|t| {
+            let mut languages = t.languages()?;
+            languages.retain(|l| l != "osd");
+            Ok(Installed {
+                version: t.version,
+                languages,
+            })
+        });
+        Arc::new(found.map_err(|e| format!("{e:#}")))
+    })
+    .clone()
+}
+
+fn forget_tesseract() {
+    *TESSERACT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Tesseract's name of the language of the interface, if Tesseract reads it.
+fn interface_language() -> Option<&'static str> {
+    let code = i18n::current().code;
+    [
+        ("bg", "bul"),
+        ("cs", "ces"),
+        ("de", "deu"),
+        ("es", "spa"),
+        ("fr", "fra"),
+        ("hr", "hrv"),
+        ("it", "ita"),
+        ("ja", "jpn"),
+        ("ko", "kor"),
+        ("pl", "pol"),
+        ("pt", "por"),
+        ("ru", "rus"),
+        ("sk", "slk"),
+        ("uk", "ukr"),
+        ("zh-CN", "chi_sim"),
+        ("zh-TW", "chi_tra"),
+    ]
+    .iter()
+    .find(|(ui, _)| code == *ui || code.split('-').next() == Some(*ui))
+    .map(|(_, t)| *t)
+}
+
+/// The languages of the text of OCR, chosen among those Tesseract has; with `just_on` (OCR
+/// just turned on) and the default languages, the language of the interface and English.
+fn ocr_languages(ui: &mut Ui, pdf: &mut PdfOptions, just_on: bool) {
+    let state = tesseract();
+    let installed = match &*state {
+        Ok(t) => t,
+        Err(e) => {
+            ui.colored_label(
+                WARNING,
+                tr!(
+                    "Tesseract was not found: install it, with the languages of your books, to \
+                     read the text of the pages."
+                ),
+            )
+            .on_hover_text(e);
+            ui.horizontal(|ui| {
+                ui.hyperlink_to(tr!("How to install Tesseract"), ocr::tesseract::INSTALL_URL);
+                if ui.small_button(tr!("Look again")).clicked() {
+                    forget_tesseract();
+                }
+            });
+            return;
+        }
+    };
+    let has = |l: &str| installed.languages.iter().any(|i| i == l);
+    if just_on
+        && pdf.ocr_languages == DEFAULT_OCR_LANGUAGES
+        && let Some(l) = interface_language().filter(|l| has(l))
+    {
+        pdf.ocr_languages = format!("{l}+{DEFAULT_OCR_LANGUAGES}");
+    }
+    let mut chosen: Vec<String> = ocr::tesseract::split_languages(&pdf.ocr_languages)
+        .into_iter()
+        .map(String::from)
+        .collect();
+    ui.horizontal(|ui| {
+        ui.label(tr!("Languages:"));
+        let shown = if chosen.is_empty() {
+            "—".to_string()
+        } else {
+            chosen.join(" + ")
+        };
+        ComboBox::from_id_salt("ocr languages")
+            .selected_text(shown)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .height(320.0)
+            .show_ui(ui, |ui| {
+                for l in &installed.languages {
+                    let mut on = chosen.contains(l);
+                    if ui.checkbox(&mut on, l.as_str()).changed() {
+                        if on {
+                            chosen.push(l.clone());
+                        } else {
+                            chosen.retain(|c| c != l);
+                        }
+                    }
+                }
+            });
+    });
+    let missing: Vec<&str> = chosen
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !has(l))
+        .collect();
+    if !missing.is_empty() {
+        ui.colored_label(
+            WARNING,
+            tr!("Not installed: {languages}", languages = missing.join(", ")),
+        );
+    }
+    if chosen.is_empty() {
+        ui.colored_label(WARNING, tr!("Choose the languages of the text."));
+    }
+    pdf.ocr_languages = chosen.join("+");
+    hint(ui, &format!("Tesseract {}", installed.version));
 }
 
 /// What CCITT G4 compression does, for its tooltips.

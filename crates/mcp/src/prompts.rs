@@ -259,7 +259,9 @@ that changed. A last look with \
 preview_sheet view output.
 
 5. Finish. export_pdf to a file in the output folder (unless the user does not want a PDF), \
-then save_project in the output folder, so that the work can be opened and changed later.
+then save_project in the output folder, so that the work can be opened and changed later. For \
+a searchable PDF, export_pdf with ocr true and ocr_languages the languages of the book, when \
+server_info shows Tesseract with them (ocr); otherwise tell the user how to install it.
 
 6. Report: the number of pages, the pages corrected by hand and why, the pages still doubtful, \
 and the files written."

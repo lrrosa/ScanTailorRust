@@ -483,6 +483,14 @@ msgid "{n} page in {file} ({size} MB), made in {seconds} s."
 msgid_plural "{n} pages in {file} ({size} MB), made in {seconds} s."
 msgstr[0] "{file}에 {n}페이지({size} MB), 만드는 데 {seconds}초."
 
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "{n}페이지의 텍스트를 읽었습니다({words}단어)."
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "{n}페이지의 텍스트를 읽지 못했습니다:"
+
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] "빠진 페이지 {n}개:"
@@ -967,8 +975,32 @@ msgstr "무손실"
 msgid "JPEG quality:"
 msgstr "JPEG 품질:"
 
+msgid "Searchable text (OCR)"
+msgstr "검색 가능한 텍스트(OCR)"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "Tesseract로 페이지의 텍스트를 읽어 이미지 위에 보이지 않게 PDF에 넣어, 검색하고 복사할 수 있게 합니다. 페이지당 몇 초가 걸리며, 읽은 내용은 다음 내보내기를 위해 보관됩니다."
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "출력한 페이지를 책의 순서대로 담고, 흑백 페이지는 CCITT G4로 압축합니다. 아직 출력하지 않은 페이지는 빠집니다."
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "Tesseract를 찾을 수 없습니다. 페이지의 텍스트를 읽으려면 책의 언어와 함께 설치하세요."
+
+msgid "How to install Tesseract"
+msgstr "Tesseract 설치 방법"
+
+msgid "Look again"
+msgstr "다시 찾기"
+
+msgid "Languages:"
+msgstr "언어:"
+
+msgid "Not installed: {languages}"
+msgstr "설치되지 않음: {languages}"
+
+msgid "Choose the languages of the text."
+msgstr "텍스트의 언어를 선택하세요."
 
 msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr "CCITT Group 4: 흑백 페이지의 파일이 가장 작아집니다. 컬러와 회색조 페이지는 LZW로 출력합니다."
@@ -1017,6 +1049,9 @@ msgstr "분석하는 중"
 
 msgid "Writing"
 msgstr "출력하는 중"
+
+msgid "Reading the text"
+msgstr "텍스트 읽는 중"
 
 msgid "Making the PDF"
 msgstr "PDF 만드는 중"

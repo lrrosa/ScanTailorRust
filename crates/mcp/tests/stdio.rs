@@ -304,6 +304,40 @@ fn session() {
     let (_, is_error) = s.call("export_pdf", json!({"path": "/elsewhere/book.pdf"}));
     assert!(is_error, "paths outside --allow-dir must be refused");
 
+    // OCR: with a language Tesseract has not, or without Tesseract, no PDF; with English, the
+    // text of the pages is read when Tesseract is installed.
+    let info = s.call_json("server_info", json!({}));
+    let ocr = &info["ocr"];
+    assert!(
+        ocr["tesseract"].is_string() || ocr["unavailable"].is_string(),
+        "{ocr}"
+    );
+    let searchable = tmp.0.join("searchable.pdf");
+    let args = json!({"path": searchable, "ocr": true, "ocr_languages": "zzz"});
+    let (content, is_error) = s.call("export_pdf", args);
+    assert!(is_error, "{content:?}");
+    assert!(!searchable.exists());
+    let english = ocr["languages"]
+        .as_array()
+        .is_some_and(|l| l.contains(&json!("eng")));
+    if english {
+        let args = json!({"path": searchable, "ocr_languages": "eng"});
+        let report = s.call_json("export_pdf", args);
+        assert_eq!(report["page_count"], 2, "{report}");
+        assert!(
+            report["ocr"]["engine"]
+                .as_str()
+                .unwrap()
+                .starts_with("Tesseract")
+        );
+        assert_eq!(report["ocr"]["languages"], "eng");
+        assert!(report["pages"][0]["words"].is_u64(), "{report}");
+        assert!(out_dir.join("ocr").join("scan_1L.tif.hocr").exists());
+    }
+    let project = s.call_json("get_project", json!({}));
+    assert_eq!(project["options"]["pdf"]["ocr"], true);
+    s.call_json("set_options", json!({"options": {"pdf": {"ocr": false}}}));
+
     // Fill zones: replaced, added to, checked, and the page is to be written again.
     let page = s.call_json(
         "set_page",

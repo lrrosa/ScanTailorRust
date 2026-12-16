@@ -152,3 +152,85 @@ fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
 pub fn full_page(size: (f64, f64)) -> String {
     format!("q {} 0 0 {} 0 0 cm /Im0 Do Q", size.0, size.1)
 }
+
+/// A glyph of the text of a page, as a PDF reader finds it.
+#[derive(Debug)]
+pub struct TextGlyph {
+    /// What its `ToUnicode` map gives.
+    pub text: String,
+    /// Its origin, points from the top left corner of the page.
+    pub at: (f64, f64),
+    /// Its height on the page (the font size), points.
+    pub size: f64,
+    /// Drawn in text render mode 3.
+    pub invisible: bool,
+}
+
+/// The glyphs of page `page` (counted from 1) of the PDF file `path`, in the order drawn.
+pub fn page_text(path: &std::path::Path, page: usize) -> Vec<TextGlyph> {
+    use hayro::hayro_interpret::font::GlyphRun;
+    use hayro::hayro_interpret::{
+        BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+        InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
+    };
+    use hayro::hayro_syntax::Pdf;
+    use hayro::kurbo::{BezPath, Point, Rect};
+
+    struct Collect(Vec<TextGlyph>);
+    impl<'a> Device<'a> for Collect {
+        fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
+        fn push_clip_path(&mut self, _: &ClipPath) {}
+        fn push_transparency_group(
+            &mut self,
+            _: f32,
+            _: Option<SoftMask<'a>>,
+            _: BlendMode,
+            _: bool,
+            _: bool,
+        ) {
+        }
+        fn draw_glyph_run(
+            &mut self,
+            run: &GlyphRun<'_, 'a>,
+            props: DrawProps<'a>,
+            mode: &DrawMode,
+        ) {
+            for g in run.glyphs() {
+                let t = props.transform * g.transform();
+                let at = t * Point::ZERO;
+                // Glyph space is in thousandths of an em.
+                let up = t * Point::new(0.0, 1000.0);
+                let text = match g.as_unicode() {
+                    Some(hayro::hayro_interpret::hayro_cmap::BfString::Char(c)) => c.to_string(),
+                    Some(hayro::hayro_interpret::hayro_cmap::BfString::String(s)) => s,
+                    None => String::from("\u{0}"),
+                };
+                self.0.push(TextGlyph {
+                    text,
+                    at: (at.x, at.y),
+                    size: (up - at).hypot(),
+                    invisible: matches!(mode, DrawMode::Invisible),
+                });
+            }
+        }
+        fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
+        fn pop_clip(&mut self) {}
+        fn pop_transparency_group(&mut self) {}
+    }
+
+    let pdf = Pdf::new(std::sync::Arc::new(std::fs::read(path).unwrap())).unwrap();
+    let pages = pdf.pages();
+    let page = &pages[page - 1];
+    let (w, h) = page.render_dimensions();
+    let cache = InterpreterCache::new();
+    let mut ctx = Context::new(
+        page.initial_transform(true).to_kurbo(),
+        Rect::new(0.0, 0.0, w as f64, h as f64),
+        &cache,
+        page.xref(),
+        InterpreterSettings::default(),
+    );
+    let mut collect = Collect(Vec::new());
+    interpret_page(page, &mut ctx, &mut collect);
+    collect.0
+}

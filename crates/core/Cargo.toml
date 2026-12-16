@@ -34,3 +34,5 @@ env_logger.workspace = true
 # Archives for the tests.
 rars = { version = "0.13", default-features = false, features = ["write", "encryption"] }
 sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress"] }
+# Reading the font program of the text layer of PDFs.
+skrifa = "0.50"

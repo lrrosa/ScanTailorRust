@@ -8,6 +8,7 @@ pub mod debug;
 pub mod finereader;
 pub mod geometry;
 pub mod io;
+pub mod ocr;
 pub mod params;
 pub mod pdf;
 pub mod preview;
@@ -22,7 +23,7 @@ pub use params::{
     LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions, ThresholdSettings,
     VAlign,
 };
-pub use pdf::write::{PdfImageCompression, PdfOptions, PdfReport};
+pub use pdf::write::{PdfImageCompression, PdfOptions, PdfReport, PdfStep};
 pub use project::{
     AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, InkOutside,
     OrientationSource, OutputFiles, OutputRecord, OutputStatus, PageAnalysis, PageId,

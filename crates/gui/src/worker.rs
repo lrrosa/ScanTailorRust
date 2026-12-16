@@ -21,7 +21,8 @@ use scantailor_core::io::{InputImage, OutputImage, SourceImage};
 use scantailor_core::pdf::write::Cancelled;
 use scantailor_core::stages::output::{self, RenderJob};
 use scantailor_core::{
-    Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, PdfReport, Project,
+    Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, PdfReport, PdfStep,
+    Project,
 };
 
 use crate::i18n::tr;
@@ -153,6 +154,8 @@ pub enum Phase {
     Starting,
     Analyzing,
     Writing,
+    /// Reading the text of the pages for a PDF (OCR).
+    ReadingText,
     MakingPdf,
     Cancelling,
 }
@@ -163,6 +166,7 @@ impl Phase {
             Phase::Starting => tr!("Starting"),
             Phase::Analyzing => tr!("Analyzing"),
             Phase::Writing => tr!("Writing"),
+            Phase::ReadingText => tr!("Reading the text"),
             Phase::MakingPdf => tr!("Making the PDF"),
             Phase::Cancelling => tr!("Cancelling"),
         }
@@ -661,11 +665,14 @@ pub fn spawn_pdf(
             let _ = tx.send(Reply::Batch { epoch, event });
             ctx.request_repaint();
         };
-        let result = project.export_pdf(&path, None, jobs.max(1), &mut |done, total| {
+        let result = project.export_pdf(&path, None, jobs.max(1), &mut |step, done, total| {
             send(BatchEvent::Progress {
                 done,
                 total,
-                phase: Phase::MakingPdf,
+                phase: match step {
+                    PdfStep::Recognizing => Phase::ReadingText,
+                    PdfStep::Writing => Phase::MakingPdf,
+                },
             });
             !cancel.load(Ordering::SeqCst)
         });

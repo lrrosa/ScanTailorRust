@@ -1,7 +1,7 @@
 //! `scantailor-cli`: batch processing from the command line. Option names follow ScanTailor
 //! Universal's `scantailor-cli`; `--accel`, `--jobs`, `--threshold-method`, `--output-format`,
-//! `--project`, `--analyze-only`, `--pdf`, `--gpu-info` and `--benchmark` are extensions of this
-//! port.
+//! `--project`, `--analyze-only`, `--pdf` (and `--pdf-ocr`), `--gpu-info` and `--benchmark` are
+//! extensions of this port.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,7 +19,7 @@ use scantailor_core::*;
     name = "scantailor-cli",
     version,
     about = "ScanTailor Universal (Rust port): batch post-processing of scanned pages",
-    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli book.pdf out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
+    after_help = "Examples:\n  scantailor-cli scans/ out/\n  scantailor-cli --layout=2 --color-mode=black_and_white --output-dpi=600 scans/*.tif out/\n  scantailor-cli book.pdf out/\n  scantailor-cli --analyze-only --json scans/ out/\n  scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/\n  scantailor-cli --pdf=book.pdf --pdf-ocr=por+eng scans/ out/\n  scantailor-cli --project=book.json --output-project=book.json"
 )]
 struct Cli {
     /// Input images (every page of a multi-page TIFF, of a PDF or of a cbz, cbr or cb7 archive
@@ -197,6 +197,18 @@ struct Cli {
     /// JPEG quality of the color and grayscale pages in the PDF, 1-100 (default 85).
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
     pdf_jpeg_quality: Option<u8>,
+
+    /// Read the text of the pages with Tesseract (OCR) and put it in the PDF, invisible over
+    /// the images, so that it can be searched and copied: the languages of the text,
+    /// Tesseract's names joined with + (eng, por+eng), or off. Tesseract must be installed, with
+    /// those languages. What it reads is kept in ocr/ in the output directory.
+    #[arg(long, value_name = "LANGUAGES")]
+    pdf_ocr: Option<String>,
+
+    /// The Tesseract program, when it is neither on the PATH nor in the folder of its
+    /// installer (also the environment variable SCANTAILOR_TESSERACT).
+    #[arg(long, value_name = "FILE")]
+    tesseract: Option<PathBuf>,
 
     // ---- Execution
     /// auto | cpu | gpu
@@ -450,6 +462,15 @@ impl Cli {
         if let Some(v) = self.pdf_jpeg_quality {
             o.pdf.jpeg_quality = v;
         }
+        if let Some(v) = &self.pdf_ocr {
+            let off = ["off", "none", "no", "false"];
+            if off.contains(&v.trim().to_ascii_lowercase().as_str()) {
+                o.pdf.ocr = false;
+            } else {
+                o.pdf.ocr = true;
+                o.pdf.ocr_languages = v.trim().to_string();
+            }
+        }
     }
 }
 
@@ -534,6 +555,20 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     let mut options = project.options.clone();
     cli.apply(&mut options);
     project.set_options(options);
+    if let Some(t) = &cli.tesseract {
+        ocr::tesseract::set_program(Some(t.clone()));
+    }
+    // Tesseract and its languages are checked before the pages are written.
+    if cli.pdf.is_some() && project.options.pdf.ocr {
+        let o = ocr::TesseractOcr::new(&project.options.pdf.ocr_languages)
+            .context("cannot read the text of the pages for the PDF")?;
+        log::info!(
+            "OCR: Tesseract {} ({}), languages {}",
+            o.tesseract.version,
+            o.tesseract.program.display(),
+            o.languages
+        );
+    }
 
     let accel = Accelerator::new(cli.accel)?;
     match accel.gpu_info() {
@@ -616,7 +651,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         let pdf = cli.pdf.as_ref().map(|file| {
             project
-                .export_pdf(file, None, jobs, &mut |_, _| true)
+                .export_pdf(file, None, jobs, &mut |step, done, total| {
+                    if step == PdfStep::Recognizing && done > 0 && (done % 10 == 0 || done == total)
+                    {
+                        log::info!("text read on {done} of {total} page(s)");
+                    }
+                    true
+                })
                 .with_context(|| format!("cannot write the PDF {}", file.display()))
         });
         if let Some(Err(e)) = &pdf {

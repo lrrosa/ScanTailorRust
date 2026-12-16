@@ -5,17 +5,24 @@
 //! grayscale pages as JPEG (`DCTDecode`) or lossless Flate. Nothing is painted again: a G4 TIFF
 //! goes in as it is, and other files are only decoded and encoded once. The file is written
 //! page by page, so a book of any length takes little memory.
+//!
+//! With [`PdfOptions::ocr`], the text of the pages is read first ([`crate::ocr`]), and each
+//! page gets it invisible over its image ([`super::text`]): the PDF can be searched, and its
+//! text selected and copied.
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 use scantailor_imageproc::{BinaryImage, GrayImage};
 use serde::{Deserialize, Serialize};
 
+use super::text::{self, FONT, FONT_NAME};
 use crate::io::{self, Dpi, G4_MAX_WIDTH};
+use crate::ocr::{Recognized, Recognizer};
 use crate::project::PageId;
 
 /// How color and grayscale pages are stored in a PDF.
@@ -40,20 +47,30 @@ impl PdfImageCompression {
 }
 
 /// Settings of the PDF export. Black-and-white pages are always CCITT G4.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PdfOptions {
     /// Color and grayscale pages.
     pub image_compression: PdfImageCompression,
     /// JPEG quality, 1 to 100.
     pub jpeg_quality: u8,
+    /// Read the text of the pages with Tesseract ([`crate::ocr`]) and put it in the PDF,
+    /// invisible over the images: the PDF can be searched and its text copied.
+    pub ocr: bool,
+    /// The languages of the text, Tesseract's names joined with `+`: `eng`, `por+eng`.
+    pub ocr_languages: String,
 }
+
+/// The languages of [`PdfOptions::ocr_languages`] unless set.
+pub const DEFAULT_OCR_LANGUAGES: &str = "eng";
 
 impl Default for PdfOptions {
     fn default() -> Self {
         Self {
             image_compression: PdfImageCompression::Jpeg,
             jpeg_quality: 85,
+            ocr: false,
+            ocr_languages: DEFAULT_OCR_LANGUAGES.into(),
         }
     }
 }
@@ -81,6 +98,37 @@ pub struct PdfPageRecord {
     pub bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// The text put over the image, with OCR.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr: Option<PageOcr>,
+}
+
+/// The text of a page of a PDF.
+#[derive(Clone, Debug, Serialize)]
+pub struct PageOcr {
+    /// The words read.
+    pub words: usize,
+    /// Kept from an earlier reading of the same file, rather than read again.
+    pub cached: bool,
+    /// Why the text could not be read: the page has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// What OCR did for a PDF.
+#[derive(Clone, Debug, Serialize)]
+pub struct OcrSummary {
+    /// The program, `Tesseract 5.4.0`.
+    pub engine: String,
+    pub languages: String,
+    /// Pages read now.
+    pub recognized: usize,
+    /// Pages whose text was kept from an earlier reading.
+    pub cached: usize,
+    /// Pages whose text could not be read.
+    pub failed: usize,
+    /// Words in the PDF.
+    pub words: usize,
 }
 
 /// Why a page was left out of a PDF.
@@ -115,6 +163,19 @@ pub struct PdfReport {
     pub skipped: Vec<PdfSkipped>,
     /// Size of the PDF file, bytes.
     pub bytes: u64,
+    /// With OCR: what it read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr: Option<OcrSummary>,
+}
+
+/// What [`write_pdf`] is doing, for its progress.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PdfStep {
+    /// Reading the text of the pages (OCR).
+    Recognizing,
+    /// Putting the pages in the file.
+    Writing,
 }
 
 /// What [`write_pdf`] was stopped by.
@@ -124,20 +185,36 @@ pub struct Cancelled;
 
 /// Writes `sources` to the PDF file `path`, in their order, `jobs` pages encoded at a time.
 /// Files that cannot be read are left out (in [`PdfReport::skipped`]); none at all is an
-/// error. `progress(done, total)` is called before each group of pages: false stops the export
-/// (with [`Cancelled`]). `fallback_dpi` sizes the pages of files without a resolution. The
-/// file appears only once complete.
+/// error. With `ocr`, the text of all pages is read first, several at a time ([`ocr_threads`]),
+/// and put over their images; a page whose text cannot be read goes in without it.
+/// `progress(step, done, total)` is called as pages are read and before each group of pages is
+/// written: false stops the export (with [`Cancelled`]). `fallback_dpi` sizes the pages of
+/// files without a resolution. The file appears only once complete.
 pub fn write_pdf(
     sources: &[PdfSource],
     path: &Path,
     options: &PdfOptions,
     fallback_dpi: Dpi,
     jobs: usize,
-    progress: &mut dyn FnMut(usize, usize) -> bool,
+    ocr: Option<&dyn Recognizer>,
+    progress: &mut dyn FnMut(PdfStep, usize, usize) -> bool,
 ) -> Result<PdfReport> {
     if sources.is_empty() {
         bail!("no page to put in the PDF");
     }
+    let mut texts = match ocr {
+        Some(r) => recognize_all(sources, r, fallback_dpi, ocr_threads(jobs), progress)?,
+        None => (0..sources.len()).map(|_| None).collect(),
+    }
+    .into_iter();
+    let mut summary = ocr.map(|r| OcrSummary {
+        engine: r.engine(),
+        languages: r.languages(),
+        recognized: 0,
+        cached: 0,
+        failed: 0,
+        words: 0,
+    });
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
@@ -152,7 +229,7 @@ pub fn write_pdf(
         let mut kids = Vec::new();
         let mut done = 0;
         for chunk in sources.chunks(jobs.max(1)) {
-            if !progress(done, sources.len()) {
+            if !progress(PdfStep::Writing, done, sources.len()) {
                 return Err(Cancelled.into());
             }
             let encoded: Vec<Result<PageImage>> = chunk
@@ -163,9 +240,44 @@ pub fn write_pdf(
                 })
                 .collect();
             for (s, image) in chunk.iter().zip(encoded) {
+                let recognized = texts.next().flatten();
                 match image {
                     Ok(image) => {
-                        kids.push(pdf.page(&image)?);
+                        let (layer, ocr) = match recognized {
+                            Some(Ok(r)) => {
+                                let layer =
+                                    text::text_layer(&r.page, image.width, image.height, image.dpi);
+                                let words = r.page.word_count();
+                                if let Some(sum) = summary.as_mut() {
+                                    sum.words += words;
+                                    if r.cached {
+                                        sum.cached += 1;
+                                    } else {
+                                        sum.recognized += 1;
+                                    }
+                                }
+                                let ocr = PageOcr {
+                                    words,
+                                    cached: r.cached,
+                                    error: None,
+                                };
+                                (layer, Some(ocr))
+                            }
+                            Some(Err(e)) => {
+                                log::warn!("{}: its text cannot be read: {e:#}", s.page);
+                                if let Some(sum) = summary.as_mut() {
+                                    sum.failed += 1;
+                                }
+                                let ocr = PageOcr {
+                                    words: 0,
+                                    cached: false,
+                                    error: Some(format!("{e:#}")),
+                                };
+                                (String::new(), Some(ocr))
+                            }
+                            None => (String::new(), None),
+                        };
+                        kids.push(pdf.page(&image, &layer)?);
                         pages.push(PdfPageRecord {
                             page: s.page,
                             file: s.file.clone(),
@@ -175,6 +287,7 @@ pub fn write_pdf(
                             dpi: image.dpi,
                             bytes: image.data.len() as u64,
                             warning: s.warning.clone(),
+                            ocr,
                         });
                     }
                     Err(e) => {
@@ -193,13 +306,14 @@ pub fn write_pdf(
         if kids.is_empty() {
             bail!("none of the {} page(s) could be read", sources.len());
         }
-        progress(done, sources.len());
+        progress(PdfStep::Writing, done, sources.len());
         let bytes = pdf.finish(&kids)?;
         Ok(PdfReport {
             path: path.to_path_buf(),
             pages,
             skipped,
             bytes,
+            ocr: summary,
         })
     })();
     match result {
@@ -213,6 +327,72 @@ pub fn write_pdf(
             Err(e)
         }
     }
+}
+
+/// How many pages [`write_pdf`] reads the text of at a time, `jobs` being the pages encoded at
+/// a time: half the processors (each Tesseract run takes one), at least `jobs`.
+pub fn ocr_threads(jobs: usize) -> usize {
+    let cpus = std::thread::available_parallelism().map_or(4, |n| n.get());
+    (cpus / 2).max(jobs).max(1)
+}
+
+/// The text of every source, read by `threads` threads, in the order of `sources`.
+type Texts = Vec<Option<Result<Recognized>>>;
+
+fn recognize_all(
+    sources: &[PdfSource],
+    recognizer: &dyn Recognizer,
+    fallback_dpi: Dpi,
+    threads: usize,
+    progress: &mut dyn FnMut(PdfStep, usize, usize) -> bool,
+) -> Result<Texts> {
+    let n = sources.len();
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(!progress(PdfStep::Recognizing, 0, n));
+    let mut texts: Texts = (0..n).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..threads.clamp(1, n) {
+            let (tx, next, stop) = (tx.clone(), &next, &stop);
+            scope.spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(s) = sources.get(i) else {
+                        break;
+                    };
+                    let dpi = file_dpi(&s.file, fallback_dpi);
+                    let text = recognizer
+                        .recognize(&s.file, dpi)
+                        .with_context(|| format!("cannot read the text of {}", s.file.display()));
+                    if tx.send((i, text)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let mut done = 0;
+        for (i, text) in rx {
+            texts[i] = Some(text);
+            done += 1;
+            if !stop.load(Ordering::Relaxed) && !progress(PdfStep::Recognizing, done, n) {
+                stop.store(true, Ordering::Relaxed);
+            }
+        }
+    });
+    if stop.load(Ordering::Relaxed) {
+        return Err(Cancelled.into());
+    }
+    Ok(texts)
+}
+
+/// The resolution of a file, as its page in the PDF has it: its own, or `fallback`.
+fn file_dpi(path: &Path, fallback: Dpi) -> Dpi {
+    io::read_dpi(path)
+        .ok()
+        .flatten()
+        .filter(Dpi::is_plausible)
+        .unwrap_or(fallback)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,11 +455,7 @@ impl PageImage {
 
 /// Reads an output file and encodes it for a PDF.
 fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<PageImage> {
-    let dpi = io::read_dpi(path)
-        .ok()
-        .flatten()
-        .filter(Dpi::is_plausible)
-        .unwrap_or(fallback_dpi);
+    let dpi = file_dpi(path, fallback_dpi);
     if let Some((data, (width, height), black_is_1)) = tiff_g4_strip(path) {
         return Ok(PageImage {
             width,
@@ -431,7 +607,7 @@ fn tiff_g4_strip(path: &Path) -> Option<(Vec<u8>, (u32, u32), bool)> {
 }
 
 /// A number for a PDF: at most 4 decimals, no trailing zeros.
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     let s = format!("{v:.4}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s.is_empty() || s == "-0" {
@@ -452,6 +628,15 @@ struct PdfWriter<W: Write> {
     pos: u64,
     /// Offsets of the objects, by number (0 is the head of the free list).
     offsets: Vec<u64>,
+    /// The font of the text of OCR, once written.
+    font: Option<usize>,
+}
+
+/// `data` compressed with zlib, for `/FlateDecode`.
+fn deflate(data: &[u8]) -> Result<Vec<u8>> {
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(data)?;
+    Ok(enc.finish()?)
 }
 
 impl<W: Write> PdfWriter<W> {
@@ -460,6 +645,7 @@ impl<W: Write> PdfWriter<W> {
             w,
             pos: 0,
             offsets: vec![0; INFO + 1],
+            font: None,
         };
         // A comment with bytes above 127 tells transfer programs the file is binary.
         pdf.raw(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n")?;
@@ -489,22 +675,92 @@ impl<W: Write> PdfWriter<W> {
         self.raw(b"\nendstream\nendobj\n")
     }
 
-    /// A page with `image` filling it; its object number.
-    fn page(&mut self, image: &PageImage) -> Result<usize> {
+    /// The font of the text of OCR ([`text`]): its object number, the objects written the
+    /// first time.
+    fn ocr_font(&mut self) -> Result<usize> {
+        if let Some(font) = self.font {
+            return Ok(font);
+        }
+        let (font, cid, descriptor, program, map, unicode) = (
+            self.alloc(),
+            self.alloc(),
+            self.alloc(),
+            self.alloc(),
+            self.alloc(),
+            self.alloc(),
+        );
+        let ttf = text::glyphless_font();
+        self.stream(
+            program,
+            &format!("/Length1 {} /Filter /FlateDecode", ttf.len()),
+            &deflate(&ttf)?,
+        )?;
+        self.stream(
+            map,
+            "/Filter /FlateDecode",
+            &deflate(&text::cid_to_gid_map())?,
+        )?;
+        self.stream(
+            unicode,
+            "/Filter /FlateDecode",
+            &deflate(text::to_unicode_cmap().as_bytes())?,
+        )?;
+        self.object(
+            descriptor,
+            &format!(
+                "/Type /FontDescriptor /FontName /{FONT_NAME} /Flags 5 /FontBBox [0 -200 500 \
+                 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 \
+                 /FontFile2 {program} 0 R"
+            ),
+        )?;
+        self.object(
+            cid,
+            &format!(
+                "/Type /Font /Subtype /CIDFontType2 /BaseFont /{FONT_NAME} /CIDSystemInfo << \
+                 /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor \
+                 {descriptor} 0 R /DW 500 /CIDToGIDMap {map} 0 R"
+            ),
+        )?;
+        self.object(
+            font,
+            &format!(
+                "/Type /Font /Subtype /Type0 /BaseFont /{FONT_NAME} /Encoding /Identity-H \
+                 /DescendantFonts [{cid} 0 R] /ToUnicode {unicode} 0 R"
+            ),
+        )?;
+        self.font = Some(font);
+        Ok(font)
+    }
+
+    /// A page with `image` filling it, and the content stream `text` over it (the text of
+    /// OCR, [`text::text_layer`], or nothing); its object number.
+    fn page(&mut self, image: &PageImage, text: &str) -> Result<usize> {
+        let font = if text.is_empty() {
+            None
+        } else {
+            Some(self.ocr_font()?)
+        };
         let (page, contents, xobject) = (self.alloc(), self.alloc(), self.alloc());
         self.stream(xobject, &image.xobject_dict(), &image.data)?;
         let w = num(image.width as f64 * 72.0 / image.dpi.x.max(1) as f64);
         let h = num(image.height as f64 * 72.0 / image.dpi.y.max(1) as f64);
-        self.stream(
-            contents,
-            "",
-            format!("q {w} 0 0 {h} 0 0 cm /Im0 Do Q").as_bytes(),
-        )?;
+        let draw = format!("q {w} 0 0 {h} 0 0 cm /Im0 Do Q");
+        let fonts = match font {
+            Some(f) => {
+                let all = format!("{draw}\n{text}");
+                self.stream(contents, "/Filter /FlateDecode", &deflate(all.as_bytes())?)?;
+                format!(" /Font << /{FONT} {f} 0 R >>")
+            }
+            None => {
+                self.stream(contents, "", draw.as_bytes())?;
+                String::new()
+            }
+        };
         self.object(
             page,
             &format!(
                 "/Type /Page /Parent {PAGES} 0 R /MediaBox [0 0 {w} {h}] /Resources << /XObject \
-                 << /Im0 {xobject} 0 R >> >> /Contents {contents} 0 R"
+                 << /Im0 {xobject} 0 R >>{fonts} >> /Contents {contents} 0 R"
             ),
         )?;
         Ok(page)
@@ -695,6 +951,7 @@ mod tests {
             let options = PdfOptions {
                 image_compression: compression,
                 jpeg_quality: 90,
+                ..Default::default()
             };
             let mut calls = Vec::new();
             let report = write_pdf(
@@ -703,7 +960,9 @@ mod tests {
                 &options,
                 Dpi::square(600),
                 2,
-                &mut |done, total| {
+                None,
+                &mut |step, done, total| {
+                    assert_eq!(step, PdfStep::Writing);
                     calls.push((done, total));
                     true
                 },
@@ -813,7 +1072,8 @@ mod tests {
             &PdfOptions::default(),
             Dpi::square(600),
             1,
-            &mut |d, _| d < 2,
+            None,
+            &mut |_, d, _| d < 2,
         );
         assert!(r.unwrap_err().is::<Cancelled>());
         assert!(!out.exists() && !dir.join("stopped.pdf.part").exists());

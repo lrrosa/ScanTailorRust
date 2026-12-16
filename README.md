@@ -39,7 +39,8 @@ From then on, the application offers the new versions and installs them itself: 
 The programs read the scans as images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files
 and comic book archives (cbz, cbr, cb7), every page of which is an image: nothing else needs
 installing to read PDF files or archives (see [PDF and multi-page TIFF
-input](#pdf-and-multi-page-tiff-input) and [Comic book archives](#comic-book-archives)).
+input](#pdf-and-multi-page-tiff-input) and [Comic book archives](#comic-book-archives)). To make
+the exported PDF searchable, [Tesseract](#searchable-pdfs-ocr) must be installed.
 
 ## Crates
 
@@ -95,7 +96,9 @@ its file at its resolution: black-and-white pages as CCITT Group 4 (`CCITTFaxDec
 grayscale pages as JPEG (`DCTDecode`, quality 85 by default) or lossless Flate. Nothing is
 rendered again: a G4 TIFF goes into the PDF as it is, other files are decoded and encoded once,
 and the file is written page by page. Pages without an output file are left out, with a
-warning; pages written before their last changes are included, with a warning.
+warning; pages written before their last changes are included, with a warning. The text of the
+pages can be read by Tesseract and put in the PDF, invisible over the images, so that it can be
+searched and copied: see [Searchable PDFs (OCR)](#searchable-pdfs-ocr).
 
 With `--tiff-compression=g4`, a black-and-white page at 600 DPI takes about 40% of its LZW size:
 67 to 91 KB instead of 150 to 226 KB on six pages of a typeset book (2420 x 4240 pixels). The
@@ -274,7 +277,10 @@ the progress and the GPU in use at the bottom.
   pages (stage 6), in the background, with progress and a Cancel button. Tools > Write Changed
   Pages writes only the pages never written, or changed since. File > Export PDF (or the button
   in the PDF section of the Output stage, where JPEG or lossless and the JPEG quality are
-  chosen) puts the written pages in one PDF, in the background too.
+  chosen) puts the written pages in one PDF, in the background too. Searchable text (OCR), in
+  the same section, reads the text of the pages with Tesseract, in the languages chosen among
+  those it has (when it is first turned on, the language of the interface, if Tesseract has
+  it, and English).
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
   prepared by an agent and checked in the GUI, or the other way round.
 
@@ -385,6 +391,8 @@ others). Additions:
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
 | `--pdf-image-compression jpeg\|flate`, `--pdf-jpeg-quality <1-100>` | How color and grayscale pages go in the PDF (default JPEG at 85); black-and-white pages are always CCITT Group 4 |
+| `--pdf-ocr <languages>` | Read the text of the pages with [Tesseract](#searchable-pdfs-ocr) and put it in the PDF, invisible over the images: the languages of the text, Tesseract's names joined with `+` (`eng`, `por+eng`), or `off` |
+| `--tesseract <file>` | The Tesseract program, when it is neither on the `PATH` nor where its installer puts it |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
 
 ### Project files
@@ -428,8 +436,9 @@ color is left out, in pixels of the deskewed page like `content_box`). A project
 earlier versions refuse to open, as they would drop these settings. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
-`g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`) and `jpeg_quality` for the
-PDF export.
+`g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
+or false) and `ocr_languages` (Tesseract's names joined with `+`, `eng` by default) for the PDF
+export.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line.
@@ -465,7 +474,7 @@ one project open and offers these tools:
 
 | Tool | |
 |---|---|
-| `server_info` | Version, GPU in use (or why none), operation counters, project state |
+| `server_info` | Version, GPU in use (or why none), Tesseract and its languages (or why none), operation counters, project state |
 | `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files, directories and [FineReader projects](#abbyy-finereader-projects), or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
 | `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation; warnings for the images whose proportions differ from those of most |
@@ -476,7 +485,7 @@ one project open and offers these tools:
 | `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
 | `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
-| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings` |
+| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page |
 
 It also offers three prompts, ready-made requests that walk an agent through a whole job and
 tell it what to look for at each step (Claude Code shows them as `/mcp__scantailor__<name>`,
@@ -641,7 +650,8 @@ Differences:
 - The output files record what they were made from, so that only the pages changed since can be
   written again.
 - The written pages can be exported to one PDF (black and white as CCITT Group 4), which upstream
-  does not do; the image of each page goes in without being drawn again.
+  does not do; the image of each page goes in without being drawn again. The PDF can be made
+  searchable with Tesseract (see [Searchable PDFs (OCR)](#searchable-pdfs-ocr)).
 - The orientation of each image is found in its text (see [Pipeline](#pipeline)); upstream
   detects none. The images whose width/height differs by more than 20% from the median of all,
   and whose orientation was neither found nor set by hand, are reported (CLI, MCP, and in the
@@ -692,6 +702,42 @@ by [rars](https://github.com/bitplane/rars), 7z by
 can only be decoded with the ones before it, so the pages of the solid archive read last are
 decoded at once and kept in memory, up to 1 GiB. Archives protected by a password, or split into
 volumes, are not read.
+
+### Searchable PDFs (OCR)
+
+With OCR (`--pdf-ocr` in the CLI, `ocr` in the MCP `export_pdf` tool, Searchable text (OCR) in
+the PDF section of the GUI's Output stage), the text of each page is read by
+[Tesseract](https://github.com/tesseract-ocr/tesseract) and put in the PDF over its image, in
+invisible text (render mode 3) that PDF readers search, select and copy, as Tesseract's own PDFs
+and OCR programs do: one word at a time, stretched to the width Tesseract found for it, on the
+line's baseline (a line that rises less than 2 points is written level). The font is a
+"glyphless" TrueType font made by the program, every glyph of which is empty, with a `ToUnicode`
+map, so any language of the basic Unicode plane comes out as it was read; characters outside it
+become U+FFFD. Right-to-left and vertical writing are not handled yet.
+
+Tesseract is a program of its own, which must be installed with the languages of the books:
+
+- Windows: the [installer of the University of Mannheim](https://github.com/UB-Mannheim/tesseract/wiki)
+  (`winget install UB-Mannheim.TesseractOCR`), choosing the languages during the installation;
+  a language added later is a `.traineddata` file from
+  [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) (or tessdata, tessdata_best)
+  copied to the `tessdata` folder of the installation.
+- macOS: `brew install tesseract tesseract-lang`.
+- Linux: the `tesseract-ocr` package and the `tesseract-ocr-<language>` ones.
+
+The program is looked for in `SCANTAILOR_TESSERACT` (or `--tesseract` in the CLI), on the
+`PATH`, then where its installers put it (`Program Files\Tesseract-OCR`, Scoop, Chocolatey,
+Homebrew, `/usr/bin`, ...); the languages are those of `tesseract --list-langs`, which follows
+`TESSDATA_PREFIX`. Languages are named as Tesseract names them (`eng`, `por`, `deu`,
+`chi_sim`), several joined with `+` (`por+eng`): the first is the main one.
+
+Pages are read in parallel, one Tesseract per page, the image given to it as it was written,
+at its resolution. On a 16-thread processor, 20 pages of a typeset book at 600 DPI take 5 s more
+than the PDF without text, and the text adds about 6 KB a page. What Tesseract read is kept, as
+hOCR, in an `ocr` folder next to the output files (`ocr/<file>.hocr`), with the size and time
+of the file, its resolution, the languages and the version of Tesseract: the next export reads
+again only the pages whose files changed. A page whose text cannot be read goes in the PDF
+without text, and is reported.
 
 ## Debugging
 

@@ -509,6 +509,18 @@ msgstr[0] "{n} stranica u {file} ({size} MB), izrađeno za {seconds} s."
 msgstr[1] "{n} stranice u {file} ({size} MB), izrađeno za {seconds} s."
 msgstr[2] "{n} stranica u {file} ({size} MB), izrađeno za {seconds} s."
 
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "Pročitan tekst: {n} stranica (riječi: {words})."
+msgstr[1] "Pročitan tekst: {n} stranice (riječi: {words})."
+msgstr[2] "Pročitan tekst: {n} stranica (riječi: {words})."
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "{n} stranica bez pročitanog teksta:"
+msgstr[1] "{n} stranice bez pročitanog teksta:"
+msgstr[2] "{n} stranica bez pročitanog teksta:"
+
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] "Izostavljena je {n} stranica:"
@@ -1004,8 +1016,32 @@ msgstr "Bez gubitaka"
 msgid "JPEG quality:"
 msgstr "Kvaliteta JPEG-a:"
 
+msgid "Searchable text (OCR)"
+msgstr "Pretraživi tekst (OCR)"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "Čita tekst stranica pomoću Tesseracta i stavlja ga u PDF, nevidljiv preko slika, kako bi se mogao pretraživati i kopirati. Traje nekoliko sekundi po stranici; pročitano se čuva za sljedeći izvoz."
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "Zapisane stranice redoslijedom knjige; crno-bijele stranice kao CCITT G4. Još nezapisane stranice izostavljaju se."
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "Tesseract nije pronađen: instalirajte ga s jezicima svojih knjiga kako biste čitali tekst stranica."
+
+msgid "How to install Tesseract"
+msgstr "Kako instalirati Tesseract"
+
+msgid "Look again"
+msgstr "Potražite ponovno"
+
+msgid "Languages:"
+msgstr "Jezici:"
+
+msgid "Not installed: {languages}"
+msgstr "Nisu instalirani: {languages}"
+
+msgid "Choose the languages of the text."
+msgstr "Odaberite jezike teksta."
 
 msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr "CCITT Group 4: najmanje datoteke za crno-bijele stranice. Stranice u boji i sivim tonovima zapisuju se s LZW-om."
@@ -1054,6 +1090,9 @@ msgstr "Analiza"
 
 msgid "Writing"
 msgstr "Zapisivanje"
+
+msgid "Reading the text"
+msgstr "Čitanje teksta"
 
 msgid "Making the PDF"
 msgstr "Izrada PDF-a"

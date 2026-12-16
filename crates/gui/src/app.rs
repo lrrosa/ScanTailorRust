@@ -2047,6 +2047,35 @@ fn pdf_dialog(ctx: &Context, report: PdfReport, elapsed: Duration) -> Option<Dia
             size = i18n::decimal(report.bytes as f64 / 1e6, 1),
             seconds = i18n::decimal(elapsed.as_secs_f64(), 1)
         ));
+        if let Some(o) = &report.ocr {
+            ui.label(trn!(
+                "Text read on {n} page ({words} words).",
+                "Text read on {n} pages ({words} words).",
+                o.recognized + o.cached,
+                words = o.words
+            ));
+            if o.failed > 0 {
+                ui.add_space(6.0);
+                ui.colored_label(
+                    WARNING,
+                    trn!(
+                        "The text of {n} page could not be read:",
+                        "The text of {n} pages could not be read:",
+                        o.failed
+                    ),
+                );
+                ScrollArea::vertical()
+                    .id_salt("unread")
+                    .max_height(120.0)
+                    .show(ui, |ui| {
+                        for p in &report.pages {
+                            if let Some(e) = p.ocr.as_ref().and_then(|o| o.error.as_ref()) {
+                                ui.label(format!("{}: {e}", p.page));
+                            }
+                        }
+                    });
+            }
+        }
         if !report.skipped.is_empty() {
             ui.add_space(6.0);
             ui.colored_label(

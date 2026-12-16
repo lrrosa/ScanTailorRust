@@ -509,6 +509,18 @@ msgstr[0] "{n} strana v {file} ({size} MB), vytvořeno za {seconds} s."
 msgstr[1] "{n} strany v {file} ({size} MB), vytvořeno za {seconds} s."
 msgstr[2] "{n} stran v {file} ({size} MB), vytvořeno za {seconds} s."
 
+msgid "Text read on {n} page ({words} words)."
+msgid_plural "Text read on {n} pages ({words} words)."
+msgstr[0] "Přečtený text: {n} strana (slov: {words})."
+msgstr[1] "Přečtený text: {n} strany (slov: {words})."
+msgstr[2] "Přečtený text: {n} stran (slov: {words})."
+
+msgid "The text of {n} page could not be read:"
+msgid_plural "The text of {n} pages could not be read:"
+msgstr[0] "{n} strana bez přečteného textu:"
+msgstr[1] "{n} strany bez přečteného textu:"
+msgstr[2] "{n} stran bez přečteného textu:"
+
 msgid "{n} page left out:"
 msgid_plural "{n} pages left out:"
 msgstr[0] "Vynechána {n} strana:"
@@ -1004,8 +1016,32 @@ msgstr "Bezeztrátově"
 msgid "JPEG quality:"
 msgstr "Kvalita JPEG:"
 
+msgid "Searchable text (OCR)"
+msgstr "Prohledávatelný text (OCR)"
+
+msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
+msgstr "Přečte text stran pomocí Tesseractu a vloží ho do PDF, neviditelný nad obrázky, aby v něm šlo vyhledávat a kopírovat ho. Trvá to několik sekund na stranu; přečtený text se uchová pro další export."
+
 msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
 msgstr "Zapsané strany v pořadí knihy; černobílé strany jako CCITT G4. Dosud nezapsané strany se vynechají."
+
+msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
+msgstr "Tesseract nebyl nalezen: nainstalujte ho s jazyky vašich knih, aby bylo možné číst text stran."
+
+msgid "How to install Tesseract"
+msgstr "Jak nainstalovat Tesseract"
+
+msgid "Look again"
+msgstr "Hledat znovu"
+
+msgid "Languages:"
+msgstr "Jazyky:"
+
+msgid "Not installed: {languages}"
+msgstr "Nenainstalováno: {languages}"
+
+msgid "Choose the languages of the text."
+msgstr "Vyberte jazyky textu."
 
 msgid "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages are written with LZW."
 msgstr "CCITT Group 4: nejmenší soubory pro černobílé strany. Barevné strany a strany ve stupních šedi se zapisují s LZW."
@@ -1054,6 +1090,9 @@ msgstr "Analýza"
 
 msgid "Writing"
 msgstr "Zápis"
+
+msgid "Reading the text"
+msgstr "Čtení textu"
 
 msgid "Making the PDF"
 msgstr "Vytváření PDF"

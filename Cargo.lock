@@ -4273,6 +4273,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "skrifa 0.50.0",
  "thiserror 2.0.21",
  "tiff",
  "weezl",

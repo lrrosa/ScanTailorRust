@@ -821,7 +821,7 @@ fn pdf_of_the_written_pages() {
     let file = tmp.0.join("book.pdf");
     let mut calls = 0;
     let report = project
-        .export_pdf(&file, None, 2, &mut |_, _| {
+        .export_pdf(&file, None, 2, &mut |_, _, _| {
             calls += 1;
             true
         })
@@ -853,13 +853,13 @@ fn pdf_of_the_written_pages() {
 
     // Only some pages; none written is an error, and no file is left.
     let only = project
-        .export_pdf(&file, Some(&[a_right]), 1, &mut |_, _| true)
+        .export_pdf(&file, Some(&[a_right]), 1, &mut |_, _, _| true)
         .unwrap();
     assert_eq!(only.pages.len(), 1);
     let none = tmp.0.join("none.pdf");
     assert!(
         project
-            .export_pdf(&none, Some(&[b_left]), 1, &mut |_, _| true)
+            .export_pdf(&none, Some(&[b_left]), 1, &mut |_, _, _| true)
             .is_err()
     );
     assert!(!none.exists());
