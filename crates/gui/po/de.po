@@ -812,6 +812,12 @@ msgstr "Gleicher Rand ringsum"
 msgid "Use the margins of all pages"
 msgstr "Die Ränder aller Seiten verwenden"
 
+msgid "Same size as the other pages"
+msgstr "Gleiche Größe wie die anderen Seiten"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "Die Seiten, bei denen dies eingeschaltet ist, erhalten die Größe der größten unter ihnen. Schalten Sie es für ein Blatt anderer Größe aus, etwa eine Beilage: Seine Größe ergibt sich nur aus seinem Inhalt und seinen Rändern, und die anderen Seiten übernehmen sie nicht."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "Seite: {width} × {height} mm, {columns} × {rows} Pixel"
 
@@ -847,6 +853,12 @@ msgstr "Keine"
 
 msgid "Thickness:"
 msgstr "Strichstärke:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "Macht das Papier weiß, auch cremefarbenes oder vergilbtes, und die Ränder weiß. Schalten Sie es für einen Umschlag oder ein Foto aus, dessen Farben verblassen würden."
+
+msgid "Black and white pages always have it."
+msgstr "Bei Schwarzweißseiten wird die Helligkeit immer angeglichen."
 
 msgid "File: {name}"
 msgstr "Datei: {name}"

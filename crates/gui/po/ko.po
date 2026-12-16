@@ -844,6 +844,12 @@ msgstr "모든 쪽에 같은 여백"
 msgid "Use the margins of all pages"
 msgstr "모든 페이지 공통 여백 사용"
 
+msgid "Same size as the other pages"
+msgstr "다른 페이지와 같은 크기"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "이 옵션이 켜진 페이지는 그중 가장 큰 페이지의 크기가 됩니다. 삽지처럼 크기가 다른 종이에는 끄세요. 그 종이의 크기는 자신의 내용과 여백만으로 정해지고, 다른 페이지도 그 크기를 따르지 않습니다."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "페이지: {width} × {height} mm, {columns} × {rows} 픽셀"
 
@@ -879,6 +885,12 @@ msgstr "없음"
 
 msgid "Thickness:"
 msgstr "굵기:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "종이를 하얗게 하고(크림색이나 누렇게 바랜 종이도) 여백을 하얗게 합니다. 표지나 사진은 색이 바래므로 끄세요."
+
+msgid "Black and white pages always have it."
+msgstr "흑백 페이지는 항상 조명을 고르게 합니다."
 
 msgid "File: {name}"
 msgstr "파일: {name}"

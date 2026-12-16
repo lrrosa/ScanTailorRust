@@ -599,15 +599,40 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
     if po.margins.is_some() && ui.button(tr!("Use the margins of all pages")).clicked() {
         doc.update_page(id, |o| o.margins = None);
     }
+    // Whether this page takes part in the matched size: off for a sheet of another size.
+    let matched_all = doc.project.options.page_layout.match_layout;
+    let mut matched = po.match_layout.unwrap_or(matched_all);
+    if ui
+        .checkbox(&mut matched, tr!("Same size as the other pages"))
+        .on_hover_text(tr!(
+            "The pages with this on get the size of the largest of them. Off for a sheet of \
+             another size, such as an insert: its own content and margins give its size, and \
+             the other pages do not take it."
+        ))
+        .changed()
+    {
+        doc.update_page(id, |o| {
+            o.match_layout = (matched != matched_all).then_some(matched)
+        });
+    }
     let (all, selected) = apply_buttons(ui, doc, Stage::Margins, tr!("Apply to all pages"));
     if all {
-        doc.set_options(|o| o.page_layout.margins = m);
+        doc.set_options(|o| {
+            o.page_layout.margins = m;
+            o.page_layout.match_layout = matched;
+        });
         for p in doc.entries.clone() {
-            doc.update_page(p, |o| o.margins = None);
+            doc.update_page(p, |o| {
+                o.margins = None;
+                o.match_layout = None;
+            });
         }
     }
     for p in selected {
-        doc.update_page(p, |o| o.margins = (m != global).then_some(m));
+        doc.update_page(p, |o| {
+            o.margins = (m != global).then_some(m);
+            o.match_layout = (matched != matched_all).then_some(matched);
+        });
     }
     if let Some(plan) = doc.plan(id) {
         ui.label(tr!(
@@ -790,16 +815,39 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness)
         });
     }
+    // Evened out illumination of a color or grayscale page, as all pages have it (which needs
+    // their white margins) or not: off for a cover or a photograph.
+    let even_all = oo.white_margins && oo.normalize_illumination;
+    let mut even = po.normalize_illumination.unwrap_or(even_all);
+    if ui
+        .add_enabled(
+            color != ColorMode::BlackAndWhite,
+            egui::Checkbox::new(&mut even, tr!("Even out the illumination")),
+        )
+        .on_hover_text(tr!(
+            "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off \
+             for a cover or a photograph, whose colors would fade."
+        ))
+        .on_disabled_hover_text(tr!("Black and white pages always have it."))
+        .changed()
+    {
+        doc.update_page(id, |o| {
+            o.normalize_illumination = (even != even_all).then_some(even)
+        });
+    }
     let (all, selected) = apply_buttons(ui, doc, Stage::Output, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| {
             o.output.color_mode = color;
             o.output.threshold.adjustment = thickness;
+            o.output.normalize_illumination = even;
+            o.output.white_margins |= even;
         });
         for p in doc.entries.clone() {
             doc.update_page(p, |o| {
                 o.color_mode = None;
                 o.threshold_adjustment = None;
+                o.normalize_illumination = None;
             });
         }
     }
@@ -807,6 +855,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         doc.update_page(p, |o| {
             o.color_mode = (color != oo.color_mode).then_some(color);
             o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness);
+            o.normalize_illumination = (even != even_all).then_some(even);
         });
     }
     let path = doc.project.output_path(id);

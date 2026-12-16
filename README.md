@@ -248,13 +248,15 @@ the progress and the GPU in use at the bottom.
   (only the paper when a dark border, the scanner's background, surrounds it, as with the
   detection off), Blank marks it blank (it is written white, with the size of the others), and
   the Delete key, like Automatic, drops a box set by hand. Margins: the page with its margins
-  (green) around the content (red).
-  Output: the page as it will be written, rendered at the resolution of the screen; Ctrl+drag
-  on it adds an area filled with white (a stain, a hole, a stamp), a right click on one removes
-  it. After writing, an orange mark in the list shows the pages with ink just outside their
-  content box, which may cut text; a check mark the pages written, gray when they were written
-  before their last changes. The mouse wheel zooms, dragging the background pans, a double click
-  fits the page.
+  (green) around the content (red); in the panel, Same size as the other pages off keeps a
+  sheet of another size out of the matched size.
+  Output: the page as it will be written, rendered at the resolution of the screen; Ctrl+drag on
+  it adds an area filled with white (a stain, a hole, a stamp), a right click on one removes it;
+  in the panel, Even out the illumination turns it on or off for this color page (off for a
+  cover or a photograph). After writing, an orange mark in the list shows the pages with ink
+  just outside their content box, which may cut text; a check mark the pages written, gray when
+  they were written before their last changes. The mouse wheel zooms, dragging the background
+  pans, a double click fits the page.
 - **Background analysis.** The analysis (orientation, split, deskew, content) runs on worker
   threads: the current page first, then the pages in the list on screen, then all the others
   (View > Analyze All Images in the Background). A change shows at once and the pages it affects

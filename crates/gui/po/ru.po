@@ -825,6 +825,12 @@ msgstr "Одинаковое поле со всех сторон"
 msgid "Use the margins of all pages"
 msgstr "Использовать поля всех страниц"
 
+msgid "Same size as the other pages"
+msgstr "Тот же размер, что у других страниц"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "Страницы, у которых это включено, получают размер самой большой из них. Выключите для листа другого размера, например вкладыша: его размер задают только его содержимое и поля, а другие страницы его не принимают."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "Страница: {width} × {height} mm, {columns} × {rows} пикселей"
 
@@ -860,6 +866,12 @@ msgstr "Нет"
 
 msgid "Thickness:"
 msgstr "Толщина:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "Делает бумагу белой, даже кремовую или пожелтевшую, и белит поля. Выключите для обложки или фотографии, цвета которых поблёкли бы."
+
+msgid "Black and white pages always have it."
+msgstr "Освещение чёрно-белых страниц выравнивается всегда."
 
 msgid "File: {name}"
 msgstr "Файл: {name}"

@@ -844,6 +844,12 @@ msgstr "四邊使用相同邊距"
 msgid "Use the margins of all pages"
 msgstr "使用所有頁面的共同邊距"
 
+msgid "Same size as the other pages"
+msgstr "與其他頁面大小相同"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "開啟此項的頁面取其中最大頁面的大小。對大小不同的紙張（如插頁）請關閉：它的大小只由自身的內容和邊距決定，其他頁面也不會採用它的大小。"
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "頁面：{width} × {height} mm，{columns} × {rows} 像素"
 
@@ -879,6 +885,12 @@ msgstr "無"
 
 msgid "Thickness:"
 msgstr "粗細："
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "使紙張變白（包括米黃色或泛黃的紙張），並使邊距變白。對封面或照片請關閉，否則顏色會變淡。"
+
+msgid "Black and white pages always have it."
+msgstr "黑白頁面一律均勻照明。"
 
 msgid "File: {name}"
 msgstr "檔案：{name}"

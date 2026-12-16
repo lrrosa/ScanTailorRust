@@ -881,6 +881,12 @@ msgstr "Ista margina sa svih strana"
 msgid "Use the margins of all pages"
 msgstr "Koristi margine svih stranica"
 
+msgid "Same size as the other pages"
+msgstr "Ista veličina kao ostale stranice"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "Stranice na kojima je ovo uključeno dobivaju veličinu najveće među njima. Isključite ga za list druge veličine, npr. umetak: njegovu veličinu određuju samo njegov sadržaj i margine, a ostale stranice je ne preuzimaju."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "Stranica: {width} × {height} mm, {columns} × {rows} piksela"
 
@@ -916,6 +922,12 @@ msgstr "Bez sažimanja"
 
 msgid "Thickness:"
 msgstr "Debljina:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "Čini papir bijelim, čak i krem ili požutjeli, i izbjeljuje margine. Isključite ga za korice ili fotografiju čije bi boje izblijedjele."
+
+msgid "Black and white pages always have it."
+msgstr "Osvjetljenje crno-bijelih stranica uvijek se ujednačuje."
 
 msgid "File: {name}"
 msgstr "Datoteka: {name}"

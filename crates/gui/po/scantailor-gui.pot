@@ -1103,6 +1103,14 @@ msgid "Use the margins of all pages"
 msgstr ""
 
 #: panels.rs
+msgid "Same size as the other pages"
+msgstr ""
+
+#: panels.rs
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr ""
+
+#: panels.rs
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr ""
 
@@ -1148,6 +1156,18 @@ msgstr ""
 
 #: panels.rs
 msgid "Thickness:"
+msgstr ""
+
+#: panels.rs
+msgid "Even out the illumination"
+msgstr ""
+
+#: panels.rs
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr ""
+
+#: panels.rs
+msgid "Black and white pages always have it."
 msgstr ""
 
 #: panels.rs
@@ -1212,10 +1232,6 @@ msgstr ""
 
 #: panels.rs
 msgid "White margins (color pages)"
-msgstr ""
-
-#: panels.rs
-msgid "Even out the illumination"
 msgstr ""
 
 #: panels.rs

@@ -795,6 +795,12 @@ msgstr "A mesma margem em todos os lados"
 msgid "Use the margins of all pages"
 msgstr "Usar as margens de todas as páginas"
 
+msgid "Same size as the other pages"
+msgstr "Mesmo tamanho das outras páginas"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "As páginas com esta opção ligada ficam com o tamanho da maior delas. Desligue numa folha de outro tamanho, como um encarte: o tamanho dela vem só do próprio conteúdo e das margens, e as outras páginas não ficam com ele."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "Página: {width} × {height} mm, {columns} × {rows} pixels"
 
@@ -818,6 +824,12 @@ msgstr "Nenhuma"
 
 msgid "Thickness:"
 msgstr "Espessura:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "Deixa o papel branco, mesmo o creme ou amarelado, e as margens brancas. Desligue numa capa ou numa fotografia, cujas cores desbotariam."
+
+msgid "Black and white pages always have it."
+msgstr "A iluminação das páginas em preto e branco é sempre uniformizada."
 
 msgid "File: {name}"
 msgstr "Arquivo: {name}"

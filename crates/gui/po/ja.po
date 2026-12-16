@@ -844,6 +844,12 @@ msgstr "四辺を同じ余白にする"
 msgid "Use the margins of all pages"
 msgstr "全ページ共通の余白を使用"
 
+msgid "Same size as the other pages"
+msgstr "他のページと同じサイズ"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "これがオンのページは、その中で最も大きいページのサイズになります。挟み込みなど、サイズの違う紙ではオフにしてください。その紙のサイズは自身の内容と余白だけで決まり、他のページもそのサイズになりません。"
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "ページ：{width} × {height} mm、{columns} × {rows}ピクセル"
 
@@ -879,6 +885,12 @@ msgstr "なし"
 
 msgid "Thickness:"
 msgstr "太さ："
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "紙を白くし（クリーム色や黄ばんだ紙も）、余白を白くします。表紙や写真では色があせるため、オフにしてください。"
+
+msgid "Black and white pages always have it."
+msgstr "白黒ページでは照明のむらが常に補正されます。"
 
 msgid "File: {name}"
 msgstr "ファイル：{name}"

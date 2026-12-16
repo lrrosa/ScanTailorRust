@@ -882,6 +882,12 @@ msgstr "Rovnaký okraj na všetkých stranách"
 msgid "Use the margins of all pages"
 msgstr "Použiť okraje všetkých strán"
 
+msgid "Same size as the other pages"
+msgstr "Rovnaká veľkosť ako ostatné strany"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "Strany, ktoré majú túto voľbu zapnutú, dostanú veľkosť tej najväčšej z nich. Vypnite ju pri hárku iného formátu, napríklad pri vložke: jeho veľkosť určí len jeho vlastný obsah a okraje a ostatné strany ju neprevezmú."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "Strana: {width} × {height} mm, {columns} × {rows} pixelov"
 
@@ -917,6 +923,12 @@ msgstr "Bez kompresie"
 
 msgid "Thickness:"
 msgstr "Hrúbka:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "Vybieli papier, aj krémový alebo zažltnutý, a vybieli okraje. Vypnite ju pri obálke alebo fotografii, ktorých farby by vybledli."
+
+msgid "Black and white pages always have it."
+msgstr "Osvetlenie čiernobielych strán sa vyrovnáva vždy."
 
 msgid "File: {name}"
 msgstr "Súbor: {name}"

@@ -824,6 +824,12 @@ msgstr "Jednakowy margines dookoła"
 msgid "Use the margins of all pages"
 msgstr "Użyj marginesów wszystkich stron"
 
+msgid "Same size as the other pages"
+msgstr "Ten sam rozmiar co pozostałe strony"
+
+msgid "The pages with this on get the size of the largest of them. Off for a sheet of another size, such as an insert: its own content and margins give its size, and the other pages do not take it."
+msgstr "Strony z tą opcją włączoną otrzymują rozmiar największej z nich. Wyłącz ją dla arkusza innego formatu, np. wkładki: jego rozmiar wynika tylko z jego treści i marginesów, a pozostałe strony go nie przejmują."
+
 msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr "Strona: {width} × {height} mm, {columns} × {rows} pikseli"
 
@@ -859,6 +865,12 @@ msgstr "Brak"
 
 msgid "Thickness:"
 msgstr "Grubość:"
+
+msgid "Makes the paper white, even cream or yellowed paper, and whitens the margins. Off for a cover or a photograph, whose colors would fade."
+msgstr "Wybiela papier, także kremowy lub pożółkły, i wybiela marginesy. Wyłącz ją dla okładki lub zdjęcia, których kolory by wyblakły."
+
+msgid "Black and white pages always have it."
+msgstr "Oświetlenie stron czarno-białych jest zawsze wyrównywane."
 
 msgid "File: {name}"
 msgstr "Plik: {name}"
