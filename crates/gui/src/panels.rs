@@ -1185,9 +1185,13 @@ fn ocr_languages(ui: &mut Ui, pdf: &mut PdfOptions, just_on: bool) {
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .height(320.0)
             .show_ui(ui, |ui| {
+                // The last language chosen that Tesseract has stays: OCR needs one.
+                let usable = chosen.iter().filter(|c| has(c)).count();
                 for l in &installed.languages {
                     let mut on = chosen.contains(l);
-                    if ui.checkbox(&mut on, l.as_str()).changed() {
+                    let only = on && usable == 1;
+                    let check = egui::Checkbox::new(&mut on, l.as_str());
+                    if ui.add_enabled(!only, check).changed() {
                         if on {
                             chosen.push(l.clone());
                         } else {
