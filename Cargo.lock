@@ -4244,7 +4244,7 @@ dependencies = [
 
 [[package]]
 name = "scantailor-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -4256,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "scantailor-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -4281,7 +4281,7 @@ dependencies = [
 
 [[package]]
 name = "scantailor-gpu"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bytemuck",
  "log",
@@ -4294,7 +4294,7 @@ dependencies = [
 
 [[package]]
 name = "scantailor-gui"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "eframe",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "scantailor-imageproc"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "rayon",
  "serde",
@@ -4328,7 +4328,7 @@ dependencies = [
 
 [[package]]
 name = "scantailor-mcp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "base64",
