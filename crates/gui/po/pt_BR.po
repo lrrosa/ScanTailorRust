@@ -1082,3 +1082,28 @@ msgid "{n} page written before the last changes, or not from this project:"
 msgid_plural "{n} pages written before the last changes, or not from this project:"
 msgstr[0] "{n} página gravada antes das últimas alterações, ou não por este projeto:"
 msgstr[1] "{n} páginas gravadas antes das últimas alterações, ou não por este projeto:"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "black and white"
+msgstr "preto e branco"
+
+msgid "grayscale"
+msgstr "tons de cinza"
+
+msgid "mixed (text and pictures)"
+msgstr "mista (texto e imagens)"
+
+msgid "color"
+msgstr "colorida"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "Escolhe para cada página pelas suas cores: preto e branco para texto, misto para texto com imagens, tons de cinza ou cor para o resto."
+
+msgid "blank"
+msgstr "em branco"
+
+msgid "This page: {mode}"
+msgstr "Esta página: {mode}"

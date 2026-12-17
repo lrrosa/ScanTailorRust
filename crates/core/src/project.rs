@@ -24,6 +24,7 @@ use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
+use crate::stages::color::PageColors;
 use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
@@ -610,6 +611,9 @@ pub struct OutputRecord {
     pub input_page: Option<u32>,
     pub output: PathBuf,
     pub kind: &'static str,
+    /// In the automatic color mode, the colors found on the page, which chose its mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colors: Option<PageColors>,
     pub width: u32,
     pub height: u32,
     pub millis: u64,
@@ -1699,7 +1703,10 @@ impl Project {
             }
             let stamp = files.stamp(plan)?;
             let job = self.render_job(plan, None)?;
-            let rendered = output::render(accel, &src, &job);
+            let (rendered, detection) = output::render_with_colors(accel, &src, &job);
+            if let Some(d) = &detection {
+                log::debug!("{}: {:?} {:?}", plan.id, d.colors, d.evidence);
+            }
             io::save_image(
                 &rendered,
                 &path,
@@ -1726,6 +1733,7 @@ impl Project {
                 input_page: img.page,
                 output: path,
                 kind: rendered.kind(),
+                colors: detection.map(|d| d.colors),
                 width,
                 height,
                 millis,

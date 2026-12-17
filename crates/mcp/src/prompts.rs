@@ -187,7 +187,9 @@ After the corrections, preview_sheet with pages set to the corrected pages, to c
 const OUTPUT: &str = "\
 Pages are written in black and white by default, which suits text. Photographs, halftone \
 pictures, color covers and maps look better as color_grayscale: set color_mode on those pages \
-with set_pages (image.color in get_page tells whether a scan has color at all). For color pages \
+with set_pages (image.color in get_page tells whether a scan has color at all), or let \
+color_mode auto choose for each page from its colors (process tells what it chose in colors; \
+correct a page it got wrong with set_pages). For color pages \
 on paper that should look white, set_options output white_margins and normalize_illumination; \
 a page that should keep its colors as scanned (a cover, a photograph) gets normalize_illumination \
 false with set_pages (pages with a dark background are left as they are anyway).

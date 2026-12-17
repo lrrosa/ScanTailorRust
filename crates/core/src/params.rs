@@ -246,6 +246,10 @@ pub enum ColorMode {
     ColorGrayscale,
     /// Not implemented yet (needs picture zone detection); rendered as `ColorGrayscale`.
     Mixed,
+    /// Chosen for each page from its colors ([`crate::stages::color`]): black and white for
+    /// text, mixed for text with pictures, color or grayscale for the rest, written in gray when
+    /// the page has no color.
+    Auto,
 }
 
 impl ColorMode {
@@ -254,6 +258,7 @@ impl ColorMode {
             "black_and_white" | "bw" | "bilevel" => Some(Self::BlackAndWhite),
             "color_grayscale" | "color" | "grayscale" => Some(Self::ColorGrayscale),
             "mixed" => Some(Self::Mixed),
+            "auto" | "automatic" => Some(Self::Auto),
             _ => None,
         }
     }

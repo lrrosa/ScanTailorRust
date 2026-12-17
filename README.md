@@ -88,7 +88,10 @@ The stages are the ones of ScanTailor:
    turns cream or yellowed paper white, and leaves dark pages such as covers alone), written as
    TIFF (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages;
    bilevel pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled
-   with white or another color (stains, punch holes, stamps).
+   with white or another color (stains, punch holes, stamps). The automatic color mode
+   (`auto`) chooses the mode of each page from its colors when it is written: black and white
+   for text, mixed for text with pictures, color/grayscale for the rest, written in gray when
+   the page has no color (see [Automatic color mode](#automatic-color-mode)).
 
 The written pages can then be put in one PDF, in the order of the book (`--pdf` in the CLI,
 `export_pdf` in the MCP server, File > Export PDF in the GUI). Each page is an image the size of
@@ -359,6 +362,7 @@ scantailor-cli scans/ out/
 scantailor-cli --layout=2 --margins=5 --output-dpi=600 scans/*.tif out/
 scantailor-cli book.pdf out/
 scantailor-cli --color-mode=color_grayscale --normalize-illumination scans/ out/
+scantailor-cli --color-mode=auto scans/ out/
 scantailor-cli --analyze-only --json scans/ out/
 scantailor-cli --tiff-compression=g4 --pdf=book.pdf scans/ out/
 scantailor-cli --project=book.json --output-project=book.json
@@ -634,6 +638,8 @@ Differences:
   mid-gray (a dark cover) is left as it is, instead of turning into washed-out colors.
 - A page can have its own matched size (`match_layout` of the page), its own illumination
   normalization, and its whole as content (`full_page`).
+- The color mode of each page can be chosen from its colors
+  ([Automatic color mode](#automatic-color-mode)), as in ScanTailor Spectre.
 - The content detection keeps white text on a black band that bleeds off the page (a heading)
   as content; upstream takes such a band for a shadow.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
@@ -662,6 +668,35 @@ Differences:
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or
   equal cutters) is an error for that image, in `set_image` and in the analysis of a project,
   instead of an empty output page; the GUI does not let a drag make one.
+
+### Automatic color mode
+
+With the color mode `auto` (`--color-mode=auto`, `color_mode` `auto` in the MCP server and in a
+project, Automatic in the GUI, for all pages or for one), the mode of each page is chosen from
+the colors of its content box when the page is written. The detector is a port of ScanTailor
+Spectre's (`LeptonicaDetector`), in Rust, with the parts of Leptonica it uses:
+
+- A page is in **color** when more than 3% of its pixels that are neither near black nor near
+  white have channels 50 or more apart. When its paper is tinted (yellowed, cream), it is
+  white-balanced against the paper and looked at again, so that the tint does not count.
+- Otherwise its gray, with the background evened out, is looked at. A page that is not mostly
+  paper and ink, or whose tones are spread over it, is **grayscale**: written as color/grayscale,
+  in gray. A document with areas of continuous tone is **mixed**: rendered as color/grayscale with
+  white margins, in gray, until picture zones are ported. Other documents are **black and
+  white**.
+- The areas of continuous tone are found in 81 overlapping tiles of a fifth of the page, as in
+  Spectre, and, an addition, as areas of 1% of the page or more where no pixel within about a
+  millimeter is as light as the paper, mostly in midtones of varied tones: halftone photographs
+  of magazines and manuals that the tiles miss, unlike text (thin strokes), bold titles and
+  banners (black) and flat tints.
+
+On a magazine of 72 pages, a book of 66 illustrated pages and three books of text (one in
+Japanese), the photographs of 4 pages of 20 were taken for text: a light one, a nearly black
+one and two small ones (Spectre's tiles alone miss 6); about 1% of the pages of text, mostly
+drawings with shades of gray and poor photocopies, were made mixed or grayscale. The CLI log
+(`RUST_LOG=scantailor_core=debug`) shows what each page was found to be and why; the MCP
+`process` tool and the GUI (under the color modes of the page) tell what was chosen. A page the
+detector gets wrong takes its own mode.
 
 ### PDF and multi-page TIFF input
 

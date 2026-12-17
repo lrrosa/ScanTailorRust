@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use scantailor_core::imageproc::RectF;
 use scantailor_core::project::DpiSource;
+use scantailor_core::stages::color::PageColors;
 use scantailor_core::{
     AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OrientationSource,
     OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, PdfReport, ProcessingOptions,
@@ -103,6 +104,8 @@ pub struct Preview {
     dpi_floor: u32,
     pending: Option<u64>,
     pub error: Option<String>,
+    /// In the automatic color mode, the colors found on the page shown.
+    pub colors: Option<PageColors>,
 }
 
 impl Preview {
@@ -779,6 +782,7 @@ impl Doc {
                 dpi_floor: 0,
                 pending: None,
                 error: None,
+                colors: None,
             });
         }
         let out = self.project.options.output.dpi;
@@ -921,11 +925,12 @@ impl Doc {
                     return None;
                 }
                 match result {
-                    Ok((tex, _)) => {
+                    Ok(rendered) => {
                         p.key = key;
                         p.dpi = p.dpi_floor;
-                        p.tex = Some(tex);
+                        p.tex = Some(rendered.tex);
                         p.error = None;
+                        p.colors = rendered.colors;
                         None
                     }
                     Err(e) => {

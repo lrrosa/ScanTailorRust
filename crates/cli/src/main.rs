@@ -138,7 +138,7 @@ struct Cli {
     #[arg(long)]
     output_dpi_y: Option<u32>,
 
-    /// black_and_white | color_grayscale | mixed
+    /// black_and_white | color_grayscale | mixed | auto (chosen for each page)
     #[arg(long, value_parser = parse_with(ColorMode::parse))]
     color_mode: Option<ColorMode>,
 

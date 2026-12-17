@@ -1103,3 +1103,28 @@ msgid_plural "{n} pages written before the last changes, or not from this projec
 msgstr[0] "{n} страница записана до последних изменений или не из этого проекта:"
 msgstr[1] "{n} страницы записаны до последних изменений или не из этого проекта:"
 msgstr[2] "{n} страниц записано до последних изменений или не из этого проекта:"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "Автоматический"
+
+msgid "black and white"
+msgstr "чёрно-белая"
+
+msgid "grayscale"
+msgstr "в оттенках серого"
+
+msgid "mixed (text and pictures)"
+msgstr "смешанная (текст и изображения)"
+
+msgid "color"
+msgstr "цветная"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "Выбирает для каждой страницы по её цветам: чёрно-белый для текста, смешанный для текста с изображениями, оттенки серого или цвет для остального."
+
+msgid "blank"
+msgstr "пустая"
+
+msgid "This page: {mode}"
+msgstr "Эта страница: {mode}"

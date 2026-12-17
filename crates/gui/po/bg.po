@@ -1086,3 +1086,28 @@ msgstr "Отменяне"
 
 msgid "internal error (see the log)"
 msgstr "вътрешна грешка (вижте дневника)"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "Автоматично"
+
+msgid "black and white"
+msgstr "черно-бяла"
+
+msgid "grayscale"
+msgstr "в степени на сивото"
+
+msgid "mixed (text and pictures)"
+msgstr "смесена (текст и изображения)"
+
+msgid "color"
+msgstr "цветна"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "Избира за всяка страница според нейните цветове: черно-бяло за текст, смесено за текст с изображения, степени на сивото или цвят за останалото."
+
+msgid "blank"
+msgstr "празна"
+
+msgid "This page: {mode}"
+msgstr "Тази страница: {mode}"

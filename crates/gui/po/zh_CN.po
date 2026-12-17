@@ -1061,3 +1061,28 @@ msgstr "正在取消"
 
 msgid "internal error (see the log)"
 msgstr "内部错误（参见日志）"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "自动"
+
+msgid "black and white"
+msgstr "黑白"
+
+msgid "grayscale"
+msgstr "灰度"
+
+msgid "mixed (text and pictures)"
+msgstr "混合（文字和图片）"
+
+msgid "color"
+msgstr "彩色"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "根据每页的颜色为其选择：文字用黑白，带图片的文字用混合，其余用灰度或彩色。"
+
+msgid "blank"
+msgstr "空白"
+
+msgid "This page: {mode}"
+msgstr "此页：{mode}"

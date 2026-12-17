@@ -19,6 +19,7 @@ use scantailor_core::imageproc::Affine2;
 use scantailor_core::imageproc::scale::scale_to_gray;
 use scantailor_core::io::{InputImage, OutputImage, SourceImage};
 use scantailor_core::pdf::write::Cancelled;
+use scantailor_core::stages::color::PageColors;
 use scantailor_core::stages::output::{self, RenderJob};
 use scantailor_core::{
     Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, PdfReport, PdfStep,
@@ -139,8 +140,7 @@ pub enum Reply {
         epoch: u64,
         id: PageId,
         key: u64,
-        /// The rendered page and its size in pixels.
-        result: Result<(Tex, (u32, u32)), String>,
+        result: Result<RenderedPreview, String>,
     },
     Batch {
         epoch: u64,
@@ -499,7 +499,7 @@ fn texture(shared: &Shared, src: &SourceImage, max_side: u32, name: String) -> T
 fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
     let result = source(shared, &r.input)
         .map(|src| {
-            let out = output::render(&shared.accel, &src, &r.job);
+            let (out, detection) = output::render_with_colors(&shared.accel, &src, &r.job);
             let (w, h) = out.size();
             let size = [w as usize, h as usize];
             let image = match &out {
@@ -509,7 +509,10 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             let tex = Tex {
                 handle: shared.ctx.load_texture("preview", image, texture_options()),
             };
-            (tex, (w, h))
+            RenderedPreview {
+                tex,
+                colors: detection.map(|d| d.colors),
+            }
         })
         .map_err(|e| format!("{e:#}"));
     Reply::Preview {
@@ -518,6 +521,13 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
         key: r.key,
         result,
     }
+}
+
+/// A page rendered for the output stage.
+pub struct RenderedPreview {
+    pub tex: Tex,
+    /// In the automatic color mode, the colors found on the page.
+    pub colors: Option<PageColors>,
 }
 
 /// The pages a batch writes.

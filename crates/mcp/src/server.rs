@@ -861,6 +861,9 @@ impl Server {
                     "size": [o.width, o.height],
                     "millis": o.millis,
                 });
+                if let Some(colors) = o.colors {
+                    v["colors"] = json!(colors);
+                }
                 if !o.warnings.is_empty() {
                     v["warnings"] = json!(o.warnings);
                 }

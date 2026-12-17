@@ -1163,7 +1163,40 @@ msgid "Mixed"
 msgstr ""
 
 #: panels.rs
+msgctxt "color mode"
+msgid "Automatic"
+msgstr ""
+
+#: panels.rs
+msgid "black and white"
+msgstr ""
+
+#: panels.rs
+msgid "grayscale"
+msgstr ""
+
+#: panels.rs
+msgid "mixed (text and pictures)"
+msgstr ""
+
+#: panels.rs
+msgid "color"
+msgstr ""
+
+#: panels.rs
 msgid "None"
+msgstr ""
+
+#: panels.rs
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr ""
+
+#: panels.rs
+msgid "blank"
+msgstr ""
+
+#: panels.rs
+msgid "This page: {mode}"
 msgstr ""
 
 #: panels.rs

@@ -1,6 +1,7 @@
 //! The processing stages, in ScanTailor's order: orientation (a plain rotation, see
 //! [`crate::geometry`]), split pages, deskew, select content, margins and output.
 
+pub mod color;
 pub mod content;
 pub mod deskew;
 pub mod holes;

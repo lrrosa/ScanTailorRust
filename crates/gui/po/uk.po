@@ -1103,3 +1103,28 @@ msgstr "Скасування"
 
 msgid "internal error (see the log)"
 msgstr "внутрішня помилка (див. журнал)"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "Автоматичний"
+
+msgid "black and white"
+msgstr "чорно-біла"
+
+msgid "grayscale"
+msgstr "у відтінках сірого"
+
+msgid "mixed (text and pictures)"
+msgstr "змішана (текст і зображення)"
+
+msgid "color"
+msgstr "кольорова"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "Вибирає для кожної сторінки за її кольорами: чорно-білий для тексту, змішаний для тексту із зображеннями, відтінки сірого або колір для решти."
+
+msgid "blank"
+msgstr "порожня"
+
+msgid "This page: {mode}"
+msgstr "Ця сторінка: {mode}"

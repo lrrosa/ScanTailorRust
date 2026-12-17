@@ -1061,3 +1061,28 @@ msgstr "キャンセル中"
 
 msgid "internal error (see the log)"
 msgstr "内部エラー（ログを参照）"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "自動"
+
+msgid "black and white"
+msgstr "白黒"
+
+msgid "grayscale"
+msgstr "グレースケール"
+
+msgid "mixed (text and pictures)"
+msgstr "ミックス（文字と画像）"
+
+msgid "color"
+msgstr "カラー"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "ページごとに色から選びます：文字は白黒、画像のある文字はミックス、それ以外はグレースケールまたはカラー。"
+
+msgid "blank"
+msgstr "白紙"
+
+msgid "This page: {mode}"
+msgstr "このページ：{mode}"

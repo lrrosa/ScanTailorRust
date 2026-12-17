@@ -5,6 +5,9 @@
 //! (the original divides the three by the gray background, which keeps the tint); and a page
 //! whose background is dark, such as a dark cover, is left as it is, as there is no paper to
 //! make white.
+//!
+//! In the automatic color mode the mode of each page is chosen from the colors of its content
+//! ([`crate::stages::color`]); a page with no color is written in gray.
 
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
@@ -19,6 +22,7 @@ use scantailor_imageproc::{
 use crate::accel::Accelerator;
 use crate::io::{OutputImage, SourceImage};
 use crate::params::ColorMode;
+use crate::stages::color::{self, ColorDetection, PageColors};
 
 /// Everything needed to render one output page.
 #[derive(Clone, Debug)]
@@ -41,10 +45,10 @@ pub struct RenderJob {
     pub fill_zones: Vec<(Vec<PointF>, [u8; 3])>,
 }
 
-/// What `RenderParams` derives from the color mode: (white margins, normalize illumination,
-/// binarize).
-fn render_flags(job: &RenderJob) -> (bool, bool, bool) {
-    match job.color_mode {
+/// What `RenderParams` derives from the color mode `mode` (never automatic): (white margins,
+/// normalize illumination, binarize).
+fn render_flags(mode: ColorMode, job: &RenderJob) -> (bool, bool, bool) {
+    match mode {
         ColorMode::BlackAndWhite => (true, true, true),
         ColorMode::ColorGrayscale => (
             job.white_margins,
@@ -54,18 +58,104 @@ fn render_flags(job: &RenderJob) -> (bool, bool, bool) {
         // Without picture zones a mixed page is rendered like a color one with white margins.
         // As in Universal (and the original's PR #151), its illumination is evened out only when
         // the color options ask for it: the pictures would lose their tones otherwise.
-        ColorMode::Mixed => (true, job.white_margins && job.normalize_illumination, false),
+        ColorMode::Mixed | ColorMode::Auto => {
+            (true, job.white_margins && job.normalize_illumination, false)
+        }
     }
 }
 
+/// The page of `job`.
 pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> OutputImage {
+    render_with_colors(accel, src, job).0
+}
+
+/// The page of `job`, and in the automatic color mode the colors found on it (`None` for a
+/// blank page, which is black and white).
+pub fn render_with_colors(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+) -> (OutputImage, Option<ColorDetection>) {
     let (w, h) = (job.size.0.max(1), job.size.1.max(1));
     let inv = job.orig_to_out.inverse().unwrap_or(Affine2::IDENTITY);
     let content = job
         .content
         .map(|r| r.intersect(&Rect::of_size(w, h)))
         .filter(|r| !r.is_empty());
-    let (white_margins, normalize, binarize) = render_flags(job);
+    let detection = match job.color_mode {
+        ColorMode::Auto => content.map(|c| detect_colors(accel, src, job, &inv, c)),
+        _ => None,
+    };
+    let (mode, in_color) = match (job.color_mode, detection.as_ref().map(|d| d.colors)) {
+        (ColorMode::Auto, None | Some(PageColors::BlackAndWhite)) => {
+            (ColorMode::BlackAndWhite, false)
+        }
+        (ColorMode::Auto, Some(PageColors::Grayscale)) => (ColorMode::ColorGrayscale, false),
+        (ColorMode::Auto, Some(PageColors::Mixed)) => (ColorMode::Mixed, false),
+        (ColorMode::Auto, Some(PageColors::Color)) => (ColorMode::ColorGrayscale, true),
+        (mode, _) => (mode, true),
+    };
+    let image = render_in(accel, src, job, mode, in_color, &inv, content);
+    (image, detection)
+}
+
+/// The colors of the content `content` of the page of `job` (output pixels), looked at in a
+/// small image of it; `inv` maps output pixels to original ones.
+fn detect_colors(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+    inv: &Affine2,
+    content: Rect,
+) -> ColorDetection {
+    let s = color::analysis_scale(content.w as u32, content.h as u32);
+    let (w, h) = (
+        ((content.w as f64 * s).round() as u32).max(1),
+        ((content.h as f64 * s).round() as u32).max(1),
+    );
+    let to_out = Affine2::scale(1.0 / s, 1.0 / s)
+        .then(&Affine2::translate(content.x as f64, content.y as f64));
+    let to_src = to_out.then(inv);
+    // A stain or a stamp filled over does not count.
+    let zones: Vec<(Vec<PointF>, [u8; 3])> = job
+        .fill_zones
+        .iter()
+        .map(|(poly, c)| {
+            let poly = poly
+                .iter()
+                .map(|p| PointF::new((p.x - content.x as f64) * s, (p.y - content.y as f64) * s))
+                .collect();
+            (poly, *c)
+        })
+        .collect();
+    match &src.color {
+        Some(rgb) => {
+            let mut small = accel.warp_rgb(rgb, &to_src, w, h, [0xff; 3]);
+            fill_zones_rgb(&mut small, &zones);
+            color::detect(Some(&small), &small.to_gray())
+        }
+        None => {
+            let mut small = accel.warp_gray(&src.gray, &to_src, w, h, 0xff);
+            fill_zones_gray(&mut small, &zones);
+            color::detect(None, &small)
+        }
+    }
+}
+
+/// The page of `job` in the color mode `mode` (never automatic), from the colors of the source
+/// if `in_color`, else from its gray.
+fn render_in(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+    mode: ColorMode,
+    in_color: bool,
+    inv: &Affine2,
+    content: Option<Rect>,
+) -> OutputImage {
+    let (w, h) = (job.size.0.max(1), job.size.1.max(1));
+    let inv = *inv;
+    let (white_margins, normalize, binarize) = render_flags(mode, job);
 
     if binarize {
         let Some(content) = content else {
@@ -98,7 +188,7 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
         return OutputImage::Bilevel(bw);
     }
 
-    match &src.color {
+    match src.color.as_ref().filter(|_| in_color) {
         Some(color) => {
             let mut rgb = accel.warp_rgb(color, &inv, w, h, [0xff; 3]);
             if normalize {
@@ -318,6 +408,60 @@ mod tests {
     fn paper_slope(img: &GrayImage) -> i32 {
         let row = img.row(10);
         row[2] as i32 - row[row.len() - 3] as i32
+    }
+
+    /// A color scan of lines of text, with a red block if `red`.
+    fn color_page(red: bool) -> SourceImage {
+        let (w, h) = (400u32, 300u32);
+        let mut rgb = RgbImage::filled(w, h, [235; 3]);
+        for line in 0..10 {
+            for y in 20 + line * 25..28 + line * 25 {
+                let row = rgb.row_mut(y);
+                for x in (30..370).filter(|x| (x - 30) % 40 < 30) {
+                    row[x as usize * 3..x as usize * 3 + 3].copy_from_slice(&[20; 3]);
+                }
+            }
+        }
+        if red {
+            for y in 100..200 {
+                for px in rgb.row_mut(y)[150 * 3..300 * 3].as_chunks_mut::<3>().0 {
+                    *px = [220, 60, 40];
+                }
+            }
+        }
+        SourceImage {
+            path: "page.png".into(),
+            page: None,
+            gray: rgb.to_gray(),
+            color: Some(rgb),
+            dpi_from_file: None,
+            ignored_file_dpi: None,
+        }
+    }
+
+    #[test]
+    fn the_automatic_mode_chooses_from_the_colors_of_the_page() {
+        let accel = Accelerator::cpu();
+        let text = color_page(false);
+        let (out, d) = render_with_colors(&accel, &text, &job(&text, ColorMode::Auto, false));
+        assert_eq!(d.map(|d| d.colors), Some(PageColors::BlackAndWhite));
+        assert_eq!(out.kind(), "bilevel");
+
+        let red = color_page(true);
+        let (out, d) = render_with_colors(&accel, &red, &job(&red, ColorMode::Auto, false));
+        assert_eq!(d.map(|d| d.colors), Some(PageColors::Color));
+        assert_eq!(out.kind(), "color");
+
+        // A blank page is black and white, without a look at its colors.
+        let mut blank = job(&red, ColorMode::Auto, false);
+        blank.content = None;
+        let (out, d) = render_with_colors(&accel, &red, &blank);
+        assert!(d.is_none());
+        assert_eq!(out.kind(), "bilevel");
+
+        // Another mode is not detected.
+        let (_, d) = render_with_colors(&accel, &red, &job(&red, ColorMode::BlackAndWhite, false));
+        assert!(d.is_none());
     }
 
     #[test]

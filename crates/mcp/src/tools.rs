@@ -519,8 +519,10 @@ fn page_settings() -> Value {
                 when the option match_layout is off. null: the option."
         },
         "color_mode": {
-            "enum": ["black_and_white", "color_grayscale", "mixed", null],
-            "description": "Output mode of this page."
+            "enum": ["black_and_white", "color_grayscale", "mixed", "auto", null],
+            "description": "Output mode of this page. auto chooses it from the colors of the \
+                page when it is written: black_and_white for text, mixed for text with \
+                pictures, color_grayscale for the rest (in gray when the page has no color)."
         },
         "threshold_adjustment": {
             "type": ["integer", "null"],
@@ -722,8 +724,12 @@ fn options_schema() -> Value {
                 "description": "Stage 6.",
                 "properties": {
                     "color_mode": {
-                        "enum": ["black_and_white", "color_grayscale", "mixed"],
-                        "description": "mixed is rendered like color_grayscale for now."
+                        "enum": ["black_and_white", "color_grayscale", "mixed", "auto"],
+                        "description": "mixed is rendered like color_grayscale for now. auto \
+                            chooses the mode of each page from its colors when it is written \
+                            (process tells which in colors): black_and_white for text, mixed \
+                            for text with pictures, color_grayscale for the rest, in gray when \
+                            the page has no color."
                     },
                     "dpi": dpi_schema("Output resolution (default 600)."),
                     "threshold": threshold_schema(),

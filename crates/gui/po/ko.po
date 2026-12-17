@@ -1061,3 +1061,28 @@ msgstr "취소하는 중"
 
 msgid "internal error (see the log)"
 msgstr "내부 오류 (로그 참고)"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "자동"
+
+msgid "black and white"
+msgstr "흑백"
+
+msgid "grayscale"
+msgstr "회색조"
+
+msgid "mixed (text and pictures)"
+msgstr "혼합(텍스트와 그림)"
+
+msgid "color"
+msgstr "컬러"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "각 페이지의 색을 보고 고릅니다. 텍스트는 흑백, 그림이 있는 텍스트는 혼합, 나머지는 회색조 또는 컬러입니다."
+
+msgid "blank"
+msgstr "빈 페이지"
+
+msgid "This page: {mode}"
+msgstr "이 페이지: {mode}"

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use scantailor_core::ocr;
 use scantailor_core::pdf::write::DEFAULT_OCR_LANGUAGES;
+use scantailor_core::stages::color::PageColors;
 
 use crate::doc::Doc;
 use crate::i18n::{self, tr, trc, trn};
@@ -746,6 +747,17 @@ fn color_name(c: ColorMode) -> &'static str {
         ColorMode::BlackAndWhite => tr!("Black and white"),
         ColorMode::ColorGrayscale => tr!("Color / grayscale"),
         ColorMode::Mixed => tr!("Mixed"),
+        ColorMode::Auto => trc!("color mode", "Automatic"),
+    }
+}
+
+/// What the automatic color mode made of a page.
+fn colors_name(c: PageColors) -> &'static str {
+    match c {
+        PageColors::BlackAndWhite => tr!("black and white"),
+        PageColors::Grayscale => tr!("grayscale"),
+        PageColors::Mixed => tr!("mixed (text and pictures)"),
+        PageColors::Color => tr!("color"),
     }
 }
 
@@ -800,8 +812,26 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         ColorMode::BlackAndWhite,
         ColorMode::ColorGrayscale,
         ColorMode::Mixed,
+        ColorMode::Auto,
     ] {
-        ui.radio_value(&mut color, c, color_name(c));
+        let radio = ui.radio_value(&mut color, c, color_name(c));
+        if c == ColorMode::Auto {
+            radio.on_hover_text(tr!(
+                "Chooses for each page from its colors: black and white for text, mixed for text \
+                 with pictures, grayscale or color for the rest."
+            ));
+        }
+    }
+    if color == ColorMode::Auto {
+        // The colors are found when the page is rendered, as the preview is.
+        let found = doc
+            .preview
+            .as_ref()
+            .filter(|p| p.id == id && p.tex.is_some() && !p.is_pending())
+            .map(|p| p.colors.map_or(tr!("blank"), colors_name));
+        if let Some(found) = found {
+            ui.small(tr!("This page: {mode}", mode = found));
+        }
     }
     if Some(color) != po.color_mode && (po.color_mode.is_some() || color != oo.color_mode) {
         doc.update_page(id, |o| {
@@ -809,12 +839,15 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         });
     }
     let mut thickness = po.threshold_adjustment.unwrap_or(oo.threshold.adjustment);
-    ui.add_enabled_ui(color == ColorMode::BlackAndWhite, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(tr!("Thickness:"));
-            ui.add(Slider::new(&mut thickness, -50..=50));
-        });
-    });
+    ui.add_enabled_ui(
+        matches!(color, ColorMode::BlackAndWhite | ColorMode::Auto),
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr!("Thickness:"));
+                ui.add(Slider::new(&mut thickness, -50..=50));
+            });
+        },
+    );
     if thickness != po.threshold_adjustment.unwrap_or(oo.threshold.adjustment) {
         doc.update_page(id, |o| {
             o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness)

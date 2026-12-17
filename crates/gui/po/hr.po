@@ -1102,3 +1102,28 @@ msgstr "Otkazivanje"
 
 msgid "internal error (see the log)"
 msgstr "unutarnja pogreška (vidi zapisnik)"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "Automatski"
+
+msgid "black and white"
+msgstr "crno-bijela"
+
+msgid "grayscale"
+msgstr "u sivim tonovima"
+
+msgid "mixed (text and pictures)"
+msgstr "miješana (tekst i slike)"
+
+msgid "color"
+msgstr "u boji"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "Bira za svaku stranicu prema njezinim bojama: crno-bijelo za tekst, miješano za tekst sa slikama, sive tonove ili boju za ostalo."
+
+msgid "blank"
+msgstr "prazna"
+
+msgid "This page: {mode}"
+msgstr "Ova stranica: {mode}"

@@ -1102,3 +1102,28 @@ msgstr "Rušení"
 
 msgid "internal error (see the log)"
 msgstr "vnitřní chyba (viz protokol)"
+
+msgctxt "color mode"
+msgid "Automatic"
+msgstr "Automatický"
+
+msgid "black and white"
+msgstr "černobílá"
+
+msgid "grayscale"
+msgstr "ve stupních šedi"
+
+msgid "mixed (text and pictures)"
+msgstr "smíšená (text a obrázky)"
+
+msgid "color"
+msgstr "barevná"
+
+msgid "Chooses for each page from its colors: black and white for text, mixed for text with pictures, grayscale or color for the rest."
+msgstr "Vybírá pro každou stranu podle jejích barev: černobílý pro text, smíšený pro text s obrázky, stupně šedi nebo barvu pro ostatní."
+
+msgid "blank"
+msgstr "prázdná"
+
+msgid "This page: {mode}"
+msgstr "Tato strana: {mode}"
