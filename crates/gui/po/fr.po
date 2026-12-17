@@ -984,6 +984,15 @@ msgstr "Compression TIFF"
 msgid "PDF"
 msgstr "PDF"
 
+msgid "Black-and-white pages:"
+msgstr "Pages en noir et blanc :"
+
+msgid "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF reader."
+msgstr "JBIG2 sans perte : environ un tiers plus petit que CCITT G4, et lu par tous les lecteurs PDF actuels."
+
+msgid "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+msgstr "CCITT Groupe 4, comme dans les fichiers TIFF : plus gros, mais lu aussi par les plus anciens lecteurs PDF."
+
 msgid "Color and gray pages:"
 msgstr "Pages en couleur et en gris :"
 
@@ -999,8 +1008,8 @@ msgstr "Texte interrogeable (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Lit le texte des pages avec Tesseract et le place dans le PDF, invisible par-dessus les images, pour qu'on puisse le rechercher et le copier. Cela prend quelques secondes par page ; ce qui a été lu est conservé pour le prochain export."
 
-msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
-msgstr "Les pages écrites, dans l'ordre du livre ; celles en noir et blanc en CCITT G4. Les pages pas encore écrites sont omises."
+msgid "The written pages, in the order of the book. Pages not written yet are left out."
+msgstr "Les pages écrites, dans l'ordre du livre. Les pages pas encore écrites sont omises."
 
 msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
 msgstr "Tesseract est introuvable : installez-le, avec les langues de vos livres, pour lire le texte des pages."

@@ -806,6 +806,7 @@ fn pdf_of_the_written_pages() {
 
     let mut pdf_options = project.options.clone();
     pdf_options.pdf.jpeg_quality = 50;
+    pdf_options.pdf.bilevel_compression = PdfBilevelCompression::CcittG4;
     project.set_options(pdf_options);
     assert_eq!(
         project.output_status(&project.plan_for(a_left).unwrap()),

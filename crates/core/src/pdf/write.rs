@@ -1,10 +1,11 @@
 //! Export of the written output pages to one PDF file.
 //!
 //! Each page of the PDF is one output file, embedded as an image the size of the page at the
-//! resolution of the file: black-and-white pages as CCITT Group 4 (`CCITTFaxDecode`), color and
-//! grayscale pages as JPEG (`DCTDecode`) or lossless Flate. Nothing is painted again: a G4 TIFF
-//! goes in as it is, and other files are only decoded and encoded once. The file is written
-//! page by page, so a book of any length takes little memory.
+//! resolution of the file: black-and-white pages as lossless JBIG2 (`JBIG2Decode`,
+//! [`super::jbig2`]) or CCITT Group 4 (`CCITTFaxDecode`), color and grayscale pages as JPEG
+//! (`DCTDecode`) or lossless Flate. Nothing is painted again: a G4 TIFF goes in as it is in a G4
+//! PDF, and other files are only decoded and encoded once. The file is written page by page, so
+//! a book of any length takes little memory.
 //!
 //! With [`PdfOptions::ocr`], the text of the pages is read first ([`crate::ocr`]), and each
 //! page gets it invisible over its image ([`super::text`]): the PDF can be searched, and its
@@ -20,6 +21,7 @@ use rayon::prelude::*;
 use scantailor_imageproc::{BinaryImage, GrayImage};
 use serde::{Deserialize, Serialize};
 
+use super::jbig2;
 use super::text::{self, FONT, FONT_NAME};
 use crate::io::{self, Dpi, G4_MAX_WIDTH};
 use crate::ocr::{Recognized, Recognizer};
@@ -46,10 +48,34 @@ impl PdfImageCompression {
     }
 }
 
-/// Settings of the PDF export. Black-and-white pages are always CCITT G4.
+/// How black-and-white pages are stored in a PDF. Both keep every pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PdfBilevelCompression {
+    /// JBIG2 (`JBIG2Decode`), lossless: about a third smaller than G4, read by PDF 1.4 readers.
+    #[default]
+    Jbig2,
+    /// CCITT Group 4 (`CCITTFaxDecode`), as in the TIFF files: read by every PDF reader.
+    #[serde(rename = "ccitt_g4", alias = "g4")]
+    CcittG4,
+}
+
+impl PdfBilevelCompression {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "jbig2" | "jb2" => Some(Self::Jbig2),
+            "g4" | "ccitt" | "ccittg4" | "ccitt_g4" | "group4" | "fax" => Some(Self::CcittG4),
+            _ => None,
+        }
+    }
+}
+
+/// Settings of the PDF export.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PdfOptions {
+    /// Black-and-white pages.
+    pub bilevel_compression: PdfBilevelCompression,
     /// Color and grayscale pages.
     pub image_compression: PdfImageCompression,
     /// JPEG quality, 1 to 100.
@@ -67,6 +93,7 @@ pub const DEFAULT_OCR_LANGUAGES: &str = "eng";
 impl Default for PdfOptions {
     fn default() -> Self {
         Self {
+            bilevel_compression: PdfBilevelCompression::Jbig2,
             image_compression: PdfImageCompression::Jpeg,
             jpeg_quality: 85,
             ocr: false,
@@ -89,7 +116,7 @@ pub struct PdfSource {
 pub struct PdfPageRecord {
     pub page: PageId,
     pub file: PathBuf,
-    /// `ccitt_g4`, `jpeg` or `flate`.
+    /// `jbig2`, `ccitt_g4`, `jpeg` or `flate`.
     pub encoding: &'static str,
     pub width: u32,
     pub height: u32,
@@ -401,6 +428,8 @@ enum Encoding {
     G4 {
         black_is_1: bool,
     },
+    /// Lossless JBIG2, 1 for black.
+    Jbig2,
     Jpeg,
     /// Zlib with a PNG predictor in front of every row.
     Flate,
@@ -410,6 +439,7 @@ impl Encoding {
     fn name(self) -> &'static str {
         match self {
             Encoding::G4 { .. } => "ccitt_g4",
+            Encoding::Jbig2 => "jbig2",
             Encoding::Jpeg => "jpeg",
             Encoding::Flate => "flate",
         }
@@ -443,6 +473,7 @@ impl PageImage {
                  /Columns {w} /Rows {h}{} >>",
                 if black_is_1 { " /BlackIs1 true" } else { "" }
             ),
+            Encoding::Jbig2 => format!("{head} /BitsPerComponent 1 /Filter /JBIG2Decode"),
             Encoding::Jpeg => format!("{head} /BitsPerComponent 8 /Filter /DCTDecode"),
             Encoding::Flate => format!(
                 "{head} /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 \
@@ -456,15 +487,40 @@ impl PageImage {
 /// Reads an output file and encodes it for a PDF.
 fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<PageImage> {
     let dpi = file_dpi(path, fallback_dpi);
-    if let Some((data, (width, height), black_is_1)) = tiff_g4_strip(path) {
-        return Ok(PageImage {
+    let bilevel = |img: &BinaryImage| -> Result<PageImage> {
+        let (width, height) = img.size();
+        let (encoding, data) = match options.bilevel_compression {
+            PdfBilevelCompression::CcittG4 if width <= G4_MAX_WIDTH => {
+                (Encoding::G4 { black_is_1: false }, io::encode_g4(img)?)
+            }
+            _ => (Encoding::Jbig2, jbig2::encode(img)),
+        };
+        Ok(PageImage {
             width,
             height,
             dpi,
             colors: 1,
-            encoding: Encoding::G4 { black_is_1 },
+            encoding,
             data,
-        });
+        })
+    };
+    if let Some((data, (width, height), black_is_1)) = tiff_g4_strip(path) {
+        // The G4 data of the file as it is, or its pixels in JBIG2.
+        let pixels = match options.bilevel_compression {
+            PdfBilevelCompression::Jbig2 => jbig2::decode_g4(&data, width, height, black_is_1),
+            PdfBilevelCompression::CcittG4 => None,
+        };
+        return match pixels {
+            Some(img) => bilevel(&img),
+            None => Ok(PageImage {
+                width,
+                height,
+                dpi,
+                colors: 1,
+                encoding: Encoding::G4 { black_is_1 },
+                data,
+            }),
+        };
     }
     let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
     reader.no_limits();
@@ -481,17 +537,9 @@ fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<P
         other => (other.to_rgb8().into_raw(), 3),
     };
     // Black-and-white files: only black and white in them.
-    if colors == 1 && width <= G4_MAX_WIDTH && samples.iter().all(|&v| v == 0 || v == 255) {
+    if colors == 1 && samples.iter().all(|&v| v == 0 || v == 255) {
         let gray = GrayImage::from_raw(width, height, samples);
-        let data = io::encode_g4(&BinaryImage::from_gray(&gray, 128))?;
-        return Ok(PageImage {
-            width,
-            height,
-            dpi,
-            colors,
-            encoding: Encoding::G4 { black_is_1: false },
-            data,
-        });
+        return bilevel(&BinaryImage::from_gray(&gray, 128));
     }
     let data = match options.image_compression {
         PdfImageCompression::Jpeg => {
@@ -946,9 +994,13 @@ mod tests {
                 warning: None,
             },
         );
-        for compression in [PdfImageCompression::Jpeg, PdfImageCompression::Flate] {
+        for (compression, bilevel) in [
+            (PdfImageCompression::Jpeg, PdfBilevelCompression::CcittG4),
+            (PdfImageCompression::Flate, PdfBilevelCompression::Jbig2),
+        ] {
             let out = dir.join(format!("book-{compression:?}.pdf"));
             let options = PdfOptions {
+                bilevel_compression: bilevel,
                 image_compression: compression,
                 jpeg_quality: 90,
                 ..Default::default()
@@ -980,7 +1032,12 @@ mod tests {
             } else {
                 "flate"
             };
-            assert_eq!(encodings, vec!["ccitt_g4", "ccitt_g4", color, color]);
+            let bw_name = if bilevel == PdfBilevelCompression::Jbig2 {
+                "jbig2"
+            } else {
+                "ccitt_g4"
+            };
+            assert_eq!(encodings, vec![bw_name, bw_name, color, color]);
             let bytes = std::fs::read(&out).unwrap();
             assert_eq!(report.bytes, bytes.len() as u64);
             assert!(!dir.join(format!("book-{compression:?}.pdf.part")).exists());
@@ -1027,6 +1084,21 @@ mod tests {
                 let data = stream_data(image);
                 assert!(d.contains("/Type /XObject /Subtype /Image"), "{d}");
                 match n {
+                    0 | 1 if bilevel == PdfBilevelCompression::Jbig2 => {
+                        assert!(d.contains("/Width 700 /Height 900 /ColorSpace /DeviceGray"));
+                        assert!(
+                            d.contains("/BitsPerComponent 1 /Filter /JBIG2Decode"),
+                            "{d}"
+                        );
+                        assert!(!d.contains("/Decode"), "{d}");
+                        // The same data whether decoded from the G4 TIFF or from the LZW one.
+                        assert_eq!(data, super::jbig2::encode(&bw));
+                        let settings = hayro_jbig2::DecodeSettings::default();
+                        let page = hayro_jbig2::Page::new_embedded(&data, None, &settings);
+                        let back = page.unwrap().decode().unwrap().data_u8().unwrap();
+                        let back = GrayImage::from_raw(700, 900, back);
+                        assert_eq!(BinaryImage::from_gray(&back, 128), bw);
+                    }
                     0 | 1 => {
                         assert!(d.contains("/Width 700 /Height 900 /ColorSpace /DeviceGray"));
                         assert!(d.contains("/BitsPerComponent 1 /Filter /CCITTFaxDecode"));

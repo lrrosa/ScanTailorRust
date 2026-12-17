@@ -443,7 +443,8 @@ static TOOLS: &[Tool] = &[
         title: "Export a PDF",
         description: "Puts the output files of the pages, in the order of the book, in one PDF \
             file, each page the size of its file at its resolution: black-and-white pages as \
-            CCITT Group 4, color and grayscale ones as JPEG (default) or lossless Flate. Nothing \
+            lossless JBIG2 (default) or CCITT Group 4, color and grayscale ones as JPEG \
+            (default) or lossless Flate. Nothing \
             is rendered: call process first. Pages without an output file are left out and \
             listed in skipped; warnings lists the pages whose files are out of date (see \
             output_status in list_pages). With ocr, the text of the pages is read by Tesseract \
@@ -459,6 +460,10 @@ static TOOLS: &[Tool] = &[
                 "properties": {
                     "path": {"type": "string", "description": "The PDF file to write."},
                     "pages": {"type": "array", "items": page_schema(), "description": "Pages to put in the PDF (default: all)."},
+                    "bilevel_compression": {
+                        "enum": ["jbig2", "ccitt_g4"],
+                        "description": "How black-and-white pages are stored, both lossless: jbig2 (default: the pdf option, jbig2), about a third smaller, or ccitt_g4, for the oldest readers. Kept in the options."
+                    },
                     "image_compression": {
                         "enum": ["jpeg", "flate"],
                         "description": "How color and grayscale pages are stored (default: the pdf option, jpeg). Kept in the options."
@@ -747,7 +752,8 @@ fn options_schema() -> Value {
                 "type": "object",
                 "description": "The PDF of export_pdf.",
                 "properties": {
-                    "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate. Black-and-white pages are always CCITT Group 4."},
+                    "bilevel_compression": {"enum": ["jbig2", "ccitt_g4"], "description": "Black-and-white pages, both lossless: jbig2 (default), about a third smaller, or ccitt_g4, for the oldest readers."},
+                    "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate."},
                     "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 85."},
                     "ocr": {"type": "boolean", "description": "Read the text of the pages with Tesseract and put it in the PDF, invisible: a searchable PDF (default false)."},
                     "ocr_languages": {"type": "string", "description": "Tesseract's names of the languages of the text, joined with + (default eng)."}

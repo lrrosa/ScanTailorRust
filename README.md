@@ -95,10 +95,10 @@ The stages are the ones of ScanTailor:
 
 The written pages can then be put in one PDF, in the order of the book (`--pdf` in the CLI,
 `export_pdf` in the MCP server, File > Export PDF in the GUI). Each page is an image the size of
-its file at its resolution: black-and-white pages as CCITT Group 4 (`CCITTFaxDecode`), color and
-grayscale pages as JPEG (`DCTDecode`, quality 85 by default) or lossless Flate. Nothing is
-rendered again: a G4 TIFF goes into the PDF as it is, other files are decoded and encoded once,
-and the file is written page by page. Pages without an output file are left out, with a
+its file at its resolution: black-and-white pages as lossless JBIG2 (`JBIG2Decode`, by default)
+or CCITT Group 4 (`CCITTFaxDecode`), color and grayscale pages as JPEG (`DCTDecode`, quality 85
+by default) or lossless Flate. Nothing is rendered again: a G4 TIFF goes into a G4 PDF as it is,
+other files are decoded and encoded once, and the file is written page by page. Pages without an output file are left out, with a
 warning; pages written before their last changes are included, with a warning. The text of the
 pages can be read by Tesseract and put in the PDF, invisible over the images, so that it can be
 searched and copied: see [Searchable PDFs (OCR)](#searchable-pdfs-ocr).
@@ -394,7 +394,8 @@ others). Additions:
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
-| `--pdf-image-compression jpeg\|flate`, `--pdf-jpeg-quality <1-100>` | How color and grayscale pages go in the PDF (default JPEG at 85); black-and-white pages are always CCITT Group 4 |
+| `--pdf-bilevel-compression jbig2\|g4` | How black-and-white pages go in the PDF, both lossless (default [JBIG2](#lossless-jbig2)) |
+| `--pdf-image-compression jpeg\|flate`, `--pdf-jpeg-quality <1-100>` | How color and grayscale pages go in the PDF (default JPEG at 85) |
 | `--pdf-ocr <languages>` | Read the text of the pages with [Tesseract](#searchable-pdfs-ocr) and put it in the PDF, invisible over the images: the languages of the text, Tesseract's names joined with `+` (`eng`, `por+eng`), or `off` |
 | `--tesseract <file>` | The Tesseract program, when it is neither on the `PATH` nor where its installer puts it |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
@@ -489,7 +490,7 @@ one project open and offers these tools:
 | `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
 | `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
-| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page |
+| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as lossless JBIG2 or CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page |
 
 It also offers three prompts, ready-made requests that walk an agent through a whole job and
 tell it what to look for at each step (Claude Code shows them as `/mcp__scantailor__<name>`,
@@ -655,8 +656,8 @@ Differences:
   and specks far from the text are left out.
 - The output files record what they were made from, so that only the pages changed since can be
   written again.
-- The written pages can be exported to one PDF (black and white as CCITT Group 4), which upstream
-  does not do; the image of each page goes in without being drawn again. The PDF can be made
+- The written pages can be exported to one PDF (black and white as lossless JBIG2 or CCITT
+  Group 4), which upstream does not do; the image of each page goes in without being drawn again. The PDF can be made
   searchable with Tesseract (see [Searchable PDFs (OCR)](#searchable-pdfs-ocr)).
 - The orientation of each image is found in its text (see [Pipeline](#pipeline)); upstream
   detects none. The images whose width/height differs by more than 20% from the median of all,
@@ -737,6 +738,25 @@ by [rars](https://github.com/bitplane/rars), 7z by
 can only be decoded with the ones before it, so the pages of the solid archive read last are
 decoded at once and kept in memory, up to 1 GiB. Archives protected by a password, or split into
 volumes, are not read.
+
+### Lossless JBIG2
+
+In the PDF, black-and-white pages are coded with JBIG2 by default (`--pdf-bilevel-compression`
+in the CLI, `bilevel_compression` in the MCP `export_pdf` tool, Black-and-white pages in the
+GUI): each page is one generic region, with the arithmetic coder and typical prediction, as
+`jbig2enc -p` writes it without `-s`. Nothing is lost: a page decodes to the pixels of its file.
+The pages of the books below were read back with the same pixels by pdfium (Chrome, Edge) and
+Ghostscript (jbig2dec), and the tests read them with hayro. Symbol coding, which makes smaller files, is left out: its
+matching of shapes can put one letter in the place of a similar one.
+
+| Book, 600 DPI | Pages | CCITT G4 | JBIG2 |
+|---|---|---|---|
+| Guide to the Dragon 32 (typeset) | 132 | 8.5 MB | 6.0 MB (−29%) |
+| MS-DOS 3.3 manual | 475 | 23.3 MB | 16.3 MB (−30%) |
+
+The G4 data of a TIFF is copied, while JBIG2 decodes and codes each page: the export of the 132
+pages of the Dragon 32 takes 5.9 s instead of 2.7 s on 16 threads. JBIG2 is part of PDF 1.4,
+which every current reader opens; `g4` is for the oldest ones.
 
 ### Searchable PDFs (OCR)
 

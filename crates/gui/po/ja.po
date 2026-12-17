@@ -966,6 +966,15 @@ msgstr "変更…"
 msgid "PDF"
 msgstr "PDF"
 
+msgid "Black-and-white pages:"
+msgstr "白黒のページ："
+
+msgid "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF reader."
+msgstr "可逆圧縮の JBIG2：CCITT G4 より約3分の1小さく、現在のすべての PDF リーダーで読めます。"
+
+msgid "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+msgstr "TIFF ファイルと同じ CCITT G4：サイズは大きくなりますが、古い PDF リーダーでも読めます。"
+
 msgid "Color and gray pages:"
 msgstr "カラー／グレーのページ："
 
@@ -981,8 +990,8 @@ msgstr "検索可能なテキスト（OCR）"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Tesseractでページのテキストを読み取り、画像の上に見えないようにPDFへ入れて、検索やコピーができるようにします。1ページに数秒かかります。読み取った内容は次回のエクスポートのために保存されます。"
 
-msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
-msgstr "書き出したページを本の順に収めます。白黒ページはCCITT G4で圧縮します。まだ書き出していないページは含まれません。"
+msgid "The written pages, in the order of the book. Pages not written yet are left out."
+msgstr "書き出したページを本の順に収めます。まだ書き出していないページは含まれません。"
 
 msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
 msgstr "Tesseractが見つかりません。ページのテキストを読み取るには、書籍の言語とともにインストールしてください。"

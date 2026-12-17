@@ -4263,6 +4263,7 @@ dependencies = [
  "fax",
  "flate2",
  "hayro",
+ "hayro-jbig2",
  "image",
  "log",
  "png",

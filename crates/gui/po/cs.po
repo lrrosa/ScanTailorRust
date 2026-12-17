@@ -1007,6 +1007,15 @@ msgstr "Změnit…"
 msgid "PDF"
 msgstr "PDF"
 
+msgid "Black-and-white pages:"
+msgstr "Černobílé strany:"
+
+msgid "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF reader."
+msgstr "Bezeztrátový JBIG2: asi o třetinu menší než CCITT G4 a čtou ho všechny současné prohlížeče PDF."
+
+msgid "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+msgstr "CCITT Group 4 jako v souborech TIFF: větší, ale čtou ho i nejstarší prohlížeče PDF."
+
 msgid "Color and gray pages:"
 msgstr "Barevné a šedé strany:"
 
@@ -1022,8 +1031,8 @@ msgstr "Prohledávatelný text (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Přečte text stran pomocí Tesseractu a vloží ho do PDF, neviditelný nad obrázky, aby v něm šlo vyhledávat a kopírovat ho. Trvá to několik sekund na stranu; přečtený text se uchová pro další export."
 
-msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
-msgstr "Zapsané strany v pořadí knihy; černobílé strany jako CCITT G4. Dosud nezapsané strany se vynechají."
+msgid "The written pages, in the order of the book. Pages not written yet are left out."
+msgstr "Zapsané strany v pořadí knihy. Dosud nezapsané strany se vynechají."
 
 msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
 msgstr "Tesseract nebyl nalezen: nainstalujte ho s jazyky vašich knih, aby bylo možné číst text stran."

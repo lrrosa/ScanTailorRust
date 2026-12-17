@@ -3,8 +3,8 @@
 use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, Ui};
 use scantailor_core::{
     ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
-    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, PdfImageCompression,
-    PdfOptions, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, PdfBilevelCompression,
+    PdfImageCompression, PdfOptions, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
 };
 
 use std::sync::{Arc, Mutex};
@@ -1072,6 +1072,26 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     section(ui, tr!("PDF"));
     let mut pdf = doc.project.options.pdf.clone();
     ui.horizontal(|ui| {
+        ui.label(tr!("Black-and-white pages:"));
+        ui.radio_value(
+            &mut pdf.bilevel_compression,
+            PdfBilevelCompression::Jbig2,
+            "JBIG2",
+        )
+        .on_hover_text(tr!(
+            "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF \
+             reader."
+        ));
+        ui.radio_value(
+            &mut pdf.bilevel_compression,
+            PdfBilevelCompression::CcittG4,
+            "CCITT G4",
+        )
+        .on_hover_text(tr!(
+            "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+        ));
+    });
+    ui.horizontal(|ui| {
         ui.label(tr!("Color and gray pages:"));
         ui.radio_value(
             &mut pdf.image_compression,
@@ -1104,8 +1124,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         doc.set_options(|o| o.pdf = pdf);
     }
     ui.small(tr!(
-        "The written pages, in the order of the book; black-and-white pages as CCITT G4. \
-         Pages not written yet are left out."
+        "The written pages, in the order of the book. Pages not written yet are left out."
     ));
     if ui
         .add_enabled(doc.batch.is_none(), egui::Button::new(tr!("Export PDF…")))

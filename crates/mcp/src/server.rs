@@ -13,8 +13,8 @@ use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
-    PageId, PageOverrides, PagePlan, PdfImageCompression, PdfStep, ProcessingOptions, Project,
-    SplitLayout, ocr, preview,
+    PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression, PdfStep,
+    ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -894,6 +894,7 @@ impl Server {
             .get::<Vec<String>>("pages")?
             .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
             .transpose()?;
+        let bilevel: Option<String> = a.get("bilevel_compression")?;
         let compression: Option<String> = a.get("image_compression")?;
         let quality: Option<u8> = a.get("jpeg_quality")?;
         let ocr: Option<bool> = a.get("ocr")?;
@@ -904,6 +905,10 @@ impl Server {
             p.image(id.image)?;
         }
         let mut options = p.options.clone();
+        if let Some(c) = bilevel {
+            options.pdf.bilevel_compression = PdfBilevelCompression::parse(&c)
+                .with_context(|| format!("unknown bilevel_compression {c:?}"))?;
+        }
         if let Some(c) = compression {
             options.pdf.image_compression = PdfImageCompression::parse(&c)
                 .with_context(|| format!("unknown image_compression {c:?}"))?;

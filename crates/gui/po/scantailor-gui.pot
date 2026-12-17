@@ -1300,6 +1300,18 @@ msgid "PDF"
 msgstr ""
 
 #: panels.rs
+msgid "Black-and-white pages:"
+msgstr ""
+
+#: panels.rs
+msgid "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF reader."
+msgstr ""
+
+#: panels.rs
+msgid "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+msgstr ""
+
+#: panels.rs
 msgid "Color and gray pages:"
 msgstr ""
 
@@ -1320,7 +1332,7 @@ msgid "Read the text of the pages with Tesseract and put it in the PDF, invisibl
 msgstr ""
 
 #: panels.rs
-msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
+msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr ""
 
 #: panels.rs

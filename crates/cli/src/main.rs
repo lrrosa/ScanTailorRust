@@ -185,10 +185,16 @@ struct Cli {
 
     // ---- PDF
     /// After writing, put the output files of all pages in this PDF file, in the order of the
-    /// book: black-and-white pages as CCITT Group 4, color and grayscale pages as JPEG or Flate
-    /// (--pdf-image-compression). Pages without an output file are left out, with a warning.
+    /// book: black-and-white pages as lossless JBIG2 or CCITT Group 4 (--pdf-bilevel-compression),
+    /// color and grayscale pages as JPEG or Flate (--pdf-image-compression). Pages without an
+    /// output file are left out, with a warning.
     #[arg(long, value_name = "FILE", conflicts_with = "analyze_only")]
     pdf: Option<PathBuf>,
+
+    /// jbig2 | g4: how black-and-white pages go in the PDF, both lossless (default jbig2, about a
+    /// third smaller; g4 for the oldest readers)
+    #[arg(long, value_parser = parse_with(PdfBilevelCompression::parse))]
+    pdf_bilevel_compression: Option<PdfBilevelCompression>,
 
     /// jpeg | flate (lossless): how color and grayscale pages go in the PDF (default jpeg)
     #[arg(long, value_parser = parse_with(PdfImageCompression::parse))]
@@ -455,6 +461,9 @@ impl Cli {
         }
         if let Some(v) = self.output_format {
             out.format = v;
+        }
+        if let Some(v) = self.pdf_bilevel_compression {
+            o.pdf.bilevel_compression = v;
         }
         if let Some(v) = self.pdf_image_compression {
             o.pdf.image_compression = v;

@@ -1,6 +1,7 @@
 //! PDF files: the pages of input PDFs are read by [`read`], and the written output pages are
 //! put in one by [`write`].
 
+pub(crate) mod jbig2;
 pub mod read;
 pub(crate) mod text;
 pub mod write;

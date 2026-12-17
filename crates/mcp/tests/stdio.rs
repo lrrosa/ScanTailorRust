@@ -288,13 +288,13 @@ fn session() {
     );
     assert!(out_dir.join("scan_1L.tif").exists() && out_dir.join("scan_2R.tif").exists());
 
-    // Both pages in one PDF: 0L is grayscale (JPEG), 0R black and white (CCITT G4).
+    // Both pages in one PDF: 0L is grayscale (JPEG), 0R black and white (JBIG2).
     let pdf = tmp.0.join("book.pdf");
     let report = s.call_json("export_pdf", json!({"path": pdf, "jpeg_quality": 70}));
     assert_eq!(report["page_count"], 2, "{report}");
     assert_eq!(report["pages"][0]["page"], "0L");
     assert_eq!(report["pages"][0]["encoding"], "jpeg", "{report}");
-    assert_eq!(report["pages"][1]["encoding"], "ccitt_g4", "{report}");
+    assert_eq!(report["pages"][1]["encoding"], "jbig2", "{report}");
     assert_eq!(report["skipped"], json!([]));
     let bytes = std::fs::read(&pdf).unwrap();
     assert!(bytes.starts_with(b"%PDF-") && bytes.ends_with(b"%%EOF\n"));

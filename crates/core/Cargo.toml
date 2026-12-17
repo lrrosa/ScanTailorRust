@@ -36,3 +36,5 @@ rars = { version = "0.13", default-features = false, features = ["write", "encry
 sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress"] }
 # Reading the font program of the text layer of PDFs.
 skrifa = "0.50"
+# Decoding the JBIG2 of the PDF export (hayro's decoder).
+hayro-jbig2 = { version = "0.5", default-features = false, features = ["std"] }

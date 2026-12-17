@@ -966,6 +966,15 @@ msgstr "變更…"
 msgid "PDF"
 msgstr "PDF"
 
+msgid "Black-and-white pages:"
+msgstr "黑白頁面："
+
+msgid "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF reader."
+msgstr "無失真 JBIG2：比 CCITT G4 小約三分之一，目前所有 PDF 閱讀器都能讀取。"
+
+msgid "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+msgstr "與 TIFF 檔案相同的 CCITT G4：檔案較大，但最舊的 PDF 閱讀器也能讀取。"
+
 msgid "Color and gray pages:"
 msgstr "彩色和灰階頁面："
 
@@ -981,8 +990,8 @@ msgstr "可搜尋的文字（OCR）"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "以 Tesseract 讀取頁面的文字，以不可見的方式放在 PDF 中的影像上方，以便搜尋和複製。每頁需要幾秒鐘；讀取的結果會保留，供下次匯出使用。"
 
-msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
-msgstr "已輸出的頁面依書中順序排列；黑白頁面以 CCITT G4 壓縮。尚未輸出的頁面不會納入。"
+msgid "The written pages, in the order of the book. Pages not written yet are left out."
+msgstr "已輸出的頁面依書中順序排列。尚未輸出的頁面不會納入。"
 
 msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
 msgstr "找不到 Tesseract：請安裝它及書籍所用的語言，才能讀取頁面的文字。"

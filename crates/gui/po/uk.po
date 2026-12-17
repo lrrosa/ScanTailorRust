@@ -1008,6 +1008,15 @@ msgstr "Змінити…"
 msgid "PDF"
 msgstr "PDF"
 
+msgid "Black-and-white pages:"
+msgstr "Чорно-білі сторінки:"
+
+msgid "Lossless JBIG2: about a third smaller than CCITT G4, and read by every current PDF reader."
+msgstr "JBIG2 без втрат: приблизно на третину менший за CCITT G4 і читається всіма сучасними програмами для PDF."
+
+msgid "CCITT Group 4, as in TIFF files: larger, but read by the oldest PDF readers too."
+msgstr "CCITT Group 4, як у файлах TIFF: більший, але читається й найстарішими програмами для PDF."
+
 msgid "Color and gray pages:"
 msgstr "Кольорові та сірі сторінки:"
 
@@ -1023,8 +1032,8 @@ msgstr "Текст для пошуку (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Розпізнає текст сторінок за допомогою Tesseract і вміщує його в PDF невидимим поверх зображень, щоб його можна було шукати й копіювати. Займає кілька секунд на сторінку; прочитане зберігається до наступного експорту."
 
-msgid "The written pages, in the order of the book; black-and-white pages as CCITT G4. Pages not written yet are left out."
-msgstr "Записані сторінки в порядку книги; чорно-білі — у CCITT G4. Ще не записані сторінки пропускаються."
+msgid "The written pages, in the order of the book. Pages not written yet are left out."
+msgstr "Записані сторінки в порядку книги. Ще не записані сторінки пропускаються."
 
 msgid "Tesseract was not found: install it, with the languages of your books, to read the text of the pages."
 msgstr "Tesseract не знайдено: установіть його з мовами ваших книжок, щоб читати текст сторінок."
