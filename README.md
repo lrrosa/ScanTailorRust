@@ -46,7 +46,7 @@ the exported PDF searchable, [Tesseract](#searchable-pdfs-ocr) must be installed
 
 | Crate | Contents |
 |---|---|
-| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckle, skew finder, polynomial background surfaces |
+| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), skew finder, polynomial background surfaces |
 | `crates/gpu` | wgpu compute shaders: affine warps (gray and RGB), illumination normalization, local thresholds (Sauvola, Wolf, Bradley) |
 | `crates/core` | The pipeline stages, the project model (JSON), image I/O with resolution, the CPU/GPU dispatcher, previews |
 | `crates/gui` | The `scantailor-gui` binary ([egui](https://github.com/emilk/egui)) |
@@ -85,7 +85,7 @@ The stages are the ones of ScanTailor:
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
-   despeckling) or color/grayscale (white margins, illumination normalization, which also
+   [despeckling](#despeckling)) or color/grayscale (white margins, illumination normalization, which also
    turns cream or yellowed paper white, and leaves dark pages such as covers alone), written as
    TIFF (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages;
    bilevel pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled
@@ -644,6 +644,8 @@ Differences:
   normalization, and its whole as content (`full_page`).
 - The color mode of each page can be chosen from its colors
   ([Automatic color mode](#automatic-color-mode)), as in ScanTailor Spectre.
+- Black-and-white pages are despeckled as ScanTailor OCR does it (see
+  [Despeckling](#despeckling)); the content detection keeps upstream's despeckling.
 - The content detection keeps white text on a black band that bleeds off the page (a heading)
   as content; upstream takes such a band for a shadow.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
@@ -723,6 +725,33 @@ drawings with shades of gray and poor photocopies, were made mixed or grayscale.
 (`RUST_LOG=scantailor_core=debug`) shows what each page was found to be and why; the MCP
 `process` tool and the GUI (under the color modes of the page) tell what was chosen. A page the
 detector gets wrong takes its own mode.
+
+### Despeckling
+
+The black-and-white output is despeckled as in ScanTailor OCR (2ndmax/scantailor-ocr), whose
+despeckling replaces upstream's there; the content detection keeps upstream's. At the normal
+level, a component (8-connected) at least 1 mm wide or high is kept, one smaller than
+0.015 mm² is removed, and any other is kept when it is near a kept component not much smaller
+than itself: within a reach that grows with the square root of its area, up to 3.5 mm. The
+keeping spreads from the big components over their neighbours, so a dot leader is kept as a
+whole; a component cut off from the text by others (a row of specks) looks up the nearest kept
+pixel instead. Next to a big blot outside the text and on no line of it, the reach is shorter.
+The sizes are in millimeters, so a level does the same at any resolution.
+
+The port gives the same pixels as ScanTailor OCR on the generated pages of its tests, with one
+of its rules left out: it also removes a small component next to a letter when it does not sit
+where marks sit on the line of text (on the baseline, above the letter, across the baseline for
+a comma, ...). That rule assumes text in lowercase Latin letters: in the test books it removed
+dots of the letters of dot-matrix print (a manual, program listings), quotes and periods next
+to capitals, and the dakuten, small strokes and middle dots of Japanese text.
+
+On 25 pages of five scanned books at 600 DPI, at the normal level, it removed 31,300 components
+that upstream's despeckling kept. 29,100 of them were on two pages of the Japanese manual: dots
+of the print of the other side of the sheet showing through, which upstream's left in the boxes
+of the program listings. The others were the noise along the edges of the scanned paper, single
+pixels in the counters of letters, and the smallest dots of halftone pictures. It kept 57 that
+upstream's removed: specks among other specks on dirty paper. It took from 0.3 to 2.6 s a page,
+about as long as upstream's.
 
 ### PDF and multi-page TIFF input
 

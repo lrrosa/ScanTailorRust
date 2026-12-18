@@ -11,9 +11,9 @@
 
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
-use scantailor_imageproc::despeckle::despeckle_in_place;
 use scantailor_imageproc::polynomial::PolynomialSurface;
 use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
+use scantailor_imageproc::speckles::remove_specks;
 use scantailor_imageproc::{
     Affine2, BWColor, BinarizeParams, BinaryImage, DespeckleLevel, GrayImage, PointF, Rect,
     RgbImage,
@@ -174,7 +174,7 @@ fn render_in(
         mask.fill_rect(content, BWColor::Black);
         let mut bw = accel.binarize(&gray, &job.binarize, Some(&mask));
         if let Some(level) = job.despeckle {
-            despeckle_in_place(&mut bw, job.dpi, level);
+            remove_specks(&mut bw, job.dpi, level);
         }
         for (poly, color) in &job.fill_zones {
             let black = luma(*color) < 128;

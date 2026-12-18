@@ -1,4 +1,5 @@
-//! Speckle removal. Port of `core/Despeckle`.
+//! Speckle removal. Port of `core/Despeckle`, used by the content detection; the output uses the
+//! despeckling of ScanTailor OCR ([`crate::speckles`]).
 //!
 //! Small connected components survive only if they are "anchored" (directly or through a chain
 //! of other components) to a big component. Proximity is measured through a Voronoi diagram of
