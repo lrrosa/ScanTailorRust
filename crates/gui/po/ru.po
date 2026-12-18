@@ -924,6 +924,21 @@ msgstr "Белые поля (цветные страницы)"
 msgid "Even out the illumination"
 msgstr "Выровнять освещение"
 
+msgid "Filters:"
+msgstr "Фильтры:"
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "Фильтры scantailor-experimental, применяются к серому каждой страницы до остальной обработки вывода, всегда в одном и том же порядке."
+
+msgid "Add a filter"
+msgstr "Добавить фильтр"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "Размер: радиус в пикселях (число итераций для Despeckle и UnPaper)"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "Коэффициент: 0 отключает фильтр, отрицательный действует наоборот (Blur/Sharpen повышает резкость)"
+
 msgid "Format:"
 msgstr "Формат:"
 

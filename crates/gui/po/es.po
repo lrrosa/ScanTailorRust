@@ -910,6 +910,21 @@ msgstr "Márgenes blancos (páginas en color)"
 msgid "Even out the illumination"
 msgstr "Igualar la iluminación"
 
+msgid "Filters:"
+msgstr "Filtros:"
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "Filtros de scantailor-experimental, aplicados al gris de cada página antes del resto de la salida, siempre en el mismo orden."
+
+msgid "Add a filter"
+msgstr "Añadir un filtro"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "Tamaño: radio en píxeles (iteraciones en Despeckle y UnPaper)"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "Coeficiente: 0 desactiva el filtro; uno negativo actúa al revés (Blur/Sharpen enfoca)"
+
 msgid "Format:"
 msgstr "Formato:"
 

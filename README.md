@@ -46,7 +46,7 @@ the exported PDF searchable, [Tesseract](#searchable-pdfs-ocr) must be installed
 
 | Crate | Contents |
 |---|---|
-| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), skew finder, polynomial background surfaces |
+| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), the output filters of scantailor-experimental, skew finder, polynomial background surfaces |
 | `crates/gpu` | wgpu compute shaders: affine warps (gray and RGB), illumination normalization, local thresholds (Sauvola, Wolf, Bradley) |
 | `crates/core` | The pipeline stages, the project model (JSON), image I/O with resolution, the CPU/GPU dispatcher, previews |
 | `crates/gui` | The `scantailor-gui` binary ([egui](https://github.com/emilk/egui)) |
@@ -92,7 +92,9 @@ The stages are the ones of ScanTailor:
    with white or another color (stains, punch holes, stamps). The automatic color mode
    (`auto`) chooses the mode of each page from its colors when it is written: black and white
    for text, mixed for text with pictures, color/grayscale for the rest, written in gray when
-   the page has no color (see [Automatic color mode](#automatic-color-mode)).
+   the page has no color (see [Automatic color mode](#automatic-color-mode)). Before all that,
+   the page can go through the [filters](#output-filters) of scantailor-experimental (denoising,
+   sharpening, halftone screens, uneven paper).
 
 The written pages can then be put in one PDF, in the order of the book (`--pdf` in the CLI,
 `export_pdf` in the MCP server, File > Export PDF in the GUI). Each page is an image the size of
@@ -393,6 +395,7 @@ others). Additions:
 | `--json` | Machine-readable results |
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
+| `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
 | `--pdf-bilevel-compression jbig2\|g4` | How black-and-white pages go in the PDF, both lossless (default [JBIG2](#lossless-jbig2)) |
@@ -439,7 +442,9 @@ page, whatever the option says; `true` whitens its margins too) and `fill_zones`
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
 color is left out, in pixels of the deskewed page like `content_box`). A project that uses
 `full_page`, `match_layout` or `normalize_illumination` on a page is saved as version 4, which
-earlier versions refuse to open, as they would drop these settings. `options.content.padding`
+earlier versions refuse to open, as they would drop these settings; one with
+[output filters](#output-filters) that are on (`options.output.filters`:
+`[{"filter": "knn", "coef": 0.5, "size": 7}, ...]`) as version 5. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
@@ -618,6 +623,7 @@ Differences:
 - PDF input (see [below](#pdf-and-multi-page-tiff-input)); Universal reads no PDF files.
 - [Comic book archives](#comic-book-archives) (cbz, cbr, cb7) as input.
 - 16 more [threshold methods](#threshold-methods), from scantailor-experimental.
+- The [output filters](#output-filters) of scantailor-experimental.
 - The resolution stored in each input file is used, as in Universal's GUI. A resolution below
   150 DPI is not: cameras and screen programs write 72 or 96, which would make the output many
   times larger than the scan, so such files get the default resolution (`--dpi`, 600) like files
@@ -752,6 +758,62 @@ of the program listings. The others were the noise along the edges of the scanne
 pixels in the counters of letters, and the smallest dots of halftone pictures. It kept 57 that
 upstream's removed: specks among other specks on dirty paper. It took from 0.3 to 2.6 s a page,
 about as long as upstream's.
+
+### Output filters
+
+The filters of the output stage of
+[scantailor-experimental](https://github.com/ImageProcessing-ElectronicPublications/scantailor-experimental)
+(`OutputGenerator::colored()` and the filters of its `GrayImage.cpp`) can be applied to every
+page: in the GUI under Filters in the output panel, on the command line with `--filter`, in the
+MCP server in `output.filters`. Each filter has a size, a radius in pixels for most, and a
+coefficient from -1 to 1, mostly the weight of the filtered image in a mix with the page: 1 is
+the filter alone, 0 turns it off, and a negative coefficient goes the other way (Blur/Sharpen
+sharpens). They run on the gray of the page before the rest of the output stage, always in the
+order of the table, whatever the order they are given in; a color page then takes the new
+brightness, keeping its colors. UnPaper runs last, on the colors, after the illumination is
+evened out. Black-and-white pages are binarized from the filtered gray. The preview of the GUI,
+rendered at the resolution of the screen, scales the radii to it; zoomed in until it is
+rendered at the output resolution, it shows the page as it will be written.
+
+| Filter | Default size | |
+|---|---|---|
+| `curve` (Curve) | | Contrast curve around the mean level |
+| `sqr` (Sqr) | | Darker mid-tones (the square of each level) |
+| `ris` (RIS undefect) | 2 | Sharpening by the difference from the page scaled down by the size and back up |
+| `deblur5` (deBlur5) | 3 | Five iterations of deconvolution of a Gaussian blur |
+| `autolevel` (Auto Level) | 10 | Stretches the levels of the blurred page to the full range |
+| `balance` (Balance) | 23 | Overlays of two blurs, evening out the brightness |
+| `overblur` (OverBlur) | 49 | Overlay of the inverted blur, lighter shadows and darker highlights |
+| `retinex` (Retinex) | 31 | The ratio of the page to its blur |
+| `subtractbg` (SubtractBG) | 45 | Subtracts the background, the median of a window |
+| `equalize` (Equalize) | 6 | Histogram equalization by the levels of the blurred page |
+| `wiener` (Wiener denoiser) | 3 | Wiener denoiser |
+| `knn` (KNN denoiser) | 7 | K-nearest-neighbors denoiser |
+| `em` (EM denoiser) | 9 | Smooths where the neighborhood varies little |
+| `cdespeckle` (Despeckle) | 2 | Iterations of edge-preserving despeckling of the gray |
+| `sigma` (Sigma) | 29 | Sigma filter |
+| `blur` (Blur/Sharpen) | 1 | Gaussian blur; a negative coefficient is an unsharp mask |
+| `smooth` (Smooth) | 1 | Savitzky-Golay smoothing, a window that grows with the size of the page |
+| `screen` (Screen) | 5 | Against halftone screens: overlay of the equalized blur |
+| `edgediv` (EdgeDiv) | 13 | EdgePlus and BlurDiv; a negative coefficient chooses EdgePlus from the page |
+| `robust` (Robust) | 10 | Lightens the paper around dark strokes |
+| `grain` (Grain) | 15 | High-pass filter that flattens the background |
+| `bggauss` (BGGauss) | 5 | Subtracts a Gaussian estimate of the background |
+| `comix` (Comix) | 6 | Comic-like flattening of tones |
+| `engraving` (Engraving) | 15 | Engraving-like line pattern |
+| `dots8` (Dots 8x8) | 17 | 8x8 dot pattern |
+| `unpaper` (UnPaper) | 4 | Iterations that set the pixels near the color of the paper to that color |
+
+The port differs from the fork in a few points: Retinex clamps its ratio to white where the
+fork's conversion wraps around (a light pixel on a darker surround came out dark), Equalize
+leaves pages of fewer than 256 pixels alone instead of dividing by zero, and Smooth fits its
+polynomials with positions centered on the window, which gives the same kernel with less
+rounding error. The fork's automatic RIS undefect, which sharpens a page whose output resolution
+differs from the scan's, is not applied: every filter is off unless asked for. Its options for
+colored text (K-means) and the morphology of black-and-white pages are not ported.
+
+On a magazine page in color at 600 DPI (35 megapixels), which takes 3.7 s to write, each filter
+adds at most 1.3 s (KNN; deBlur5 0.9 s, SubtractBG 0.5 s, most less).
 
 ### PDF and multi-page TIFF input
 

@@ -202,7 +202,11 @@ strokes), in steps of 5 to 10;
 the spine: the global methods (otsu, the default, and mean) cannot follow uneven paper; try a \
 local one (sauvola, wolf, bradley, ...) with set_options output.threshold, with the window_size \
 and coef suggested for it in the set_options schema;
-- specks: output.despeckle (cautious, normal, aggressive, or off).
+- specks: output.despeckle (cautious, normal, aggressive, or off);
+- noisy or soft scans, halftone screens, uneven paper: output.filters, the filters of \
+scantailor-experimental (knn or wiener against noise, blur with a negative coef to sharpen, \
+screen against halftone dots, subtractbg for an uneven background), one at a time, with small \
+coefficients first (0.2 to 0.5).
 The threshold of the whole book goes in set_options output.threshold; a page that needs another \
 adjustment gets its own threshold_adjustment with set_pages. Compare the same region before and \
 after each change. output.tiff_compression g4 gives the smallest black-and-white files.";

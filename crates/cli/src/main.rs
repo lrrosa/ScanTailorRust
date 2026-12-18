@@ -174,6 +174,15 @@ struct Cli {
     #[arg(long, value_parser = parse_with(parse_despeckle))]
     despeckle: Option<DespeckleArg>,
 
+    /// A filter of scantailor-experimental, run on the gray of every page before the rest of the
+    /// output stage: NAME:COEF[:SIZE], the coefficient from -1 to 1 (0 removes the filter), the
+    /// size from 1 to 99 (the filter's default without it). Repeat it for more filters; they run
+    /// in a fixed order. Names: curve, sqr, ris, deblur5, autolevel, balance, overblur, retinex,
+    /// subtractbg, equalize, wiener, knn, em, cdespeckle, sigma, blur, smooth, screen, edgediv,
+    /// robust, grain, bggauss, comix, engraving, dots8, unpaper (see the README).
+    #[arg(long = "filter", value_name = "NAME:COEF[:SIZE]", value_parser = parse_filter)]
+    filters: Vec<FilterSetting>,
+
     /// lzw | deflate | packbits | none | g4 (CCITT Group 4, the smallest for black-and-white
     /// pages; color and grayscale pages get LZW)
     #[arg(long, value_parser = parse_with(TiffCompression::parse))]
@@ -323,6 +332,46 @@ fn parse_despeckle(s: &str) -> Option<DespeckleArg> {
     }
 }
 
+fn parse_filter(s: &str) -> Result<FilterSetting, String> {
+    let mut parts = s.split(':');
+    let name = parts.next().unwrap_or_default();
+    let filter = Filter::parse(name).ok_or_else(|| {
+        let names: Vec<&str> = Filter::ALL.iter().map(|f| f.name()).collect();
+        format!(
+            "unknown filter {name:?}, expected one of {}",
+            names.join(", ")
+        )
+    })?;
+    let coef: f64 = parts
+        .next()
+        .ok_or_else(|| format!("no coefficient in {s:?}, expected NAME:COEF[:SIZE]"))?
+        .trim()
+        .parse()
+        .map_err(|_| format!("invalid coefficient in {s:?}"))?;
+    if !Filter::COEFS.contains(&coef) {
+        return Err(format!("the coefficient of {s:?} is not between -1 and 1"));
+    }
+    let size = match parts.next() {
+        None => None,
+        Some(v) => {
+            let v: u32 = v
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid size in {s:?}"))?;
+            if !Filter::SIZES.contains(&v) {
+                return Err(format!("the size of {s:?} is not between 1 and 99"));
+            }
+            Some(v)
+        }
+    };
+    if parts.next().is_some() {
+        return Err(format!(
+            "too many parts in {s:?}, expected NAME:COEF[:SIZE]"
+        ));
+    }
+    Ok(FilterSetting::new(filter, size, coef))
+}
+
 fn parse_format(s: &str) -> Option<OutputFormat> {
     match s.to_ascii_lowercase().as_str() {
         "tif" | "tiff" => Some(OutputFormat::Tiff),
@@ -455,6 +504,12 @@ impl Cli {
         }
         if let Some(v) = self.despeckle {
             out.despeckle = v.0;
+        }
+        for f in &self.filters {
+            out.filters.retain(|g| g.filter != f.filter);
+            if f.is_on() {
+                out.filters.push(*f);
+            }
         }
         if let Some(v) = self.tiff_compression {
             out.tiff_compression = v;

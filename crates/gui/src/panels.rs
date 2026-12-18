@@ -2,9 +2,10 @@
 
 use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, Ui};
 use scantailor_core::{
-    ColorMode, DespeckleLevel, Dpi, HAlign, LayoutDirection, LayoutType, Margins, Orientation,
-    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, PdfBilevelCompression,
-    PdfImageCompression, PdfOptions, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    ColorMode, DespeckleLevel, Dpi, Filter, FilterSetting, HAlign, LayoutDirection, LayoutType,
+    Margins, Orientation, OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides,
+    PdfBilevelCompression, PdfImageCompression, PdfOptions, SplitLayout, ThresholdMethod,
+    TiffCompression, VAlign,
 };
 
 use std::sync::{Arc, Mutex};
@@ -761,6 +762,81 @@ fn colors_name(c: PageColors) -> &'static str {
     }
 }
 
+/// The filters of scantailor-experimental: those of the project, in the order they run, each
+/// with its size and coefficient, and a menu that adds one. The names are the fork's, not
+/// translated, like the names of the threshold methods.
+fn filters_ui(ui: &mut Ui, filters: &mut Vec<FilterSetting>) {
+    // One setting per filter (the last one given, as in the output), in the order they run.
+    let mut kept: Vec<FilterSetting> = Vec::with_capacity(filters.len());
+    for s in filters.iter().rev() {
+        if !kept.iter().any(|k| k.filter == s.filter) {
+            kept.push(*s);
+        }
+    }
+    kept.sort_by_key(|s| s.filter);
+    if kept != *filters {
+        *filters = kept;
+    }
+    ui.horizontal(|ui| {
+        ui.label(tr!("Filters:")).on_hover_text(tr!(
+            "Filters of scantailor-experimental, run on the gray of every page before the rest \
+             of the output, always in the same order."
+        ));
+        ComboBox::from_id_salt("add filter")
+            .selected_text(tr!("Add a filter"))
+            .width(130.0)
+            .show_ui(ui, |ui| {
+                for f in Filter::ALL {
+                    if !filters.iter().any(|s| s.filter == f)
+                        && ui.selectable_label(false, f.label()).clicked()
+                    {
+                        filters.push(FilterSetting::new(f, None, 0.5));
+                        filters.sort_by_key(|s| s.filter);
+                    }
+                }
+            });
+    });
+    if filters.is_empty() {
+        return;
+    }
+    let mut remove = None;
+    Grid::new("filters").num_columns(4).show(ui, |ui| {
+        for (i, s) in filters.iter_mut().enumerate() {
+            ui.label(s.filter.label());
+            if s.filter.has_size() {
+                let mut size = s.effective_size();
+                ui.add(DragValue::new(&mut size).range(Filter::SIZES))
+                    .on_hover_text(tr!(
+                        "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+                    ));
+                if size != s.effective_size() {
+                    s.size = Some(size);
+                }
+            } else {
+                ui.label("");
+            }
+            ui.add(
+                DragValue::new(&mut s.coef)
+                    .range(Filter::COEFS)
+                    .speed(0.01)
+                    .fixed_decimals(2)
+                    .custom_parser(i18n::parse_number),
+            )
+            .on_hover_text(tr!(
+                "Coefficient: 0 turns the filter off, a negative one works the other way \
+                 (Blur/Sharpen sharpens)"
+            ));
+            if ui.small_button("×").on_hover_text(tr!("Remove")).clicked() {
+                remove = Some(i);
+            }
+            ui.end_row();
+        }
+    });
+    if let Some(i) = remove {
+        filters.remove(i);
+    }
+}
+
 fn method_name(m: ThresholdMethod) -> &'static str {
     match m {
         ThresholdMethod::Otsu => "Otsu (global)",
@@ -1020,6 +1096,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             tr!("Even out the illumination"),
         ),
     );
+    filters_ui(ui, &mut o.filters);
     ui.horizontal(|ui| {
         ui.label(tr!("Format:"));
         ui.radio_value(&mut o.format, OutputFormat::Tiff, "TIFF");

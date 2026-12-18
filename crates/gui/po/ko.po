@@ -951,6 +951,21 @@ msgstr "흰색 여백(컬러 페이지)"
 msgid "Even out the illumination"
 msgstr "조명 고르게 하기"
 
+msgid "Filters:"
+msgstr "필터:"
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "scantailor-experimental의 필터로, 출력의 나머지 처리 전에 모든 페이지의 회색에 항상 같은 순서로 적용됩니다."
+
+msgid "Add a filter"
+msgstr "필터 추가"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "크기: 반지름(픽셀). Despeckle과 UnPaper에서는 반복 횟수"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "계수: 0이면 필터가 꺼지고, 음수면 반대로 작용합니다(Blur/Sharpen은 선명하게 함)"
+
 msgid "Format:"
 msgstr "형식:"
 

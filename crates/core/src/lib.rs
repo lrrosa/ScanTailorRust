@@ -33,4 +33,5 @@ pub use stages::split::{CutLine, SplitLayout, SubPage};
 
 pub use scantailor_gpu as gpu;
 pub use scantailor_imageproc as imageproc;
+pub use scantailor_imageproc::filters::{Filter, FilterSetting};
 pub use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};

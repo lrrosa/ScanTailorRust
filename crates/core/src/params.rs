@@ -1,6 +1,7 @@
 //! Processing options. Names and defaults follow ScanTailor Universal's command line
 //! (`scantailor-cli --help`) and settings.
 
+use scantailor_imageproc::filters::FilterSetting;
 use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};
 use serde::{Deserialize, Serialize};
 
@@ -282,6 +283,11 @@ pub struct OutputOptions {
     pub normalize_illumination: bool,
     pub format: OutputFormat,
     pub tiff_compression: TiffCompression,
+    /// The filters of scantailor-experimental, applied to the gray of every page before the
+    /// rest of the output stage ([`scantailor_imageproc::filters`]); none by default. Kept last:
+    /// the stamps of the output files leave out an empty list ([`crate::project::OutputFiles`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<FilterSetting>,
 }
 
 impl Default for OutputOptions {
@@ -295,6 +301,7 @@ impl Default for OutputOptions {
             normalize_illumination: false,
             format: OutputFormat::Tiff,
             tiff_compression: TiffCompression::Lzw,
+            filters: Vec::new(),
         }
     }
 }

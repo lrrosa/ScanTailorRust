@@ -992,6 +992,21 @@ msgstr "Bijele margine (stranice u boji)"
 msgid "Even out the illumination"
 msgstr "Ujednači osvjetljenje"
 
+msgid "Filters:"
+msgstr "Filtri:"
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "Filtri iz scantailor-experimental, primijenjeni na sivu svake stranice prije ostatka izlaza, uvijek istim redoslijedom."
+
+msgid "Add a filter"
+msgstr "Dodaj filtar"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "Veličina: polumjer u pikselima (broj ponavljanja za Despeckle i UnPaper)"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "Koeficijent: 0 isključuje filtar, negativan djeluje obrnuto (Blur/Sharpen izoštrava)"
+
 msgid "Format:"
 msgstr "Format:"
 

@@ -762,6 +762,26 @@ fn only_changed_pages_are_written_again() {
     written.sort();
     assert_eq!(written, [a_left, b_right]);
 
+    // A filter that is off changes no page; one that is on changes every page.
+    let all_up_to_date = |project: &Project| {
+        project
+            .plan()
+            .iter()
+            .filter(|p| p.id != a_left && p.id != b_right)
+            .all(|p| project.output_status(p) == OutputStatus::UpToDate)
+    };
+    assert!(all_up_to_date(&project));
+    let mut options = project.options.clone();
+    options.output.filters = vec![FilterSetting::new(Filter::Knn, None, 0.0)];
+    project.set_options(options.clone());
+    assert!(all_up_to_date(&project));
+    options.output.filters[0].coef = 0.5;
+    project.set_options(options);
+    assert_eq!(
+        project.output_status(&project.plan_for(id(0, SubPage::Right)).unwrap()),
+        OutputStatus::Outdated
+    );
+
     // An output option changes every page.
     let mut options = project.options.clone();
     options.output.dpi = Dpi::square(100);

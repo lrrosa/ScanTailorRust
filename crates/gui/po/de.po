@@ -911,6 +911,21 @@ msgstr "Weiße Ränder (Farbseiten)"
 msgid "Even out the illumination"
 msgstr "Helligkeit angleichen"
 
+msgid "Filters:"
+msgstr "Filter:"
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "Filter von scantailor-experimental, angewandt auf das Grau jeder Seite vor dem Rest der Ausgabe, immer in derselben Reihenfolge."
+
+msgid "Add a filter"
+msgstr "Filter hinzufügen"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "Größe: Radius in Pixeln (Durchläufe bei Despeckle und UnPaper)"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "Koeffizient: 0 schaltet den Filter aus, ein negativer Wert wirkt umgekehrt (Blur/Sharpen schärft)"
+
 msgid "Format:"
 msgstr "Format:"
 

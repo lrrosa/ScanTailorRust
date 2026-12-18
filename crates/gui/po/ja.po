@@ -951,6 +951,21 @@ msgstr "白い余白（カラーページ）"
 msgid "Even out the illumination"
 msgstr "照明のむらを補正"
 
+msgid "Filters:"
+msgstr "フィルター："
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "scantailor-experimental のフィルター。出力の他の処理の前に、各ページのグレーに常に同じ順序で適用されます。"
+
+msgid "Add a filter"
+msgstr "フィルターを追加"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "サイズ：半径（ピクセル）。Despeckle と UnPaper では反復回数"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "係数：0 でフィルターをオフ、負の値で逆の効果（Blur/Sharpen はシャープ化）"
+
 msgid "Format:"
 msgstr "形式："
 

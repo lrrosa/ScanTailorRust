@@ -1,6 +1,6 @@
 //! Tool definitions: names, descriptions, input schemas and annotations (`tools/list`).
 
-use scantailor_core::ThresholdMethod;
+use scantailor_core::{Filter, ThresholdMethod};
 use serde_json::{Value, json};
 
 pub struct Tool {
@@ -673,6 +673,36 @@ fn threshold_schema() -> Value {
     })
 }
 
+/// The filters of scantailor-experimental. The names and default sizes come from [`Filter`].
+fn filters_schema() -> Value {
+    let names: Vec<&str> = Filter::ALL.iter().map(|f| f.name()).collect();
+    let sizes = Filter::ALL
+        .iter()
+        .filter(|f| f.has_size())
+        .map(|f| format!("{} {}", f.name(), f.default_size()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    json!({
+        "type": "array",
+        "description": "The filters of scantailor-experimental, run on the gray of every page \
+            before the rest of stage 6 (a color page takes the new brightness), in a fixed order \
+            whatever the order here; none by default. The array replaces the current one. Against \
+            noise: knn, wiener, em; to sharpen: blur with a negative coef, deblur5; against a \
+            halftone screen: screen, smooth; an uneven background: subtractbg, bggauss, grain; \
+            contrast: curve, sqr, autolevel, equalize; unpaper sets what is near the color of the \
+            paper to that color.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "filter": {"enum": names},
+                "coef": {"type": "number", "minimum": -1, "maximum": 1, "description": "Mostly the weight of the filtered image (1: the filter alone); 0 turns it off; negative goes the other way (blur: sharpen)."},
+                "size": {"type": "integer", "minimum": 1, "maximum": 99, "description": format!("Radius in pixels, iterations for unpaper and cdespeckle; curve and sqr have none. Default: {sizes}.")}
+            },
+            "required": ["filter", "coef"]
+        }
+    })
+}
+
 fn options_schema() -> Value {
     json!({
         "type": "object",
@@ -745,7 +775,8 @@ fn options_schema() -> Value {
                     "tiff_compression": {
                         "enum": ["lzw", "deflate", "packbits", "none", "g4"],
                         "description": "g4: CCITT Group 4, the smallest files for black-and-white pages; color and grayscale pages get lzw (default lzw)."
-                    }
+                    },
+                    "filters": filters_schema()
                 }
             },
             "pdf": {
@@ -784,5 +815,16 @@ mod tests {
         }
         let description = method["description"].as_str().unwrap();
         assert!(description.contains("niblack 201/0.2") && description.contains("lcam 11/0.75"));
+    }
+
+    #[test]
+    fn filters_schema_lists_every_filter() {
+        let schema = options_schema();
+        let items = &schema["properties"]["output"]["properties"]["filters"]["items"];
+        let names = items["properties"]["filter"]["enum"].as_array().unwrap();
+        assert_eq!(names.len(), Filter::ALL.len());
+        for (name, f) in names.iter().zip(Filter::ALL) {
+            assert_eq!(Filter::parse(name.as_str().unwrap()), Some(f));
+        }
     }
 }

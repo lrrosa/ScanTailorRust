@@ -12,9 +12,9 @@ use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
-    Accelerator, AspectOutlier, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
-    PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression, PdfStep,
-    ProcessingOptions, Project, SplitLayout, ocr, preview,
+    Accelerator, AspectOutlier, Filter, ImageOverrides, OrientationSource, OutputFiles,
+    PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression,
+    PdfStep, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -1402,7 +1402,15 @@ fn options_value(o: &ProcessingOptions) -> Value {
     if o.output.despeckle.is_none() {
         v["output"]["despeckle"] = json!("off");
     }
+    with_filters(&mut v);
     v
+}
+
+/// Shows the filters of the output when there are none too (the project files leave them out).
+fn with_filters(v: &mut Value) {
+    if v["output"].get("filters").is_none() {
+        v["output"]["filters"] = json!([]);
+    }
 }
 
 /// Applies a partial options object to `current`: objects merge, other values replace, null
@@ -1410,8 +1418,24 @@ fn options_value(o: &ProcessingOptions) -> Value {
 fn patch_options(current: &ProcessingOptions, patch: &Value) -> Result<ProcessingOptions> {
     ensure!(patch.is_object(), "options must be an object");
     let mut v = serde_json::to_value(current)?;
+    with_filters(&mut v);
     merge_patch(&mut v, patch, "")?;
-    serde_json::from_value(v).map_err(|e| anyhow!("invalid options: {e}"))
+    let o: ProcessingOptions =
+        serde_json::from_value(v).map_err(|e| anyhow!("invalid options: {e}"))?;
+    for f in &o.output.filters {
+        let name = f.filter.name();
+        ensure!(
+            Filter::COEFS.contains(&f.coef),
+            "the coef of the filter {name} is not between -1 and 1"
+        );
+        if let Some(size) = f.size {
+            ensure!(
+                Filter::SIZES.contains(&size),
+                "the size of the filter {name} is not between 1 and 99"
+            );
+        }
+    }
+    Ok(o)
 }
 
 fn merge_patch(target: &mut Value, patch: &Value, path: &str) -> Result<()> {
@@ -1541,6 +1565,24 @@ mod tests {
         );
         assert_eq!(options_value(&again)["output"]["despeckle"], "normal");
         assert!(patch_options(&o, &json!({"output": {"despeckle": "loud"}})).is_err());
+
+        let filtered = patch_options(
+            &o,
+            &json!({"output": {"filters": [{"filter": "knn", "coef": 0.5}, {"filter": "blur", "coef": -0.4, "size": 2}]}}),
+        )
+        .unwrap();
+        assert_eq!(filtered.output.filters.len(), 2);
+        assert_eq!(filtered.output.filters[1].size, Some(2));
+        assert_eq!(options_value(&o)["output"]["filters"], json!([]));
+        let none = patch_options(&filtered, &json!({"output": {"filters": null}})).unwrap();
+        assert!(none.output.filters.is_empty());
+        for bad in [
+            json!({"filter": "knn", "coef": 2.0}),
+            json!({"filter": "knn", "coef": 0.5, "size": 0}),
+            json!({"filter": "sharpness", "coef": 0.5}),
+        ] {
+            assert!(patch_options(&o, &json!({"output": {"filters": [bad]}})).is_err());
+        }
     }
 
     #[test]

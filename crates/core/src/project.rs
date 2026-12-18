@@ -11,6 +11,7 @@ use std::time::{Instant, UNIX_EPOCH};
 use anyhow::{Context, Result, anyhow, bail};
 use rayon::prelude::*;
 use scantailor_imageproc::binarize::otsu_threshold_of;
+use scantailor_imageproc::filters;
 use scantailor_imageproc::scale::scale_to_gray;
 use scantailor_imageproc::skew::Skew;
 use scantailor_imageproc::transform::rotate_orthogonal_gray;
@@ -22,7 +23,9 @@ use crate::finereader;
 use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
-use crate::params::{ColorMode, LayoutType, Margins, Mode, Orientation, ProcessingOptions};
+use crate::params::{
+    ColorMode, LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions,
+};
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
 use crate::stages::output::RenderJob;
@@ -36,9 +39,10 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// program of version 2 would all take for the first page, and the pages of FineReader projects,
 /// named by their number in the document ([`ProjectImage::label`]). 4: settings of a page that
 /// version 3 does not know ([`PageOverrides::full_page`], [`PageOverrides::match_layout`],
-/// [`PageOverrides::normalize_illumination`]). A project is written as the lowest version that
+/// [`PageOverrides::normalize_illumination`]). 5: output filters that are on
+/// ([`crate::params::OutputOptions::filters`]). A project is written as the lowest version that
 /// holds what it has ([`Project::file_version`]), which older programs still read.
-pub const PROJECT_VERSION: u32 = 4;
+pub const PROJECT_VERSION: u32 = 5;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -554,11 +558,17 @@ impl OutputFiles<'_> {
                 .map(|d| d.as_nanos());
             (len, time)
         });
+        // The filters that are on are in the job; a filter turned off changes no file. Files
+        // written before the filters were ported keep their stamps.
+        let output = OutputOptions {
+            filters: Vec::new(),
+            ..p.options.output.clone()
+        };
         let text = format!(
-            "{job:?}|{:?}|{}|{input:?}",
-            p.options.output,
+            "{job:?}|{output:?}|{}|{input:?}",
             self.path(plan.id).display()
-        );
+        )
+        .replace(", filters: []", "");
         Ok(format!("{:016x}", fnv1a(text.as_bytes())))
     }
 
@@ -785,7 +795,9 @@ impl Project {
         let page_settings_of_4 = |o: &PageOverrides| {
             o.full_page || o.match_layout.is_some() || o.normalize_illumination.is_some()
         };
-        if self
+        if !filters::active(&self.options.output.filters).is_empty() {
+            5
+        } else if self
             .images
             .iter()
             .any(|i| i.pages.values().any(page_settings_of_4))
@@ -1461,6 +1473,11 @@ impl Project {
                 .normalize_illumination
                 .unwrap_or(oo.normalize_illumination),
             fill_zones,
+            // A preview at another resolution scales the radii, to look like the output.
+            filters: filters::active(&oo.filters)
+                .into_iter()
+                .map(|s| s.scaled(out.x as f64 / oo.dpi.x.max(1) as f64))
+                .collect(),
         })
     }
 
@@ -2120,9 +2137,20 @@ mod tests {
             r#"{"version": 2, "output_dir": "out", "images": [{"path": "a.tif"}]}"#,
         )
         .unwrap();
-        let old = Project::load(&file).unwrap();
+        let mut old = Project::load(&file).unwrap();
         assert_eq!(old.images[0].page, None);
         assert_eq!(old.file_version(), 2);
+        // A filter that is off loses nothing in an older program; one that is on would.
+        let knn = |coef| crate::FilterSetting::new(crate::Filter::Knn, None, coef);
+        old.options.output.filters = vec![knn(0.0)];
+        assert_eq!(old.file_version(), 2);
+        old.options.output.filters = vec![knn(0.5)];
+        assert_eq!(old.file_version(), 5);
+        old.save(&file).unwrap();
+        assert_eq!(
+            Project::load(&file).unwrap().options.output.filters,
+            [knn(0.5)]
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

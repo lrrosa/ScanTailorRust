@@ -992,6 +992,21 @@ msgstr "Bílé okraje (barevné strany)"
 msgid "Even out the illumination"
 msgstr "Vyrovnat osvětlení"
 
+msgid "Filters:"
+msgstr "Filtry:"
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "Filtry ze scantailor-experimental, použité na šedou každé stránky před zbytkem výstupu, vždy ve stejném pořadí."
+
+msgid "Add a filter"
+msgstr "Přidat filtr"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "Velikost: poloměr v pixelech (počet iterací u Despeckle a UnPaper)"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "Koeficient: 0 filtr vypne, záporný působí opačně (Blur/Sharpen zostřuje)"
+
 msgid "Format:"
 msgstr "Formát:"
 

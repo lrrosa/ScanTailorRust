@@ -11,6 +11,7 @@
 
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
+use scantailor_imageproc::filters::{self, FilterSetting};
 use scantailor_imageproc::polynomial::PolynomialSurface;
 use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
 use scantailor_imageproc::speckles::remove_specks;
@@ -43,6 +44,9 @@ pub struct RenderJob {
     pub normalize_illumination: bool,
     /// Areas filled with a color (output pixels, RGB).
     pub fill_zones: Vec<(Vec<PointF>, [u8; 3])>,
+    /// The filters of scantailor-experimental that are on, in the order they run. Kept last
+    /// (see [`crate::params::OutputOptions::filters`]).
+    pub filters: Vec<FilterSetting>,
 }
 
 /// What `RenderParams` derives from the color mode `mode` (never automatic): (white margins,
@@ -164,12 +168,16 @@ fn render_in(
         let mut gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
         // Filled before the illumination and the threshold are estimated, as in the original.
         fill_zones_gray(&mut gray, &job.fill_zones);
-        let gray = if normalize {
+        filters::apply_gray(&mut gray, &job.filters);
+        let mut gray = if normalize {
             let surface = estimate_background(&gray, Some(&job.outline));
             accel.normalize_illumination(&gray, &surface)
         } else {
             gray
         };
+        if let Some((iters, coef)) = filters::unpaper_of(&job.filters) {
+            filters::unpaper_gray(&mut gray, iters, coef);
+        }
         let mut mask = BinaryImage::new(w, h);
         mask.fill_rect(content, BWColor::Black);
         let mut bw = accel.binarize(&gray, &job.binarize, Some(&mask));
@@ -191,6 +199,11 @@ fn render_in(
     match src.color.as_ref().filter(|_| in_color) {
         Some(color) => {
             let mut rgb = accel.warp_rgb(color, &inv, w, h, [0xff; 3]);
+            if filters::any_gray(&job.filters) {
+                let mut gray = rgb.to_gray();
+                filters::apply_gray(&mut gray, &job.filters);
+                filters::transfer_brightness(&mut rgb, &gray);
+            }
             if normalize {
                 let surface = estimate_background(&rgb.to_gray(), Some(&job.outline));
                 if is_light(&surface) {
@@ -202,6 +215,9 @@ fn render_in(
                     normalize_rgb(&mut rgb, &bg, &channel_bg);
                 }
             }
+            if let Some((iters, coef)) = filters::unpaper_of(&job.filters) {
+                filters::unpaper_rgb(&mut rgb, iters, coef);
+            }
             if white_margins {
                 whiten_outside_rgb(&mut rgb, content);
             }
@@ -210,11 +226,15 @@ fn render_in(
         }
         None => {
             let mut gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
+            filters::apply_gray(&mut gray, &job.filters);
             if normalize {
                 let surface = estimate_background(&gray, Some(&job.outline));
                 if is_light(&surface) {
                     gray = accel.normalize_illumination(&gray, &surface);
                 }
+            }
+            if let Some((iters, coef)) = filters::unpaper_of(&job.filters) {
+                filters::unpaper_gray(&mut gray, iters, coef);
             }
             if white_margins {
                 whiten_outside_gray(&mut gray, content);
@@ -401,6 +421,7 @@ mod tests {
             white_margins: true,
             normalize_illumination: normalize,
             fill_zones: Vec::new(),
+            filters: Vec::new(),
         }
     }
 
@@ -516,5 +537,54 @@ mod tests {
         };
         assert_eq!((g.get(110, 70), g.get(189, 129)), (0, 0));
         assert!(g.get(109, 70) > 0 && g.get(190, 129) > 0);
+    }
+
+    #[test]
+    fn filters_change_pages_of_every_mode() {
+        let accel = Accelerator::cpu();
+        let sqr = vec![FilterSetting::new(filters::Filter::Sqr, None, 1.0)];
+
+        // Gray: Sqr darkens the gray paper on the right (163 to 104).
+        let src = uneven_page();
+        let mut j = job(&src, ColorMode::ColorGrayscale, false);
+        let OutputImage::Gray(plain) = render(&accel, &src, &j) else {
+            panic!("expected a gray image")
+        };
+        j.filters = sqr.clone();
+        let OutputImage::Gray(g) = render(&accel, &src, &j) else {
+            panic!("expected a gray image")
+        };
+        assert!(g.get(290, 10) + 40 < plain.get(290, 10));
+
+        // Color: the red block is darker and still red.
+        let src = color_page(true);
+        let mut j = job(&src, ColorMode::ColorGrayscale, false);
+        let OutputImage::Rgb(plain) = render(&accel, &src, &j) else {
+            panic!("expected a color image")
+        };
+        j.filters = sqr;
+        let OutputImage::Rgb(rgb) = render(&accel, &src, &j) else {
+            panic!("expected a color image")
+        };
+        let ([r0, g0, _], [r, g, b]) = (plain.get(200, 150), rgb.get(200, 150));
+        assert!(
+            r < r0 && g < g0 && r > g + 100 && r > b + 100,
+            "{:?}",
+            [r, g, b]
+        );
+
+        // Black and white: blurring the source thickens nothing but rounds the corners of the
+        // block.
+        let src = uneven_page();
+        let mut j = job(&src, ColorMode::BlackAndWhite, false);
+        let OutputImage::Bilevel(plain) = render(&accel, &src, &j) else {
+            panic!("expected a bilevel image")
+        };
+        j.filters = vec![FilterSetting::new(filters::Filter::Blur, Some(6), 1.0)];
+        let OutputImage::Bilevel(bw) = render(&accel, &src, &j) else {
+            panic!("expected a bilevel image")
+        };
+        assert!(plain.get(120, 80) && !bw.get(120, 80));
+        assert!(bw.get(150, 100));
     }
 }

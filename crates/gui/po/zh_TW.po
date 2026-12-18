@@ -951,6 +951,21 @@ msgstr "白色邊距（彩色頁面）"
 msgid "Even out the illumination"
 msgstr "均勻照明"
 
+msgid "Filters:"
+msgstr "濾鏡："
+
+msgid "Filters of scantailor-experimental, run on the gray of every page before the rest of the output, always in the same order."
+msgstr "scantailor-experimental 的濾鏡，在輸出的其餘處理之前套用於每頁的灰階，順序始終相同。"
+
+msgid "Add a filter"
+msgstr "新增濾鏡"
+
+msgid "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+msgstr "大小：半徑（像素）；Despeckle 與 UnPaper 為反覆次數"
+
+msgid "Coefficient: 0 turns the filter off, a negative one works the other way (Blur/Sharpen sharpens)"
+msgstr "係數：0 關閉濾鏡，負值作用相反（Blur/Sharpen 變為銳化）"
+
 msgid "Format:"
 msgstr "格式："
 

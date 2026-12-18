@@ -42,7 +42,7 @@ fn window_of(r: usize) -> u32 {
 /// The fork's `(v < 0) ? 0 : ((v < 255) ? v : 255)` followed by a cast to a gray level: it
 /// truncates, and a NaN becomes 255.
 #[inline]
-fn clip255(v: f64) -> u8 {
+pub(crate) fn clip255(v: f64) -> u8 {
     if v < 0.0 {
         0
     } else if v < 255.0 {
@@ -63,7 +63,7 @@ fn words_per_line(w: u32) -> usize {
     (w as usize).div_ceil(32)
 }
 
-fn histogram64(gray: &GrayImage) -> [u64; 256] {
+pub(crate) fn histogram64(gray: &GrayImage) -> [u64; 256] {
     let hist = gray.histogram();
     std::array::from_fn(|i| hist[i] as u64)
 }
@@ -371,7 +371,7 @@ pub fn binarize_niblack(gray: &GrayImage, win: u32, k: f64, delta: i32) -> Binar
 /// `grayWiener()`: the Gaussian mean (standard deviation `r`) plus the pixel's difference from
 /// it, scaled by `(variance - noise variance) / variance`, with the variance of the `2r + 1`
 /// window; pixels of windows that vary less than the noise get the mean.
-fn wiener_filter(gray: &GrayImage, r: usize, noise_sigma: f32) -> GrayImage {
+pub(crate) fn wiener_filter(gray: &GrayImage, r: usize, noise_sigma: f32) -> GrayImage {
     let mean = gauss_blur(gray, r as f32, r as f32);
     let noise_variance = noise_sigma * noise_sigma;
     let ws = window_of(r);
@@ -722,7 +722,7 @@ pub fn binarize_obbpm(gray: &GrayImage, win: u32, k: f64, delta: i32) -> BinaryI
 /// `grayRobust()`: the "OFF center-surround cells" filter of Robust, `k * robust + (1 - k) * v`
 /// with `robust = 255 - (m + 255) * (m - v) / (2m - v)` and `m` the Gaussian blur of radius
 /// `r`. It lightens the paper around dark strokes.
-fn robust_filter(gray: &GrayImage, r: usize, k: f32) -> GrayImage {
+pub(crate) fn robust_filter(gray: &GrayImage, r: usize, k: f32) -> GrayImage {
     let blur = gauss_blur(gray, r as f32, r as f32);
     let data = gray
         .data()
@@ -751,7 +751,7 @@ pub fn binarize_robust(gray: &GrayImage, win: u32, k: f64, delta: i32) -> Binary
 /// `grayGrain()`: with `B = blur(I)`, the "grain extract" `D = I - B + 127`, `S = blur(D)` and
 /// `T = 2D - S` (all clamped), the result is `k * T + (1 - k) * I`: a high-pass filter that
 /// flattens the background. Both blurs are Gaussian with the standard deviation `r`.
-fn grain_filter(gray: &GrayImage, r: usize, k: f32) -> GrayImage {
+pub(crate) fn grain_filter(gray: &GrayImage, r: usize, k: f32) -> GrayImage {
     let (w, h) = gray.size();
     let sigma = r as f32;
     let blur = gauss_blur(gray, sigma, sigma);
@@ -788,7 +788,7 @@ pub fn binarize_grain(gray: &GrayImage, win: u32, k: f64, delta: i32) -> BinaryI
 
 /// `grayEMDenoiser()`: pixels whose neighborhood varies little (the blurred absolute difference
 /// from the Gaussian mean is below its bimodal threshold) move toward that mean by `k`.
-fn em_denoise(gray: &GrayImage, r: usize, k: f32) -> GrayImage {
+pub(crate) fn em_denoise(gray: &GrayImage, r: usize, k: f32) -> GrayImage {
     let (w, h) = gray.size();
     let sigma = r as f32;
     let mean = gauss_blur(gray, sigma, sigma);
