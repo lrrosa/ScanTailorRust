@@ -64,10 +64,11 @@ The stages are the ones of ScanTailor:
    scripts) gets the orientation of the settings. Turning a page upside down needs much stronger
    evidence than turning one lying on its side.
 2. **Split pages**: one page, one page with an offcut, or two pages, detected from the
-   whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A page scanned on a
-   dark background (an open lid), which often makes the image wider than tall, is cut at the
-   edges of the paper instead of being split in two (the printed dark sides of a dark cover are
-   not taken for that background).
+   whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A spread is cut at its
+   fold where the scan shows one (see [The fold of a spread](#the-fold-of-a-spread)). A page
+   scanned on a dark background (an open lid), which often makes the image wider than tall, is
+   cut at the edges of the paper instead of being split in two (the printed dark sides of a dark
+   cover are not taken for that background).
 3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
    angle is not applied to a page without content.
 4. **Select content**: detection of the content box (`ContentBoxFinder`: shadows and specks
@@ -601,8 +602,8 @@ Not ported yet:
 
 - in the GUI: undo, adding images to an open project, and the per-stage options that the core
   lacks too (below);
-- the detection of the folding line (`VertLineFinder`) in the split stage, so a spread is split
-  at the whitespace;
+- the detection of the folding line (`VertLineFinder`) in the split stage: this port has its
+  own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text;
 - the automatic alignment (`HAUTO`, `VAUTO`), and the page detection that limits the content to
@@ -625,6 +626,8 @@ Differences:
   default resolution would make an image smaller than 90 mm (a JPEG of 840 x 1200 pixels at 600
   DPI is 36 x 51 mm), the resolution at which it is a page about 280 mm tall is used instead,
   rounded to a usual one, with a warning (`dpi_source` `estimated`).
+- A spread is cut at its fold, found as ScanTailor Spectre finds it, rather than at a folding
+  line found as upstream's GUI does (see [The fold of a spread](#the-fold-of-a-spread)).
 - A page scanned on a dark background that makes the image wider than tall is one page cut at
   the paper, not two pages. Printed dark borders (a halftone, unlike the flat dark of a scanner
   background) around a page that is mostly dark too (a dark cover) are not taken for the
@@ -669,6 +672,28 @@ Differences:
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or
   equal cutters) is an error for that image, in `set_image` and in the analysis of a project,
   instead of an empty output page; the GUI does not let a drag make one.
+
+### The fold of a spread
+
+The split stage cuts a spread in the middle of the widest whitespace between its pages
+(`cutAtWhitespace`). That misses the fold when the inner margins differ, as in a stapled booklet
+whose sheets shift in the scanner, and picks another gap when a page is mostly blank or a gap
+inside a page is wider. Where the scan shows the fold, the spread is cut there instead. The
+detector follows ScanTailor Spectre's (`SpineDarknessFinder`): at 100 DPI, along lines up to 2°
+from the vertical, between the whitespace split and the middle of the image and a little beyond,
+a fold is a thin line darker than the paper on both sides of it, along a long run of the height
+broken only for a few rows (the crease of a booklet, the bottom of the gutter shadow of a bound
+book, the edge where two sheets meet). Thin black lines (rules, frames, letters) neither count
+for it nor break it. A line that crosses content, or that is as sharp as a printed line on most
+of its length (a light frame or hairline is as dark as a crease at 100 DPI, but at most 0.2 mm
+wide), is not a fold. Without a fold, the cut stays in the whitespace.
+
+On 101 spreads of 12 folders of scanned manuals, newsletters and price lists, 21 were cut at
+the fold instead: 17 from 1 to 17 mm away from the middle of the whitespace, and 4 that the
+whitespace had cut through a table or a picture, or near an edge of the image. The other 80
+kept the whitespace cut, two of them with a crease too faint to be taken. In the four books of
+the tests, no fold was taken. The CLI log (`RUST_LOG=scantailor_core=debug`) shows the line the
+detector found in each spread, how long it is dark and how much content it crosses.
 
 ### Automatic color mode
 

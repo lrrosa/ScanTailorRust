@@ -1,5 +1,6 @@
 //! Stage 2, "Split Pages". Port of the whitespace based detection of `PageLayoutEstimator`
-//! (`cutAtWhitespace`). The folding line detection (`VertLineFinder`) is not ported yet.
+//! (`cutAtWhitespace`). The folding line detection of the original (`VertLineFinder`) is not
+//! ported; instead, a spread is cut at its fold where the scan shows one ([`super::spine`]).
 //!
 //! Before it, an addition of this port: a page scanned on a dark background (an open scanner
 //! lid) often makes the image wider than tall, which the original takes for two pages. When
@@ -272,7 +273,14 @@ pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType)
             left: to_line(l),
             right: to_line(r),
         },
-        Cut::Two(x) => SplitLayout::TwoPages { split: to_line(x) },
+        // The fold, where the scan shows one, is the real edge of the pages.
+        Cut::Two(x) => {
+            let split = to_line(x);
+            let middle = 0.5 * (split.top + split.bottom) * w as f64;
+            SplitLayout::TwoPages {
+                split: super::spine::find_fold(gray300, middle).unwrap_or(split),
+            }
+        }
     }
 }
 
@@ -685,6 +693,24 @@ mod tests {
         };
         let x = 0.5 * (split.top + split.bottom) * 2400.0;
         assert!((x - 1300.0).abs() < 40.0, "split at {x}");
+    }
+
+    #[test]
+    fn a_spread_is_cut_at_its_fold() {
+        // A faint crease left of the middle of the gutter, as in a stapled booklet.
+        let mut g = spread(2400, 1500, 1300);
+        for y in 0..1500 {
+            for x in 1245..1251 {
+                g.set(x, y, 200);
+            }
+        }
+        let layout = detect_split(&g, 128, LayoutType::Auto);
+        let SplitLayout::TwoPages { split } = layout else {
+            panic!("expected two pages, got {layout:?}")
+        };
+        for x in [split.top * 2400.0, split.bottom * 2400.0] {
+            assert!((x - 1248.0).abs() < 6.0, "split at {x}");
+        }
     }
 
     #[test]
