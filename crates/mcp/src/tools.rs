@@ -534,6 +534,12 @@ fn page_settings() -> Value {
             "description": "Black-and-white threshold of this page: negative = \
                 thinner strokes, positive = thicker."
         },
+        "dewarping": {
+            "enum": ["off", "auto", "trapezoid", null],
+            "description": "Dewarping of this page, as the option output.dewarping: auto \
+                straightens lines of text curved near the spine of a book, trapezoid a page \
+                photographed at an angle; off leaves the page as it is. null: the option."
+        },
         "normalize_illumination": {
             "type": ["boolean", "null"],
             "description": "Color/grayscale page: even out the lighting and the tint of the \
@@ -776,7 +782,22 @@ fn options_schema() -> Value {
                         "enum": ["lzw", "deflate", "packbits", "none", "g4"],
                         "description": "g4: CCITT Group 4, the smallest files for black-and-white pages; color and grayscale pages get lzw (default lzw)."
                     },
-                    "filters": filters_schema()
+                    "filters": filters_schema(),
+                    "dewarping": {
+                        "enum": ["off", "auto", "trapezoid"],
+                        "description": "Straightening of curved lines of text (default off). \
+                            auto: the curves of each page from its lines of text, as a book \
+                            scanned or photographed open bends them near the spine; a flat \
+                            page gets the trapezoid of its lines. trapezoid: the lines taken \
+                            as straight, for a page photographed at an angle. A page with too \
+                            few lines of text is left as it is. set_page sets it for one page."
+                    },
+                    "depth_perception": {
+                        "type": "number", "minimum": 1, "maximum": 3,
+                        "description": "How deep the curve of a dewarped page is taken to be \
+                            (default 2): more when pages come out too narrow in the middle, \
+                            less when too wide."
+                    }
                 }
             },
             "pdf": {

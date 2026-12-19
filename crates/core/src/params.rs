@@ -265,6 +265,45 @@ impl ColorMode {
     }
 }
 
+/// Dewarping (`DewarpingOptions`): straightening the curved lines of text of a page, as on a
+/// book scanned or photographed open ([`scantailor_imageproc::dewarp`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DewarpMode {
+    #[default]
+    Off,
+    /// The curves of the page from its lines of text; a flat page gets the trapezoid of its
+    /// lines, bent where they all bend. A page whose lines are too few is left as it is.
+    Auto,
+    /// The lines of text taken as straight: the trapezoid they make is made a rectangle, for a
+    /// page photographed at an angle.
+    Trapezoid,
+}
+
+impl DewarpMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "off" | "none" => Some(Self::Off),
+            "auto" | "automatic" => Some(Self::Auto),
+            "trapezoid" | "perspective" => Some(Self::Trapezoid),
+            _ => None,
+        }
+    }
+
+    pub fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
+}
+
+/// How deep the curve of a dewarped page is taken to be, by default (`DepthPerception`).
+pub const DEFAULT_DEPTH_PERCEPTION: f64 = 2.0;
+/// The range of the depth perception.
+pub const DEPTH_PERCEPTION_RANGE: std::ops::RangeInclusive<f64> = 1.0..=3.0;
+
+fn is_default_depth(d: &f64) -> bool {
+    *d == DEFAULT_DEPTH_PERCEPTION
+}
+
 /// Stage 6, "Output".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -288,6 +327,14 @@ pub struct OutputOptions {
     /// the stamps of the output files leave out an empty list ([`crate::project::OutputFiles`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<FilterSetting>,
+    /// Dewarping of every page; pages may have their own ([`crate::project::PageOverrides`]).
+    /// Off by default; this and the depth are left out of the stamps of the output files.
+    #[serde(skip_serializing_if = "DewarpMode::is_off")]
+    pub dewarping: DewarpMode,
+    /// How deep the curve of a dewarped page is taken to be: from 1 to 3, 2 by default; a page
+    /// that comes out too narrow in the middle wants more.
+    #[serde(skip_serializing_if = "is_default_depth")]
+    pub depth_perception: f64,
 }
 
 impl Default for OutputOptions {
@@ -302,6 +349,8 @@ impl Default for OutputOptions {
             format: OutputFormat::Tiff,
             tiff_compression: TiffCompression::Lzw,
             filters: Vec::new(),
+            dewarping: DewarpMode::Off,
+            depth_perception: DEFAULT_DEPTH_PERCEPTION,
         }
     }
 }

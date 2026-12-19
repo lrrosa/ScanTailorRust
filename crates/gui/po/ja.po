@@ -1110,3 +1110,21 @@ msgstr "白紙"
 
 msgid "This page: {mode}"
 msgstr "このページ：{mode}"
+
+msgid "Trapezoid"
+msgstr "台形"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "本の綴じ目近くで曲がった文字行をまっすぐにします。行がまっすぐなページはそのままです。"
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "斜めから撮影したページ用：文字行をまっすぐなものとみなします。"
+
+msgid "Dewarping:"
+msgstr "歪み補正："
+
+msgid "Depth:"
+msgstr "奥行き："
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "歪み補正するページの湾曲の深さ：ページの中央が狭くなりすぎる場合は大きく、広くなりすぎる場合は小さくします。"

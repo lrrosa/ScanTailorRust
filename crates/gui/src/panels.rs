@@ -2,10 +2,10 @@
 
 use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, Ui};
 use scantailor_core::{
-    ColorMode, DespeckleLevel, Dpi, Filter, FilterSetting, HAlign, LayoutDirection, LayoutType,
-    Margins, Orientation, OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides,
-    PdfBilevelCompression, PdfImageCompression, PdfOptions, SplitLayout, ThresholdMethod,
-    TiffCompression, VAlign,
+    ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, DewarpMode, Dpi, Filter, FilterSetting,
+    HAlign, LayoutDirection, LayoutType, Margins, Orientation, OrientationSource, OutputFormat,
+    OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression, PdfOptions,
+    SplitLayout, ThresholdMethod, TiffCompression, VAlign,
 };
 
 use std::sync::{Arc, Mutex};
@@ -399,6 +399,36 @@ fn level_name(l: Option<DespeckleLevel>) -> &'static str {
         Some(DespeckleLevel::Normal) => tr!("Normal"),
         Some(DespeckleLevel::Aggressive) => tr!("Aggressive"),
     }
+}
+
+fn dewarp_name(m: DewarpMode) -> &'static str {
+    match m {
+        DewarpMode::Off => tr!("Off"),
+        DewarpMode::Auto => tr!("Automatic"),
+        DewarpMode::Trapezoid => tr!("Trapezoid"),
+    }
+}
+
+/// The dewarping of a page or of every page.
+fn dewarp_combo(ui: &mut Ui, salt: &str, mode: &mut DewarpMode) {
+    ComboBox::from_id_salt(salt)
+        .selected_text(dewarp_name(*mode))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(mode, DewarpMode::Off, dewarp_name(DewarpMode::Off));
+            ui.selectable_value(mode, DewarpMode::Auto, dewarp_name(DewarpMode::Auto))
+                .on_hover_text(tr!(
+                    "Straightens lines of text curved near the spine of a book. Pages whose \
+                     lines are straight stay as they are."
+                ));
+            ui.selectable_value(
+                mode,
+                DewarpMode::Trapezoid,
+                dewarp_name(DewarpMode::Trapezoid),
+            )
+            .on_hover_text(tr!(
+                "For a page photographed at an angle: its lines of text are taken as straight."
+            ));
+        });
 }
 
 /// How the content of a page is found.
@@ -949,6 +979,16 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.normalize_illumination = (even != even_all).then_some(even)
         });
     }
+    let mut dewarp = po.dewarping.unwrap_or(oo.dewarping);
+    ui.horizontal(|ui| {
+        ui.label(tr!("Dewarping:"));
+        dewarp_combo(ui, "page dewarping", &mut dewarp);
+    });
+    if Some(dewarp) != po.dewarping && (po.dewarping.is_some() || dewarp != oo.dewarping) {
+        doc.update_page(id, |o| {
+            o.dewarping = (dewarp != oo.dewarping).then_some(dewarp)
+        });
+    }
     let (all, selected) = apply_buttons(ui, doc, Stage::Output, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| {
@@ -956,12 +996,14 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.output.threshold.adjustment = thickness;
             o.output.normalize_illumination = even;
             o.output.white_margins |= even;
+            o.output.dewarping = dewarp;
         });
         for p in doc.entries.clone() {
             doc.update_page(p, |o| {
                 o.color_mode = None;
                 o.threshold_adjustment = None;
                 o.normalize_illumination = None;
+                o.dewarping = None;
             });
         }
     }
@@ -970,6 +1012,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.color_mode = (color != oo.color_mode).then_some(color);
             o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness);
             o.normalize_illumination = (even != even_all).then_some(even);
+            o.dewarping = (dewarp != oo.dewarping).then_some(dewarp);
         });
     }
     let path = doc.project.output_path(id);
@@ -1086,6 +1129,23 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                     ui.selectable_value(&mut o.despeckle, l, level_name(l));
                 }
             });
+        ui.end_row();
+        ui.label(tr!("Dewarping:"));
+        dewarp_combo(ui, "dewarping", &mut o.dewarping);
+        ui.end_row();
+        ui.label(tr!("Depth:"));
+        ui.add_enabled(
+            !o.dewarping.is_off(),
+            DragValue::new(&mut o.depth_perception)
+                .range(DEPTH_PERCEPTION_RANGE)
+                .speed(0.02)
+                .fixed_decimals(1)
+                .custom_parser(i18n::parse_number),
+        )
+        .on_hover_text(tr!(
+            "How deep the curve of a dewarped page is taken to be: more when pages come out too \
+             narrow in the middle, less when too wide."
+        ));
         ui.end_row();
     });
     ui.checkbox(&mut o.white_margins, tr!("White margins (color pages)"));

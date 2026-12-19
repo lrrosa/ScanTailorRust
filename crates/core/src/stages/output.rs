@@ -24,6 +24,7 @@ use crate::accel::Accelerator;
 use crate::io::{OutputImage, SourceImage};
 use crate::params::ColorMode;
 use crate::stages::color::{self, ColorDetection, PageColors};
+use crate::stages::dewarp::{DewarpJob, Dewarping};
 
 /// Everything needed to render one output page.
 #[derive(Clone, Debug)]
@@ -44,9 +45,12 @@ pub struct RenderJob {
     pub normalize_illumination: bool,
     /// Areas filled with a color (output pixels, RGB).
     pub fill_zones: Vec<(Vec<PointF>, [u8; 3])>,
-    /// The filters of scantailor-experimental that are on, in the order they run. Kept last
-    /// (see [`crate::params::OutputOptions::filters`]).
+    /// The filters of scantailor-experimental that are on, in the order they run (see
+    /// [`crate::params::OutputOptions::filters`]).
     pub filters: Vec<FilterSetting>,
+    /// The dewarping, `None` when it is off. Kept last: the stamps of the output files leave out
+    /// `None`.
+    pub dewarp: Option<DewarpJob>,
 }
 
 /// What `RenderParams` derives from the color mode `mode` (never automatic): (white margins,
@@ -99,8 +103,47 @@ pub fn render_with_colors(
         (ColorMode::Auto, Some(PageColors::Color)) => (ColorMode::ColorGrayscale, true),
         (mode, _) => (mode, true),
     };
-    let image = render_in(accel, src, job, mode, in_color, &inv, content);
+    let dewarping = job
+        .dewarp
+        .zip(content)
+        .and_then(|(d, c)| Dewarping::find(accel, src, d, &job.orig_to_out, (w, h), job.dpi, c));
+    let image = render_in(
+        accel,
+        src,
+        job,
+        mode,
+        in_color,
+        &inv,
+        content,
+        dewarping.as_ref(),
+    );
     (image, detection)
+}
+
+/// The gray page without its colors: through the dewarping, if there is one and it works.
+fn page_gray(
+    accel: &Accelerator,
+    src: &SourceImage,
+    inv: &Affine2,
+    (w, h): (u32, u32),
+    dewarping: Option<&Dewarping>,
+) -> GrayImage {
+    dewarping
+        .and_then(|d| d.gray(&src.gray, w, h))
+        .unwrap_or_else(|| accel.warp_gray(&src.gray, inv, w, h, 0xff))
+}
+
+/// The color page: through the dewarping, if there is one and it works.
+fn page_rgb(
+    accel: &Accelerator,
+    color: &RgbImage,
+    inv: &Affine2,
+    (w, h): (u32, u32),
+    dewarping: Option<&Dewarping>,
+) -> RgbImage {
+    dewarping
+        .and_then(|d| d.rgb(color, w, h))
+        .unwrap_or_else(|| accel.warp_rgb(color, inv, w, h, [0xff; 3]))
 }
 
 /// The colors of the content `content` of the page of `job` (output pixels), looked at in a
@@ -147,7 +190,8 @@ fn detect_colors(
 }
 
 /// The page of `job` in the color mode `mode` (never automatic), from the colors of the source
-/// if `in_color`, else from its gray.
+/// if `in_color`, else from its gray; through `dewarping` if there is one.
+#[allow(clippy::too_many_arguments)]
 fn render_in(
     accel: &Accelerator,
     src: &SourceImage,
@@ -156,16 +200,38 @@ fn render_in(
     in_color: bool,
     inv: &Affine2,
     content: Option<Rect>,
+    dewarping: Option<&Dewarping>,
 ) -> OutputImage {
     let (w, h) = (job.size.0.max(1), job.size.1.max(1));
     let inv = *inv;
     let (white_margins, normalize, binarize) = render_flags(mode, job);
+    // The content box and the fill zones go where the dewarping takes them.
+    let dewarped_job;
+    let (job, content) = match dewarping {
+        Some(d) => {
+            dewarped_job = RenderJob {
+                fill_zones: job
+                    .fill_zones
+                    .iter()
+                    .map(|(poly, c)| (poly.iter().map(|&p| d.map_point(p)).collect(), *c))
+                    .collect(),
+                ..job.clone()
+            };
+            (
+                &dewarped_job,
+                content
+                    .map(|c| d.map_rect(c, w, h))
+                    .filter(|r| !r.is_empty()),
+            )
+        }
+        None => (job, content),
+    };
 
     if binarize {
         let Some(content) = content else {
             return OutputImage::Bilevel(BinaryImage::new(w, h));
         };
-        let mut gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
+        let mut gray = page_gray(accel, src, &inv, (w, h), dewarping);
         // Filled before the illumination and the threshold are estimated, as in the original.
         fill_zones_gray(&mut gray, &job.fill_zones);
         filters::apply_gray(&mut gray, &job.filters);
@@ -198,7 +264,7 @@ fn render_in(
 
     match src.color.as_ref().filter(|_| in_color) {
         Some(color) => {
-            let mut rgb = accel.warp_rgb(color, &inv, w, h, [0xff; 3]);
+            let mut rgb = page_rgb(accel, color, &inv, (w, h), dewarping);
             if filters::any_gray(&job.filters) {
                 let mut gray = rgb.to_gray();
                 filters::apply_gray(&mut gray, &job.filters);
@@ -225,7 +291,7 @@ fn render_in(
             OutputImage::Rgb(rgb)
         }
         None => {
-            let mut gray = accel.warp_gray(&src.gray, &inv, w, h, 0xff);
+            let mut gray = page_gray(accel, src, &inv, (w, h), dewarping);
             filters::apply_gray(&mut gray, &job.filters);
             if normalize {
                 let surface = estimate_background(&gray, Some(&job.outline));
@@ -422,6 +488,7 @@ mod tests {
             normalize_illumination: normalize,
             fill_zones: Vec::new(),
             filters: Vec::new(),
+            dewarp: None,
         }
     }
 

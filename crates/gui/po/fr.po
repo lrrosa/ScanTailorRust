@@ -1134,3 +1134,21 @@ msgstr "blanche"
 
 msgid "This page: {mode}"
 msgstr "Cette page : {mode}"
+
+msgid "Trapezoid"
+msgstr "Trapèze"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Redresse les lignes de texte courbées près du dos d'un livre. Les pages dont les lignes sont droites restent telles quelles."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Pour une page photographiée de biais : ses lignes de texte sont considérées comme droites."
+
+msgid "Dewarping:"
+msgstr "Redressement :"
+
+msgid "Depth:"
+msgstr "Profondeur :"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Profondeur supposée de la courbure d'une page redressée : plus quand les pages sortent trop étroites au milieu, moins quand elles sont trop larges."

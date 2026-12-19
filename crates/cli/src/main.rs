@@ -183,6 +183,17 @@ struct Cli {
     #[arg(long = "filter", value_name = "NAME:COEF[:SIZE]", value_parser = parse_filter)]
     filters: Vec<FilterSetting>,
 
+    /// Dewarping, straightening curved lines of text: off | auto (curves from the lines of
+    /// text; a flat page gets the trapezoid of its lines) | trapezoid (the lines taken as
+    /// straight, for a page photographed at an angle). A page with too few lines is left as it is.
+    #[arg(long, value_parser = parse_with(DewarpMode::parse))]
+    dewarping: Option<DewarpMode>,
+
+    /// How deep the curve of a dewarped page is taken to be, from 1 to 3 (default 2): more when
+    /// a page comes out too narrow in the middle.
+    #[arg(long, value_parser = parse_depth)]
+    depth_perception: Option<f64>,
+
     /// lzw | deflate | packbits | none | g4 (CCITT Group 4, the smallest for black-and-white
     /// pages; color and grayscale pages get LZW)
     #[arg(long, value_parser = parse_with(TiffCompression::parse))]
@@ -329,6 +340,19 @@ fn parse_despeckle(s: &str) -> Option<DespeckleArg> {
         Some(DespeckleArg(None))
     } else {
         DespeckleLevel::parse(s).map(|l| DespeckleArg(Some(l)))
+    }
+}
+
+fn parse_depth(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if DEPTH_PERCEPTION_RANGE.contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!(
+            "the depth perception goes from {} to {}",
+            DEPTH_PERCEPTION_RANGE.start(),
+            DEPTH_PERCEPTION_RANGE.end()
+        ))
     }
 }
 
@@ -510,6 +534,12 @@ impl Cli {
             if f.is_on() {
                 out.filters.push(*f);
             }
+        }
+        if let Some(v) = self.dewarping {
+            out.dewarping = v;
+        }
+        if let Some(v) = self.depth_perception {
+            out.depth_perception = v;
         }
         if let Some(v) = self.tiff_compression {
             out.tiff_compression = v;

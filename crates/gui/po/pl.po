@@ -1151,3 +1151,21 @@ msgstr "pusta"
 
 msgid "This page: {mode}"
 msgstr "Ta strona: {mode}"
+
+msgid "Trapezoid"
+msgstr "Trapez"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Prostuje wiersze tekstu wygięte przy grzbiecie książki. Strony z prostymi wierszami pozostają bez zmian."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Dla strony sfotografowanej pod kątem: jej wiersze tekstu są uznawane za proste."
+
+msgid "Dewarping:"
+msgstr "Prostowanie:"
+
+msgid "Depth:"
+msgstr "Głębokość:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Jak głębokie jest przyjmowane wygięcie prostowanej strony: więcej, gdy strony wychodzą zbyt wąskie pośrodku, mniej, gdy zbyt szerokie."

@@ -24,10 +24,12 @@ use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
-    ColorMode, LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions,
+    ColorMode, DEFAULT_DEPTH_PERCEPTION, DewarpMode, LayoutType, Margins, Mode, Orientation,
+    OutputOptions, ProcessingOptions,
 };
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
+use crate::stages::dewarp::DewarpJob;
 use crate::stages::output::RenderJob;
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
@@ -42,7 +44,7 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// [`PageOverrides::normalize_illumination`]). 5: output filters that are on
 /// ([`crate::params::OutputOptions::filters`]). A project is written as the lowest version that
 /// holds what it has ([`Project::file_version`]), which older programs still read.
-pub const PROJECT_VERSION: u32 = 5;
+pub const PROJECT_VERSION: u32 = 6;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -166,6 +168,9 @@ pub struct PageOverrides {
     /// (the fill zones of the output stage).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fill_zones: Vec<FillZone>,
+    /// The dewarping of this page ([`crate::params::OutputOptions::dewarping`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dewarping: Option<DewarpMode>,
 }
 
 /// An area of a page filled with a color in the output.
@@ -558,16 +563,21 @@ impl OutputFiles<'_> {
                 .map(|d| d.as_nanos());
             (len, time)
         });
-        // The filters that are on are in the job; a filter turned off changes no file. Files
-        // written before the filters were ported keep their stamps.
+        // The filters that are on and the dewarping are in the job; a filter turned off, or the
+        // depth of a dewarping that is off, changes no file. Files written before the filters
+        // and the dewarping were ported keep their stamps.
         let output = OutputOptions {
             filters: Vec::new(),
+            dewarping: DewarpMode::Off,
+            depth_perception: DEFAULT_DEPTH_PERCEPTION,
             ..p.options.output.clone()
         };
         let text = format!(
             "{job:?}|{output:?}|{}|{input:?}",
             self.path(plan.id).display()
         )
+        .replace(", dewarp: None", "")
+        .replace(", dewarping: Off, depth_perception: 2.0", "")
         .replace(", filters: []", "");
         Ok(format!("{:016x}", fnv1a(text.as_bytes())))
     }
@@ -795,7 +805,16 @@ impl Project {
         let page_settings_of_4 = |o: &PageOverrides| {
             o.full_page || o.match_layout.is_some() || o.normalize_illumination.is_some()
         };
-        if !filters::active(&self.options.output.filters).is_empty() {
+        let output = &self.options.output;
+        let dewarps = !output.dewarping.is_off()
+            || output.depth_perception != DEFAULT_DEPTH_PERCEPTION
+            || self
+                .images
+                .iter()
+                .any(|i| i.pages.values().any(|o| o.dewarping.is_some()));
+        if dewarps {
+            6
+        } else if !filters::active(&output.filters).is_empty() {
             5
         } else if self
             .images
@@ -1478,6 +1497,12 @@ impl Project {
                 .into_iter()
                 .map(|s| s.scaled(out.x as f64 / oo.dpi.x.max(1) as f64))
                 .collect(),
+            dewarp: Some(po.dewarping.unwrap_or(oo.dewarping))
+                .filter(|m| !m.is_off())
+                .map(|mode| DewarpJob {
+                    mode,
+                    depth_perception: oo.depth_perception,
+                }),
         })
     }
 
@@ -2146,6 +2171,29 @@ mod tests {
         assert_eq!(old.file_version(), 2);
         old.options.output.filters = vec![knn(0.5)];
         assert_eq!(old.file_version(), 5);
+        // So with the dewarping: of every page, a page's, or its depth.
+        old.options.output.dewarping = DewarpMode::Auto;
+        assert_eq!(old.file_version(), 6);
+        old.options.output.dewarping = DewarpMode::Off;
+        old.options.output.depth_perception = 2.5;
+        assert_eq!(old.file_version(), 6);
+        old.options.output.depth_perception = DEFAULT_DEPTH_PERCEPTION;
+        assert_eq!(old.file_version(), 5);
+        old.images[0].pages.insert(
+            SubPage::Single,
+            PageOverrides {
+                dewarping: Some(DewarpMode::Trapezoid),
+                ..Default::default()
+            },
+        );
+        assert_eq!(old.file_version(), 6);
+        old.save(&file).unwrap();
+        let again = Project::load(&file).unwrap();
+        assert_eq!(
+            again.images[0].pages[&SubPage::Single].dewarping,
+            Some(DewarpMode::Trapezoid)
+        );
+        old.images[0].pages.clear();
         old.save(&file).unwrap();
         assert_eq!(
             Project::load(&file).unwrap().options.output.filters,

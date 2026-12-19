@@ -12,9 +12,10 @@ use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone};
 use scantailor_core::{
-    Accelerator, AspectOutlier, Filter, ImageOverrides, OrientationSource, OutputFiles,
-    PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression,
-    PdfStep, ProcessingOptions, Project, SplitLayout, ocr, preview,
+    Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEPTH_PERCEPTION_RANGE, Filter,
+    ImageOverrides, OrientationSource, OutputFiles, PageAnalysis, PageId, PageOverrides, PagePlan,
+    PdfBilevelCompression, PdfImageCompression, PdfStep, ProcessingOptions, Project, SplitLayout,
+    ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -413,6 +414,7 @@ impl Server {
                 "margins": o.margins.unwrap_or(p.options.page_layout.margins),
                 "match_layout": o.match_layout.unwrap_or(p.options.page_layout.match_layout),
                 "color_mode": o.color_mode.unwrap_or(oo.color_mode),
+                "dewarping": o.dewarping.unwrap_or(oo.dewarping),
                 "threshold": threshold,
                 "normalize_illumination": o
                     .normalize_illumination
@@ -1080,6 +1082,9 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
     if a.has("color_mode") {
         o.color_mode = a.get("color_mode")?;
     }
+    if a.has("dewarping") {
+        o.dewarping = a.get("dewarping")?;
+    }
     if a.has("normalize_illumination") {
         o.normalize_illumination = a.get("normalize_illumination")?;
     }
@@ -1402,14 +1407,22 @@ fn options_value(o: &ProcessingOptions) -> Value {
     if o.output.despeckle.is_none() {
         v["output"]["despeckle"] = json!("off");
     }
-    with_filters(&mut v);
+    with_defaults(&mut v);
     v
 }
 
-/// Shows the filters of the output when there are none too (the project files leave them out).
-fn with_filters(v: &mut Value) {
-    if v["output"].get("filters").is_none() {
-        v["output"]["filters"] = json!([]);
+/// Shows the options of the output that the project files leave out at their defaults: the
+/// filters when there are none, the dewarping when it is off and its depth.
+fn with_defaults(v: &mut Value) {
+    let out = &mut v["output"];
+    if out.get("filters").is_none() {
+        out["filters"] = json!([]);
+    }
+    if out.get("dewarping").is_none() {
+        out["dewarping"] = json!("off");
+    }
+    if out.get("depth_perception").is_none() {
+        out["depth_perception"] = json!(DEFAULT_DEPTH_PERCEPTION);
     }
 }
 
@@ -1418,10 +1431,17 @@ fn with_filters(v: &mut Value) {
 fn patch_options(current: &ProcessingOptions, patch: &Value) -> Result<ProcessingOptions> {
     ensure!(patch.is_object(), "options must be an object");
     let mut v = serde_json::to_value(current)?;
-    with_filters(&mut v);
+    with_defaults(&mut v);
     merge_patch(&mut v, patch, "")?;
     let o: ProcessingOptions =
         serde_json::from_value(v).map_err(|e| anyhow!("invalid options: {e}"))?;
+    let depth = o.output.depth_perception;
+    ensure!(
+        DEPTH_PERCEPTION_RANGE.contains(&depth),
+        "depth_perception {depth} is not between {} and {}",
+        DEPTH_PERCEPTION_RANGE.start(),
+        DEPTH_PERCEPTION_RANGE.end()
+    );
     for f in &o.output.filters {
         let name = f.filter.name();
         ensure!(
@@ -1533,6 +1553,7 @@ impl SourceCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scantailor_core::DewarpMode;
 
     #[test]
     fn options_patch() {
@@ -1574,6 +1595,22 @@ mod tests {
         assert_eq!(filtered.output.filters.len(), 2);
         assert_eq!(filtered.output.filters[1].size, Some(2));
         assert_eq!(options_value(&o)["output"]["filters"], json!([]));
+        let dewarped = patch_options(
+            &o,
+            &json!({"output": {"dewarping": "auto", "depth_perception": 2.5}}),
+        )
+        .unwrap();
+        assert_eq!(dewarped.output.dewarping, DewarpMode::Auto);
+        assert_eq!(options_value(&o)["output"]["dewarping"], "off");
+        assert_eq!(options_value(&o)["output"]["depth_perception"], 2.0);
+        let back = patch_options(
+            &dewarped,
+            &json!({"output": {"dewarping": null, "depth_perception": null}}),
+        )
+        .unwrap();
+        assert_eq!(back.output, o.output);
+        assert!(patch_options(&o, &json!({"output": {"depth_perception": 4.0}})).is_err());
+        assert!(patch_options(&o, &json!({"output": {"dewarping": "manual"}})).is_err());
         let none = patch_options(&filtered, &json!({"output": {"filters": null}})).unwrap();
         assert!(none.output.filters.is_empty());
         for bad in [

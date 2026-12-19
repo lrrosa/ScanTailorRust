@@ -1151,3 +1151,21 @@ msgstr "prazna"
 
 msgid "This page: {mode}"
 msgstr "Ova stranica: {mode}"
+
+msgid "Trapezoid"
+msgstr "Trapez"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Ispravlja retke teksta zakrivljene blizu hrpta knjige. Stranice s ravnim recima ostaju kakve jesu."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Za stranicu fotografiranu pod kutom: njezini se reci teksta uzimaju kao ravni."
+
+msgid "Dewarping:"
+msgstr "Ispravljanje:"
+
+msgid "Depth:"
+msgstr "Dubina:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Koliko se duboko uzima zakrivljenost ispravljene stranice: više kada stranice izlaze preuske u sredini, manje kada su preširoke."

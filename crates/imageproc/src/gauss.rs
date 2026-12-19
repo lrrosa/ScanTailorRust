@@ -72,14 +72,41 @@ fn round_clip(v: f32) -> u8 {
 /// vertically (`gaussBlur()`). Standard deviations below 0.5 act as 0.5, unless both are below
 /// 0.01, which returns the image unchanged.
 pub fn gauss_blur(src: &GrayImage, h_sigma: f32, v_sigma: f32) -> GrayImage {
+    let (w, h) = (src.width() as usize, src.height() as usize);
+    if w == 0 || h == 0 || (h_sigma < 1e-2 && v_sigma < 1e-2) {
+        assert!(
+            h_sigma >= 0.0 && v_sigma >= 0.0,
+            "gauss_blur: the standard deviation can't be negative"
+        );
+        return src.clone();
+    }
+    let out = blur_generic(src.data(), w, h, h_sigma, v_sigma, |v| v as f32, round_clip);
+    GrayImage::from_raw(src.width(), src.height(), out)
+}
+
+/// Blurs a grid of `w` x `h` floats (row-major) as [`gauss_blur`] does a gray image
+/// (`gaussBlurGeneric()` on floats), without rounding.
+pub fn gauss_blur_f32(src: &[f32], w: usize, h: usize, h_sigma: f32, v_sigma: f32) -> Vec<f32> {
+    if w == 0 || h == 0 || (h_sigma < 1e-2 && v_sigma < 1e-2) {
+        return src.to_vec();
+    }
+    blur_generic(src, w, h, h_sigma, v_sigma, |v| v, |v| v)
+}
+
+fn blur_generic<I: Copy + Sync, O: Copy + Default + Send>(
+    src: &[I],
+    w: usize,
+    h: usize,
+    h_sigma: f32,
+    v_sigma: f32,
+    read: impl Fn(I) -> f32 + Sync,
+    write: impl Fn(f32) -> O + Sync,
+) -> Vec<O> {
     assert!(
         h_sigma >= 0.0 && v_sigma >= 0.0,
         "gauss_blur: the standard deviation can't be negative"
     );
-    let (w, h) = (src.width() as usize, src.height() as usize);
-    if w == 0 || h == 0 || (h_sigma < 1e-2 && v_sigma < 1e-2) {
-        return src.clone();
-    }
+    let row = |y: usize| &src[y * w..(y + 1) * w];
 
     // Vertical pass. Each strip of columns is a buffer of `h + 6` rows of the strip's width: three
     // rows of initial conditions on each side. The forward pass fills it, the backward pass
@@ -92,14 +119,14 @@ pub fn gauss_blur(src: &GrayImage, h_sigma: f32, v_sigma: f32) -> GrayImage {
             let x0 = s * STRIP;
             let sw = STRIP.min(w - x0);
             let mut buf = vec![0f32; (h + 6) * sw];
-            let first = &src.row(0)[x0..x0 + sw];
+            let first = &row(0)[x0..x0 + sw];
             for r in 0..3 {
                 for (b, &v) in buf[r * sw..(r + 1) * sw].iter_mut().zip(first) {
-                    *b = v as f32 * pv.a;
+                    *b = read(v) * pv.a;
                 }
             }
             for y in 0..h {
-                let input = &src.row(y as u32)[x0..x0 + sw];
+                let input = &row(y)[x0..x0 + sw];
                 let (done, rest) = buf.split_at_mut((y + 3) * sw);
                 let (w3, w2, w1) = (
                     &done[y * sw..],
@@ -107,7 +134,7 @@ pub fn gauss_blur(src: &GrayImage, h_sigma: f32, v_sigma: f32) -> GrayImage {
                     &done[(y + 2) * sw..],
                 );
                 for (i, out) in rest[..sw].iter_mut().enumerate() {
-                    *out = input[i] as f32 + pv.a1 * w1[i] + pv.a2 * w2[i] + pv.a3 * w3[i];
+                    *out = read(input[i]) + pv.a1 * w1[i] + pv.a2 * w2[i] + pv.a3 * w3[i];
                 }
             }
             let (body, tail) = buf.split_at_mut((h + 3) * sw);
@@ -133,7 +160,7 @@ pub fn gauss_blur(src: &GrayImage, h_sigma: f32, v_sigma: f32) -> GrayImage {
     // Horizontal pass, row by row, from the scaled intermediate image.
     let ph = FilterParams::new(h_sigma);
     let hb2 = ph.b * ph.b;
-    let mut out = vec![0u8; w * h];
+    let mut out = vec![O::default(); w * h];
     out.par_chunks_mut(w).enumerate().for_each_init(
         || (vec![0f32; w], vec![0f32; w + 6]),
         |(line, wbuf), (y, out_row)| {
@@ -156,11 +183,11 @@ pub fn gauss_blur(src: &GrayImage, h_sigma: f32, v_sigma: f32) -> GrayImage {
                 let v =
                     wbuf[x + 3] + ph.a1 * wbuf[x + 4] + ph.a2 * wbuf[x + 5] + ph.a3 * wbuf[x + 6];
                 wbuf[x + 3] = v;
-                out_row[x] = round_clip(v * hb2);
+                out_row[x] = write(v * hb2);
             }
         },
     );
-    GrayImage::from_raw(src.width(), src.height(), out)
+    out
 }
 
 #[cfg(test)]
@@ -180,6 +207,23 @@ mod tests {
         } else {
             0.5 * (1.0 - erf)
         }
+    }
+
+    #[test]
+    fn floats_blur_as_gray_levels() {
+        let mut g = GrayImage::new(60, 40);
+        for y in 10..30 {
+            for x in 20..45 {
+                g.set(x, y, 200);
+            }
+        }
+        let f: Vec<f32> = g.data().iter().map(|&v| v as f32).collect();
+        let bf = gauss_blur_f32(&f, 60, 40, 3.0, 5.0);
+        let bg = gauss_blur(&g, 3.0, 5.0);
+        for (a, &b) in bf.iter().zip(bg.data()) {
+            assert!((a - b as f32).abs() <= 0.5 + 1e-3);
+        }
+        assert_eq!(gauss_blur_f32(&f, 60, 40, 0.0, 0.0), f);
     }
 
     #[test]

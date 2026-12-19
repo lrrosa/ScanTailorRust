@@ -1133,3 +1133,21 @@ msgstr "leer"
 
 msgid "This page: {mode}"
 msgstr "Diese Seite: {mode}"
+
+msgid "Trapezoid"
+msgstr "Trapez"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Begradigt Textzeilen, die sich nahe dem Buchrücken krümmen. Seiten mit geraden Zeilen bleiben, wie sie sind."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Für eine schräg fotografierte Seite: Ihre Textzeilen werden als gerade angenommen."
+
+msgid "Dewarping:"
+msgstr "Entzerrung:"
+
+msgid "Depth:"
+msgstr "Tiefe:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Wie tief die Wölbung einer entzerrten Seite angenommen wird: mehr, wenn Seiten in der Mitte zu schmal herauskommen, weniger, wenn zu breit."

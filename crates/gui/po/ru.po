@@ -1152,3 +1152,21 @@ msgstr "пустая"
 
 msgid "This page: {mode}"
 msgstr "Эта страница: {mode}"
+
+msgid "Trapezoid"
+msgstr "Трапеция"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Выпрямляет строки текста, изогнутые у корешка книги. Страницы с прямыми строками остаются как есть."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Для страницы, снятой под углом: её строки текста считаются прямыми."
+
+msgid "Dewarping:"
+msgstr "Выпрямление:"
+
+msgid "Depth:"
+msgstr "Глубина:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Насколько глубоким считается изгиб выпрямляемой страницы: больше, если страницы выходят слишком узкими посередине, меньше — если слишком широкими."

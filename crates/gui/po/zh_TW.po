@@ -1110,3 +1110,21 @@ msgstr "空白"
 
 msgid "This page: {mode}"
 msgstr "此頁：{mode}"
+
+msgid "Trapezoid"
+msgstr "梯形"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "拉直書背附近彎曲的文字行。文字行筆直的頁面保持原樣。"
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "用於斜拍的頁面：將其文字行視為筆直。"
+
+msgid "Dewarping:"
+msgstr "去彎曲："
+
+msgid "Depth:"
+msgstr "深度："
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "去彎曲頁面的彎曲深度：頁面中間顯得過窄時調大，過寬時調小。"

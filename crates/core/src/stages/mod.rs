@@ -4,6 +4,7 @@
 pub mod color;
 pub mod content;
 pub mod deskew;
+pub mod dewarp;
 pub mod holes;
 pub mod layout;
 pub mod orientation;

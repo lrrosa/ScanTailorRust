@@ -1151,3 +1151,21 @@ msgstr "prázdná"
 
 msgid "This page: {mode}"
 msgstr "Tato strana: {mode}"
+
+msgid "Trapezoid"
+msgstr "Lichoběžník"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Narovná řádky textu prohnuté u hřbetu knihy. Stránky s rovnými řádky zůstanou, jak jsou."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Pro stránku vyfocenou šikmo: řádky textu se berou jako rovné."
+
+msgid "Dewarping:"
+msgstr "Narovnání:"
+
+msgid "Depth:"
+msgstr "Hloubka:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Jak hluboké je prohnutí narovnávané stránky: více, když stránky vycházejí uprostřed příliš úzké, méně, když příliš široké."

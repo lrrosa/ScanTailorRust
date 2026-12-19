@@ -1110,3 +1110,21 @@ msgstr "빈 페이지"
 
 msgid "This page: {mode}"
 msgstr "이 페이지: {mode}"
+
+msgid "Trapezoid"
+msgstr "사다리꼴"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "책의 제본 부분 근처에서 휘어진 텍스트 줄을 곧게 폅니다. 줄이 곧은 페이지는 그대로 둡니다."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "비스듬히 촬영한 페이지용: 텍스트 줄을 곧은 것으로 간주합니다."
+
+msgid "Dewarping:"
+msgstr "왜곡 보정:"
+
+msgid "Depth:"
+msgstr "깊이:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "왜곡 보정할 페이지의 휘어진 깊이: 페이지 가운데가 너무 좁게 나오면 크게, 너무 넓게 나오면 작게 합니다."

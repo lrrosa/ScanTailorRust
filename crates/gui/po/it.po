@@ -1133,3 +1133,21 @@ msgstr "vuota"
 
 msgid "This page: {mode}"
 msgstr "Questa pagina: {mode}"
+
+msgid "Trapezoid"
+msgstr "Trapezio"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Raddrizza le righe di testo curvate vicino al dorso di un libro. Le pagine con righe diritte restano come sono."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Per una pagina fotografata di sbieco: le sue righe di testo sono considerate diritte."
+
+msgid "Dewarping:"
+msgstr "Raddrizzamento:"
+
+msgid "Depth:"
+msgstr "Profondità:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Quanto profonda si considera la curvatura di una pagina raddrizzata: di più quando le pagine risultano troppo strette al centro, di meno quando troppo larghe."

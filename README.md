@@ -46,7 +46,7 @@ the exported PDF searchable, [Tesseract](#searchable-pdfs-ocr) must be installed
 
 | Crate | Contents |
 |---|---|
-| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), the output filters of scantailor-experimental, skew finder, polynomial background surfaces |
+| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), the output filters of scantailor-experimental, dewarping (the text line tracer, the distortion model and the raster dewarper of ScanTailor's `dewarping/`), skew finder, polynomial background surfaces |
 | `crates/gpu` | wgpu compute shaders: affine warps (gray and RGB), illumination normalization, local thresholds (Sauvola, Wolf, Bradley) |
 | `crates/core` | The pipeline stages, the project model (JSON), image I/O with resolution, the CPU/GPU dispatcher, previews |
 | `crates/gui` | The `scantailor-gui` binary ([egui](https://github.com/emilk/egui)) |
@@ -94,7 +94,9 @@ The stages are the ones of ScanTailor:
    for text, mixed for text with pictures, color/grayscale for the rest, written in gray when
    the page has no color (see [Automatic color mode](#automatic-color-mode)). Before all that,
    the page can go through the [filters](#output-filters) of scantailor-experimental (denoising,
-   sharpening, halftone screens, uneven paper).
+   sharpening, halftone screens, uneven paper), and be [dewarped](#dewarping): lines of text
+   curved near the spine of a book straightened, or the trapezoid of a page photographed at an
+   angle made a rectangle.
 
 The written pages can then be put in one PDF, in the order of the book (`--pdf` in the CLI,
 `export_pdf` in the MCP server, File > Export PDF in the GUI). Each page is an image the size of
@@ -396,6 +398,8 @@ others). Additions:
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
+| `--dewarping off\|auto\|trapezoid` | [Dewarping](#dewarping) of every page: `auto` straightens lines of text curved near the spine (pages whose lines are straight stay as they are), `trapezoid` the lines of a page photographed at an angle (default off) |
+| `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
 | `--pdf-bilevel-compression jbig2\|g4` | How black-and-white pages go in the PDF, both lossless (default [JBIG2](#lossless-jbig2)) |
@@ -438,13 +442,16 @@ content, whatever the detection finds), `blank` (no content, whatever the detect
 `margins`, `match_layout` (`false` keeps the size of the page out of the matched size, for a
 sheet of another size; `true` matches it when the option is off), `color_mode`,
 `threshold_adjustment`, `normalize_illumination` (`true` or `false` for this color or grayscale
-page, whatever the option says; `true` whitens its margins too) and `fill_zones` (areas filled
+page, whatever the option says; `true` whitens its margins too), `dewarping` (`off`, `auto` or
+`trapezoid`, whatever the option says) and `fill_zones` (areas filled
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
 color is left out, in pixels of the deskewed page like `content_box`). A project that uses
 `full_page`, `match_layout` or `normalize_illumination` on a page is saved as version 4, which
 earlier versions refuse to open, as they would drop these settings; one with
 [output filters](#output-filters) that are on (`options.output.filters`:
-`[{"filter": "knn", "coef": 0.5, "size": 7}, ...]`) as version 5. `options.content.padding`
+`[{"filter": "knn", "coef": 0.5, "size": 7}, ...]`) as version 5; one that
+[dewarps](#dewarping) pages (`options.output.dewarping` and `depth_perception`, or `dewarping` on
+a page) as version 6. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
@@ -613,7 +620,8 @@ Not ported yet:
   the blocks of content stand for the text;
 - the automatic alignment (`HAUTO`, `VAUTO`), and the page detection that limits the content to
   the paper and makes the page the size of the paper;
-- dewarping, and picture zones (so the mixed mode is rendered as color/grayscale);
+- manual and marginal [dewarping](#dewarping), and picture zones (so the mixed mode is rendered
+  as color/grayscale);
 - fill zones drawn as polygons in the GUI (it draws rectangles; polygons come from the project
   file or the MCP server), and fill colors picked from the page;
 - `--start-filter` / `--end-filter`.
@@ -815,6 +823,43 @@ colored text (K-means) and the morphology of black-and-white pages are not porte
 On a magazine page in color at 600 DPI (35 megapixels), which takes 3.7 s to write, each filter
 adds at most 1.3 s (KNN; deBlur5 0.9 s, SubtractBG 0.5 s, most less).
 
+### Dewarping
+
+The dewarping of ScanTailor (`dewarping/` and `OutputGenerator::processWithDewarping`) is ported
+in two of its modes, `auto` and `trapezoid`, in the GUI in the output panel (for every page, and
+for the page shown), on the command line with `--dewarping` and `--depth-perception`, in the MCP
+server in `output.dewarping` and `set_page`'s `dewarping`. Off by default.
+
+The lines of text of the page are traced on a gray copy of it at 200 DPI (`TextLineTracer`: the
+second derivative of the blurred page across the lines, its ridges followed from seeds and
+refined as snakes along the text), and the bounds of the text found on either side
+(`detectVertContentBounds`). In `auto` mode, a page whose lines are straight gets the trapezoid
+that its lines make, bent where they all bend; a page whose lines curve gets the curves that
+straighten them best: two of them, a top and a bottom one, are the model (a cylinder seen in
+perspective, `CylindricalSurfaceDewarper`), and the page is rendered from the scan through it
+(`RasterDewarper`). `trapezoid` takes the lines as straight, for a page photographed at an
+angle. A page with too few lines of text, or whose model fails, is left as it is.
+`depth_perception` (1 to 3, 2 by default) is how deep the cylinder is taken to be: more when
+pages come out too narrow in the middle, less when too wide.
+
+The port differs from ScanTailor in a few points:
+
+- the curves are cubic B-splines with seven control points fit by least squares in the frame of
+  each line, where ScanTailor fits X-splines with its own optimizer (`spfit`);
+- a dewarped line is straightened at the height of its highest (or lowest) point, so what is
+  above the top curve moves up with it: here the dewarped page is then moved so that the top of
+  its ink stays where it was, and kept on the page, which has no margins by default; ink that
+  would come out larger than the page is made smaller rather than cut;
+- an enlarged page (an output resolution above the scan's) is interpolated as the pages without
+  dewarping are, where ScanTailor averages areas and makes it blocky;
+- the manual and marginal modes (curves drawn by hand, or found at the edges of the paper with
+  `TopBottomEdgeTracer`), the evening out of letter widths and the deskew after dewarping are not
+  ported.
+
+Lines that start with capitals or ascenders ("The") are traced a little high there, as in
+ScanTailor, which can leave the start of the lines near the top and bottom of a page a fraction
+of a millimeter off. Tracing and dewarping add about 0.3 s to a page at 600 DPI.
+
 ### PDF and multi-page TIFF input
 
 Every page of a multi-page TIFF is an image, with the resolution of its own image directory;
@@ -924,6 +969,11 @@ without text, and is reported.
 - `cargo run --release -p scantailor-core --example archive_probe -- book.cbr ...` reads comic
   book archives as the programs do and tells, file by file, the format, the pages and their
   resolutions (`--names` lists the pages in order).
+- `cargo run --release -p scantailor-core --example dewarp_probe -- page.png 600 out.png` traces
+  the lines of text of a page as the automatic [dewarping](#dewarping) does, and draws over it
+  the traced lines (red), the bounds of the text (blue) and the curves of the model (green), at
+  200 DPI; `RUST_LOG=scantailor_core=debug` tells, page by page, the model the output stage
+  found.
 
 ## License
 

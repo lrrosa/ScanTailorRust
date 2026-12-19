@@ -19,9 +19,9 @@ pub mod stages;
 pub use accel::{AccelStats, Accelerator};
 pub use io::{Dpi, InputImage, OutputFormat, OutputImage, SourceImage, TiffCompression};
 pub use params::{
-    AccelMode, ColorMode, ContentOptions, DeskewOptions, HAlign, LayoutDirection, LayoutOptions,
-    LayoutType, Margins, Mode, Orientation, OutputOptions, ProcessingOptions, ThresholdSettings,
-    VAlign,
+    AccelMode, ColorMode, ContentOptions, DEFAULT_DEPTH_PERCEPTION, DEPTH_PERCEPTION_RANGE,
+    DeskewOptions, DewarpMode, HAlign, LayoutDirection, LayoutOptions, LayoutType, Margins, Mode,
+    Orientation, OutputOptions, ProcessingOptions, ThresholdSettings, VAlign,
 };
 pub use pdf::write::{PdfBilevelCompression, PdfImageCompression, PdfOptions, PdfReport, PdfStep};
 pub use project::{

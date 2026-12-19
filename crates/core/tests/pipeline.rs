@@ -775,6 +775,29 @@ fn only_changed_pages_are_written_again() {
     options.output.filters = vec![FilterSetting::new(Filter::Knn, None, 0.0)];
     project.set_options(options.clone());
     assert!(all_up_to_date(&project));
+
+    // The depth of a dewarping that is off changes no page; a page dewarped is written again,
+    // alone.
+    let mut depth = project.options.clone();
+    depth.output.depth_perception = 2.5;
+    project.set_options(depth);
+    assert!(all_up_to_date(&project));
+    let a_right = id(0, SubPage::Right);
+    let o = PageOverrides {
+        dewarping: Some(DewarpMode::Auto),
+        ..Default::default()
+    };
+    project.set_page_overrides(a_right, o).unwrap();
+    assert_eq!(status(&project, a_right), OutputStatus::Outdated);
+    let others_up_to_date = project
+        .plan()
+        .iter()
+        .filter(|p| ![a_left, b_right, a_right].contains(&p.id))
+        .all(|p| project.output_status(p) == OutputStatus::UpToDate);
+    assert!(others_up_to_date);
+    let report = project.process(&accel, Some(&[a_right]), true, 1);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(status(&project, a_right), OutputStatus::UpToDate);
     options.output.filters[0].coef = 0.5;
     project.set_options(options);
     assert_eq!(

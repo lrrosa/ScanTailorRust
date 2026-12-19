@@ -1135,3 +1135,21 @@ msgstr "празна"
 
 msgid "This page: {mode}"
 msgstr "Тази страница: {mode}"
+
+msgid "Trapezoid"
+msgstr "Трапец"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Изправя редовете текст, извити близо до гръбчето на книгата. Страниците с прави редове остават каквито са."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "За страница, снимана под ъгъл: редовете текст се приемат за прави."
+
+msgid "Dewarping:"
+msgstr "Изправяне:"
+
+msgid "Depth:"
+msgstr "Дълбочина:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Колко дълбока се приема извивката на изправяната страница: повече, когато страниците излизат твърде тесни в средата, по-малко, когато са твърде широки."

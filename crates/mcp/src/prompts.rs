@@ -206,7 +206,13 @@ and coef suggested for it in the set_options schema;
 - noisy or soft scans, halftone screens, uneven paper: output.filters, the filters of \
 scantailor-experimental (knn or wiener against noise, blur with a negative coef to sharpen, \
 screen against halftone dots, subtractbg for an uneven background), one at a time, with small \
-coefficients first (0.2 to 0.5).
+coefficients first (0.2 to 0.5);
+- lines of text curved near the spine of a book scanned or photographed open: output.dewarping \
+auto (the pages whose lines are straight stay as they are), on the whole book with set_options \
+or on the pages that need it with set_pages; trapezoid for pages photographed at an angle. \
+Check the dewarped pages whole with preview_page; a page that comes out too narrow in the middle \
+wants a larger output.depth_perception (1 to 3, default 2), and one worse than before, \
+dewarping off.
 The threshold of the whole book goes in set_options output.threshold; a page that needs another \
 adjustment gets its own threshold_adjustment with set_pages. Compare the same region before and \
 after each change. output.tiff_compression g4 gives the smallest black-and-white files.";

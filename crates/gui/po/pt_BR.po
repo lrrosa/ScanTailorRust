@@ -1131,3 +1131,21 @@ msgstr "em branco"
 
 msgid "This page: {mode}"
 msgstr "Esta página: {mode}"
+
+msgid "Trapezoid"
+msgstr "Trapézio"
+
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr "Endireita as linhas de texto curvadas perto da lombada de um livro. Páginas cujas linhas são retas ficam como estão."
+
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr "Para uma página fotografada de viés: suas linhas de texto são tomadas como retas."
+
+msgid "Dewarping:"
+msgstr "Correção de curvatura:"
+
+msgid "Depth:"
+msgstr "Profundidade:"
+
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr "Quão funda se considera a curvatura de uma página corrigida: mais quando as páginas saem estreitas demais no meio, menos quando saem largas demais."

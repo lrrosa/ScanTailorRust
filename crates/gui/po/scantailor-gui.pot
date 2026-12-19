@@ -1039,6 +1039,18 @@ msgid "Aggressive"
 msgstr ""
 
 #: panels.rs
+msgid "Trapezoid"
+msgstr ""
+
+#: panels.rs
+msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
+msgstr ""
+
+#: panels.rs
+msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr ""
+
+#: panels.rs
 msgid "The Delete key also brings the page back to it."
 msgstr ""
 
@@ -1236,6 +1248,10 @@ msgid "Black and white pages always have it."
 msgstr ""
 
 #: panels.rs
+msgid "Dewarping:"
+msgstr ""
+
+#: panels.rs
 msgid "File: {name}"
 msgstr ""
 
@@ -1293,6 +1309,14 @@ msgstr ""
 
 #: panels.rs
 msgid "Despeckle:"
+msgstr ""
+
+#: panels.rs
+msgid "Depth:"
+msgstr ""
+
+#: panels.rs
+msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr ""
 
 #: panels.rs
