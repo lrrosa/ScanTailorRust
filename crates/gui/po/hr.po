@@ -1169,3 +1169,42 @@ msgstr "Dubina:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Koliko se duboko uzima zakrivljenost ispravljene stranice: više kada stranice izlaze preuske u sredini, manje kada su preširoke."
+
+msgid "A picture"
+msgstr "Slika"
+
+msgid "An area filled with white"
+msgstr "Područje ispunjeno bijelom"
+
+msgid "An area of text"
+msgstr "Područje teksta"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+povlačenje dodaje:"
+
+msgid "Fainter pictures too"
+msgstr "I bljeđe slike"
+
+msgid "Free shape"
+msgstr "Slobodni oblik"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Miješane stranice: pronađi i slike bljeđih tonova."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Slike i područja teksta (miješane stranice): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Slike i područja teksta vrijede na miješanim stranicama: slika ostaje u boji ili sivoj, područje teksta zapisuje se crno-bijelo, što god se ondje pronađe."
+
+msgid "Pictures:"
+msgstr "Slike:"
+
+msgid "Rectangular"
+msgstr "Pravokutni"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Tekst crno-bijelo, slike u boji ili sivo."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Slike koje miješane stranice zadržavaju u boji ili sivoj: njihov obris kako je pronađen, pravokutnik oko svake ili nijedna (samo područja nacrtana na stranici)."

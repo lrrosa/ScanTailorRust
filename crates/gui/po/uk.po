@@ -1170,3 +1170,42 @@ msgstr "Глибина:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Наскільки глибоким вважається вигин сторінки, що випрямляється: більше, коли сторінки виходять надто вузькими посередині, менше — коли надто широкими."
+
+msgid "A picture"
+msgstr "Зображення"
+
+msgid "An area filled with white"
+msgstr "Ділянка, залита білим"
+
+msgid "An area of text"
+msgstr "Ділянка тексту"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+перетягування додає:"
+
+msgid "Fainter pictures too"
+msgstr "І блідіші зображення"
+
+msgid "Free shape"
+msgstr "Вільна форма"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Змішані сторінки: знаходити й зображення з блідішими тонами."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Зображення та ділянки тексту (змішані сторінки): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Зображення та ділянки тексту діють на змішаних сторінках: зображення лишається кольоровим або сірим, ділянка тексту записується чорно-білою, хоч би що там знайшлося."
+
+msgid "Pictures:"
+msgstr "Зображення:"
+
+msgid "Rectangular"
+msgstr "Прямокутна"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Текст чорно-білий, зображення кольорові або сірі."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Зображення, які змішані сторінки лишають кольоровими або сірими: їхній контур, як його знайдено, прямокутник навколо кожного або жодних (лише ділянки, намальовані на сторінці)."

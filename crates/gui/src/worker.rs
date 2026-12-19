@@ -120,7 +120,7 @@ pub struct PreviewRequest {
 
 enum Request {
     Image(ImageRequest),
-    Preview(PreviewRequest),
+    Preview(Box<PreviewRequest>),
 }
 
 pub enum Reply {
@@ -305,7 +305,7 @@ impl Workers {
         q.items.push(Queued {
             prio: 0,
             seq,
-            req: Request::Preview(req),
+            req: Request::Preview(Box::new(req)),
         });
         self.shared.cv.notify_one();
     }
@@ -376,7 +376,7 @@ fn worker_loop(shared: &Shared, tx: &Sender<Reply>) {
             }
             Request::Preview(r) => {
                 let (epoch, id, key) = (r.epoch, r.id, r.key);
-                catch_unwind(AssertUnwindSafe(|| run_preview(shared, r))).unwrap_or(
+                catch_unwind(AssertUnwindSafe(|| run_preview(shared, *r))).unwrap_or(
                     Reply::Preview {
                         epoch,
                         id,

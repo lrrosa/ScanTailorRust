@@ -8,10 +8,16 @@
 //!
 //! In the automatic color mode the mode of each page is chosen from the colors of its content
 //! ([`crate::stages::color`]); a page with no color is written in gray.
+//!
+//! The mixed mode is the original's: the pictures of the page are found
+//! ([`scantailor_imageproc::pictures`]), the picture zones of the page add or take away some,
+//! and the rest is binarized as a black-and-white page is. Unlike the original, a mixed page on
+//! which no picture is found is written in black and white.
 
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
 use scantailor_imageproc::filters::{self, FilterSetting};
+use scantailor_imageproc::pictures;
 use scantailor_imageproc::polynomial::PolynomialSurface;
 use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
 use scantailor_imageproc::speckles::remove_specks;
@@ -22,7 +28,7 @@ use scantailor_imageproc::{
 
 use crate::accel::Accelerator;
 use crate::io::{OutputImage, SourceImage};
-use crate::params::ColorMode;
+use crate::params::{ColorMode, PictureShape, PictureZoneKind};
 use crate::stages::color::{self, ColorDetection, PageColors};
 use crate::stages::dewarp::{DewarpJob, Dewarping};
 
@@ -48,9 +54,21 @@ pub struct RenderJob {
     /// The filters of scantailor-experimental that are on, in the order they run (see
     /// [`crate::params::OutputOptions::filters`]).
     pub filters: Vec<FilterSetting>,
-    /// The dewarping, `None` when it is off. Kept last: the stamps of the output files leave out
-    /// `None`.
+    /// The dewarping, `None` when it is off. Kept after the older fields: the stamps of the
+    /// output files leave out `None`.
     pub dewarp: Option<DewarpJob>,
+    /// The pictures of a page that is mixed or may be (automatic mode), `None` for the others;
+    /// left out of the stamps when `None`, like `dewarp`.
+    pub pictures: Option<PictureJob>,
+}
+
+/// How the pictures of a mixed page are found ([`crate::params::OutputOptions::picture_shape`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PictureJob {
+    pub shape: PictureShape,
+    pub higher_sensitivity: bool,
+    /// The picture zones of the page in output pixels, in their order.
+    pub zones: Vec<(Vec<PointF>, PictureZoneKind)>,
 }
 
 /// What `RenderParams` derives from the color mode `mode` (never automatic): (white margins,
@@ -63,9 +81,10 @@ fn render_flags(mode: ColorMode, job: &RenderJob) -> (bool, bool, bool) {
             job.white_margins && job.normalize_illumination,
             false,
         ),
-        // Without picture zones a mixed page is rendered like a color one with white margins.
-        // As in Universal (and the original's PR #151), its illumination is evened out only when
-        // the color options ask for it: the pictures would lose their tones otherwise.
+        // The pictures of a mixed page as on a color one with white margins. As in Universal
+        // (and the original's PR #151), their illumination is evened out only when the color
+        // options ask for it: they would lose their tones otherwise. Its text is binarized as on
+        // a black-and-white page.
         ColorMode::Mixed | ColorMode::Auto => {
             (true, job.white_margins && job.normalize_illumination, false)
         }
@@ -205,16 +224,21 @@ fn render_in(
     let (w, h) = (job.size.0.max(1), job.size.1.max(1));
     let inv = *inv;
     let (white_margins, normalize, binarize) = render_flags(mode, job);
-    // The content box and the fill zones go where the dewarping takes them.
+    // The content box and the zones go where the dewarping takes them.
     let dewarped_job;
     let (job, content) = match dewarping {
         Some(d) => {
+            let map = |poly: &[PointF]| poly.iter().map(|&p| d.map_point(p)).collect();
             dewarped_job = RenderJob {
                 fill_zones: job
                     .fill_zones
                     .iter()
-                    .map(|(poly, c)| (poly.iter().map(|&p| d.map_point(p)).collect(), *c))
+                    .map(|(poly, c)| (map(poly), *c))
                     .collect(),
+                pictures: job.pictures.as_ref().map(|p| PictureJob {
+                    zones: p.zones.iter().map(|(poly, k)| (map(poly), *k)).collect(),
+                    ..p.clone()
+                }),
                 ..job.clone()
             };
             (
@@ -231,40 +255,100 @@ fn render_in(
         let Some(content) = content else {
             return OutputImage::Bilevel(BinaryImage::new(w, h));
         };
-        let mut gray = page_gray(accel, src, &inv, (w, h), dewarping);
-        // Filled before the illumination and the threshold are estimated, as in the original.
-        fill_zones_gray(&mut gray, &job.fill_zones);
-        filters::apply_gray(&mut gray, &job.filters);
-        let mut gray = if normalize {
-            let surface = estimate_background(&gray, Some(&job.outline));
-            accel.normalize_illumination(&gray, &surface)
-        } else {
-            gray
-        };
-        if let Some((iters, coef)) = filters::unpaper_of(&job.filters) {
-            filters::unpaper_gray(&mut gray, iters, coef);
-        }
-        let mut mask = BinaryImage::new(w, h);
-        mask.fill_rect(content, BWColor::Black);
-        let mut bw = accel.binarize(&gray, &job.binarize, Some(&mask));
-        if let Some(level) = job.despeckle {
-            remove_specks(&mut bw, job.dpi, level);
-        }
-        for (poly, color) in &job.fill_zones {
-            let black = luma(*color) < 128;
-            let color = if black {
-                BWColor::Black
-            } else {
-                BWColor::White
-            };
-            fill_polygon(&mut bw, color, poly);
-        }
-        return OutputImage::Bilevel(bw);
+        return OutputImage::Bilevel(bw_page(accel, src, job, &inv, content, dewarping).0);
     }
+    if mode == ColorMode::Mixed {
+        // The text in black and white, the pictures as on a color or grayscale page.
+        let Some(content) = content else {
+            return OutputImage::Bilevel(BinaryImage::new(w, h));
+        };
+        let (bw, mut gray) = bw_page(accel, src, job, &inv, content, dewarping);
+        whiten_outside_gray(&mut gray, Some(content));
+        let pictures = job.pictures.clone().unwrap_or_default();
+        let mask = picture_mask(&pictures, &gray, job.dpi, content);
+        drop(gray);
+        // A page without pictures is black and white.
+        if mask.count_black() == 0 {
+            return OutputImage::Bilevel(bw);
+        }
+        let tone = tone_page(
+            accel,
+            src,
+            job,
+            in_color,
+            &inv,
+            Some(content),
+            dewarping,
+            (white_margins, normalize),
+        );
+        return combine_mixed(tone, &bw, &mask);
+    }
+    tone_page(
+        accel,
+        src,
+        job,
+        in_color,
+        &inv,
+        content,
+        dewarping,
+        (white_margins, normalize),
+    )
+}
 
+/// The page in black and white, and the gray it is made from (illumination evened out,
+/// filtered); `content` is the area of ink.
+fn bw_page(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+    inv: &Affine2,
+    content: Rect,
+    dewarping: Option<&Dewarping>,
+) -> (BinaryImage, GrayImage) {
+    let (w, h) = (job.size.0.max(1), job.size.1.max(1));
+    let mut gray = page_gray(accel, src, inv, (w, h), dewarping);
+    // Filled before the illumination and the threshold are estimated, as in the original.
+    fill_zones_gray(&mut gray, &job.fill_zones);
+    filters::apply_gray(&mut gray, &job.filters);
+    let surface = estimate_background(&gray, Some(&job.outline));
+    let mut gray = accel.normalize_illumination(&gray, &surface);
+    if let Some((iters, coef)) = filters::unpaper_of(&job.filters) {
+        filters::unpaper_gray(&mut gray, iters, coef);
+    }
+    let mut mask = BinaryImage::new(w, h);
+    mask.fill_rect(content, BWColor::Black);
+    let mut bw = accel.binarize(&gray, &job.binarize, Some(&mask));
+    if let Some(level) = job.despeckle {
+        remove_specks(&mut bw, job.dpi, level);
+    }
+    for (poly, color) in &job.fill_zones {
+        let black = luma(*color) < 128;
+        let color = if black {
+            BWColor::Black
+        } else {
+            BWColor::White
+        };
+        fill_polygon(&mut bw, color, poly);
+    }
+    (bw, gray)
+}
+
+/// The page in color, from the colors of the source if `in_color`, else in gray.
+#[allow(clippy::too_many_arguments)]
+fn tone_page(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+    in_color: bool,
+    inv: &Affine2,
+    content: Option<Rect>,
+    dewarping: Option<&Dewarping>,
+    (white_margins, normalize): (bool, bool),
+) -> OutputImage {
+    let (w, h) = (job.size.0.max(1), job.size.1.max(1));
     match src.color.as_ref().filter(|_| in_color) {
         Some(color) => {
-            let mut rgb = page_rgb(accel, color, &inv, (w, h), dewarping);
+            let mut rgb = page_rgb(accel, color, inv, (w, h), dewarping);
             if filters::any_gray(&job.filters) {
                 let mut gray = rgb.to_gray();
                 filters::apply_gray(&mut gray, &job.filters);
@@ -291,7 +375,7 @@ fn render_in(
             OutputImage::Rgb(rgb)
         }
         None => {
-            let mut gray = page_gray(accel, src, &inv, (w, h), dewarping);
+            let mut gray = page_gray(accel, src, inv, (w, h), dewarping);
             filters::apply_gray(&mut gray, &job.filters);
             if normalize {
                 let surface = estimate_background(&gray, Some(&job.outline));
@@ -308,6 +392,83 @@ fn render_in(
             fill_zones_gray(&mut gray, &job.fill_zones);
             OutputImage::Gray(gray)
         }
+    }
+}
+
+/// The pictures of a mixed page (black), from its gray `gray` at `dpi` (white outside the
+/// content), its picture zones, and nothing outside its content `content`.
+fn picture_mask(
+    pictures: &PictureJob,
+    gray: &GrayImage,
+    dpi: (u32, u32),
+    content: Rect,
+) -> BinaryImage {
+    let (w, h) = gray.size();
+    let found = || pictures::picture_mask(gray, dpi, pictures.higher_sensitivity);
+    let mut mask = match pictures.shape {
+        PictureShape::Free => found(),
+        PictureShape::Rectangular => pictures::rectangular(&found()),
+        PictureShape::Off => BinaryImage::new(w, h),
+    };
+    for kind in [PictureZoneKind::Picture, PictureZoneKind::Text] {
+        let color = match kind {
+            PictureZoneKind::Picture => BWColor::Black,
+            PictureZoneKind::Text => BWColor::White,
+        };
+        for (poly, _) in pictures.zones.iter().filter(|(_, k)| *k == kind) {
+            fill_polygon(&mut mask, color, poly);
+        }
+    }
+    let mut inside = BinaryImage::new(w, h);
+    inside.fill_rect(content, BWColor::Black);
+    mask.and_assign(&inside);
+    mask
+}
+
+/// The mixed page: `bw` where `mask` is white, `tone` where it is black (a picture). In the
+/// pictures black and white are made 1 and 254, as in the original (`reserveBlackAndWhite`):
+/// what is pure black or white on the page is the text and the paper.
+fn combine_mixed(tone: OutputImage, bw: &BinaryImage, mask: &BinaryImage) -> OutputImage {
+    let level = |x: u32, y: u32| if bw.get(x, y) { 0x00 } else { 0xff };
+    let reserve = |v: u8| v.clamp(1, 254);
+    match tone {
+        OutputImage::Gray(mut g) => {
+            let w = g.width() as usize;
+            g.data_mut()
+                .par_chunks_mut(w)
+                .enumerate()
+                .for_each(|(y, row)| {
+                    let y = y as u32;
+                    for (x, v) in row.iter_mut().enumerate() {
+                        let x = x as u32;
+                        *v = if mask.get(x, y) {
+                            reserve(*v)
+                        } else {
+                            level(x, y)
+                        };
+                    }
+                });
+            OutputImage::Gray(g)
+        }
+        OutputImage::Rgb(mut c) => {
+            let w = c.width() as usize;
+            c.data_mut()
+                .par_chunks_mut(w * 3)
+                .enumerate()
+                .for_each(|(y, row)| {
+                    let y = y as u32;
+                    for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                        let x = x as u32;
+                        if !mask.get(x, y) {
+                            *px = [level(x, y); 3];
+                        } else if px.iter().all(|&v| v == px[0]) {
+                            *px = [reserve(px[0]); 3];
+                        }
+                    }
+                });
+            OutputImage::Rgb(c)
+        }
+        other => other,
     }
 }
 
@@ -489,13 +650,8 @@ mod tests {
             fill_zones: Vec::new(),
             filters: Vec::new(),
             dewarp: None,
+            pictures: None,
         }
-    }
-
-    /// The left-to-right difference of the paper, on a row without ink.
-    fn paper_slope(img: &GrayImage) -> i32 {
-        let row = img.row(10);
-        row[2] as i32 - row[row.len() - 3] as i32
     }
 
     /// A color scan of lines of text, with a red block if `red`.
@@ -552,27 +708,175 @@ mod tests {
         assert!(d.is_none());
     }
 
-    #[test]
-    fn mixed_mode_evens_the_illumination_only_when_asked() {
-        let src = uneven_page();
-        let accel = Accelerator::cpu();
-        let render_gray = |mode, normalize| match render(&accel, &src, &job(&src, mode, normalize))
-        {
+    /// A gray page at 300 DPI whose paper darkens from left to right: lines of text at the top,
+    /// a photograph (x 300..550, y 250..450) below.
+    fn mixed_page() -> SourceImage {
+        let (w, h) = (600u32, 500u32);
+        let mut g = GrayImage::from_raw(
+            w,
+            h,
+            (0..w * h).map(|i| 240 - (i % w * 60 / w) as u8).collect(),
+        );
+        for line in 0..4 {
+            let y0 = 40 + line * 40;
+            for x in (40..560).step_by(12) {
+                for y in y0..y0 + 25 {
+                    for dx in 0..3 {
+                        g.set(x + dx, y, 20);
+                    }
+                }
+            }
+        }
+        for y in 0..200u32 {
+            for x in 0..250u32 {
+                let v = 50.0
+                    + 80.0 * (x as f64 / 250.0)
+                    + 30.0 * ((x as f64 / 17.0).sin() * (y as f64 / 23.0).cos());
+                g.set(300 + x, 250 + y, v as u8);
+            }
+        }
+        SourceImage {
+            path: "mixed.png".into(),
+            page: None,
+            gray: g,
+            color: None,
+            dpi_from_file: None,
+            ignored_file_dpi: None,
+        }
+    }
+
+    /// The photograph of [`mixed_page`], inside its edges and but for its lightest part on the
+    /// right, which the detection leaves out in places.
+    const PHOTO: Rect = Rect {
+        x: 310,
+        y: 260,
+        w: 200,
+        h: 180,
+    };
+
+    fn render_gray(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> GrayImage {
+        match render(accel, src, job) {
             OutputImage::Gray(g) => g,
             other => panic!("expected a gray image, got {}", other.kind()),
+        }
+    }
+
+    /// Whether `a` and `b` are the same in `r`, but for black and white made 1 and 254.
+    fn same_in(a: &GrayImage, b: &GrayImage, r: Rect) -> bool {
+        (r.y..r.bottom()).all(|y| {
+            (r.x..r.right()).all(|x| {
+                let (x, y) = (x as u32, y as u32);
+                a.get(x, y) == b.get(x, y).clamp(1, 254)
+            })
+        })
+    }
+
+    #[test]
+    fn a_mixed_page_has_its_text_in_black_and_white_and_its_pictures_in_gray() {
+        let src = mixed_page();
+        let accel = Accelerator::cpu();
+        let tone = render_gray(&accel, &src, &job(&src, ColorMode::ColorGrayscale, false));
+        let mixed = render_gray(&accel, &src, &job(&src, ColorMode::Mixed, false));
+        // The text and the paper are black and white, as on a black-and-white page.
+        let levels = (0..220).flat_map(|y| mixed.row(y).iter().copied());
+        assert!(levels.clone().all(|v| v == 0 || v == 255));
+        assert!(levels.filter(|&v| v == 0).count() > 10_000);
+        assert!(same_in(&mixed, &tone, PHOTO));
+        let OutputImage::Bilevel(bw) =
+            render(&accel, &src, &job(&src, ColorMode::BlackAndWhite, true))
+        else {
+            panic!("expected a bilevel image")
         };
-        // Without the option, a mixed page keeps its illumination, like a color page.
-        let plain = render_gray(ColorMode::Mixed, false);
-        assert_eq!(plain, render_gray(ColorMode::ColorGrayscale, false));
-        assert!(paper_slope(&plain) > 60, "slope {}", paper_slope(&plain));
-        // With it, the paper is evened out.
-        let even = render_gray(ColorMode::Mixed, true);
-        assert_eq!(even, render_gray(ColorMode::ColorGrayscale, true));
-        assert!(
-            paper_slope(&even).abs() < 20,
-            "slope {}",
-            paper_slope(&even)
-        );
+        let as_bw = |x, y| mixed.get(x, y) == 0;
+        assert!((0..220).all(|y| (0..600).all(|x| as_bw(x, y) == bw.get(x, y))));
+        // Without the option the picture keeps its illumination, like a color page; with it,
+        // it is evened out like one.
+        let tone = render_gray(&accel, &src, &job(&src, ColorMode::ColorGrayscale, true));
+        let even = render_gray(&accel, &src, &job(&src, ColorMode::Mixed, true));
+        assert!(same_in(&even, &tone, PHOTO));
+        assert!(!same_in(&mixed, &tone, PHOTO));
+    }
+
+    #[test]
+    fn picture_zones_and_shapes_decide_what_is_a_picture() {
+        let src = mixed_page();
+        let accel = Accelerator::cpu();
+        let tone = render_gray(&accel, &src, &job(&src, ColorMode::ColorGrayscale, false));
+        let rect = |r: Rect| {
+            let (l, t, rr, b) = (r.x as f64, r.y as f64, r.right() as f64, r.bottom() as f64);
+            vec![
+                PointF::new(l, t),
+                PointF::new(rr, t),
+                PointF::new(rr, b),
+                PointF::new(l, b),
+            ]
+        };
+        let with = |shape, zones: Vec<(Rect, PictureZoneKind)>| {
+            let mut j = job(&src, ColorMode::Mixed, false);
+            j.pictures = Some(PictureJob {
+                shape,
+                higher_sensitivity: false,
+                zones: zones.into_iter().map(|(r, k)| (rect(r), k)).collect(),
+            });
+            render(&accel, &src, &j)
+        };
+        // Without the pictures found, a page without zones is black and white.
+        assert_eq!(with(PictureShape::Off, vec![]).kind(), "bilevel");
+        // A picture zone on the text keeps it in gray; a text zone on the photograph binarizes
+        // the photograph there.
+        let lines = Rect::new(30, 30, 200, 100);
+        let half = Rect::new(300, 250, 125, 200);
+        let OutputImage::Gray(g) = with(
+            PictureShape::Free,
+            vec![
+                (lines, PictureZoneKind::Picture),
+                (half, PictureZoneKind::Text),
+            ],
+        ) else {
+            panic!("expected a gray image")
+        };
+        assert!(same_in(&g, &tone, lines));
+        assert!((260..440).all(|y| (310..420).all(|x| matches!(g.get(x, y), 0 | 255))));
+        assert!(same_in(&g, &tone, Rect::new(430, 260, 80, 180)));
+        // A text zone is taken away after the pictures are added, whatever their order.
+        let OutputImage::Gray(g) = with(
+            PictureShape::Off,
+            vec![
+                (half, PictureZoneKind::Text),
+                (PHOTO, PictureZoneKind::Picture),
+            ],
+        ) else {
+            panic!("expected a gray image")
+        };
+        assert!(same_in(&g, &tone, Rect::new(430, 260, 80, 180)));
+        assert!(matches!(g.get(350, 300), 0 | 255));
+    }
+
+    #[test]
+    fn rectangular_pictures_are_boxes() {
+        // A round photograph: its box is a picture, corners included.
+        let mut src = mixed_page();
+        let (cx, cy, r) = (425.0, 350.0, 95.0);
+        for y in 250..450u32 {
+            for x in 300..550u32 {
+                let d = ((x as f64 - cx).powi(2) + (y as f64 - cy).powi(2)).sqrt();
+                if d > r {
+                    src.gray.set(x, y, 235);
+                }
+            }
+        }
+        let accel = Accelerator::cpu();
+        let mut j = job(&src, ColorMode::Mixed, false);
+        let corner = (340, 265);
+        let free = render_gray(&accel, &src, &j);
+        assert!(matches!(free.get(corner.0, corner.1), 0 | 255));
+        assert!(!matches!(free.get(425, 350), 0 | 255));
+        j.pictures = Some(PictureJob {
+            shape: PictureShape::Rectangular,
+            ..Default::default()
+        });
+        let boxed = render_gray(&accel, &src, &j);
+        assert!(!matches!(boxed.get(corner.0, corner.1), 0 | 255));
     }
 
     #[test]

@@ -59,6 +59,47 @@ pub fn seed_fill(seed: &BinaryImage, mask: &BinaryImage, conn: Connectivity) -> 
     BinaryImage::from_bytes(mask.width(), mask.height(), &out)
 }
 
+/// `seedFillGrayInPlace(seed, mask, conn)`: grayscale reconstruction by erosion. The darker
+/// levels of `seed` spread as far as `mask` lets them: every pixel gets the lowest level it can
+/// be reached at from a pixel of `seed` through pixels of `mask` not lighter than that level,
+/// and never below its level in `mask`.
+pub fn seed_fill_gray(seed: &GrayImage, mask: &GrayImage, conn: Connectivity) -> GrayImage {
+    assert_eq!(seed.size(), mask.size(), "seed_fill_gray: size mismatch");
+    let (w, h) = (mask.width() as i32, mask.height() as i32);
+    let m = mask.data();
+    let mut out: Vec<u8> = seed.data().iter().zip(m).map(|(&s, &k)| s.max(k)).collect();
+    // Pixels by level, lowest first; a pixel lowered later is found again at its new level.
+    let mut buckets: Vec<Vec<u32>> = vec![Vec::new(); 256];
+    for (i, &v) in out.iter().enumerate() {
+        if v < 255 {
+            buckets[v as usize].push(i as u32);
+        }
+    }
+    let nbh = neighbours(conn);
+    for level in 0..256usize {
+        while let Some(i) = buckets[level].pop() {
+            if out[i as usize] as usize != level {
+                continue;
+            }
+            let x = (i % w as u32) as i32;
+            let y = (i / w as u32) as i32;
+            for &(dx, dy) in nbh {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= w || ny >= h {
+                    continue;
+                }
+                let j = (ny * w + nx) as usize;
+                let v = m[j].max(level as u8);
+                if v < out[j] {
+                    out[j] = v;
+                    buckets[v as usize].push(j as u32);
+                }
+            }
+        }
+    }
+    GrayImage::from_raw(mask.width(), mask.height(), out)
+}
+
 /// `seedFillGrayInPlace(createFramedImage(size), image, conn)`: grayscale reconstruction by
 /// erosion from the image border. Every pixel gets the lowest level at which it can be reached
 /// from the border through pixels not lighter than that level. Dark "basins" (such as text on a
@@ -110,6 +151,38 @@ mod tests {
     use super::*;
     use crate::binary::BWColor;
     use crate::geom::Rect;
+
+    #[test]
+    fn gray_seed_fill_spreads_dark_levels_within_the_mask() {
+        // A dark seed in the left of a valley of level 50 walled off at x = 5 by level 200: the
+        // valley fills to 50 up to the wall, the wall keeps its level, the right stays at the
+        // seed's 255.
+        let mut mask = GrayImage::filled(10, 3, 50);
+        for y in 0..3 {
+            mask.set(5, y, 200);
+        }
+        let mut seed = GrayImage::filled(10, 3, 255);
+        seed.set(0, 1, 0);
+        let out = seed_fill_gray(&seed, &mask, Connectivity::Conn8);
+        assert_eq!(out.get(0, 1), 50);
+        assert_eq!(out.get(4, 0), 50);
+        assert_eq!(out.get(5, 1), 200);
+        assert_eq!(out.get(7, 1), 200);
+        // The framed seed of fill_holes_gray gives the same as it.
+        let mut framed = GrayImage::filled(10, 3, 255);
+        for x in 0..10 {
+            framed.set(x, 0, 0);
+            framed.set(x, 2, 0);
+        }
+        for y in 0..3 {
+            framed.set(0, y, 0);
+            framed.set(9, y, 0);
+        }
+        assert_eq!(
+            seed_fill_gray(&framed, &mask, Connectivity::Conn8),
+            fill_holes_gray(&mask, Connectivity::Conn8)
+        );
+    }
 
     #[test]
     fn seed_fill_keeps_only_seeded_components() {

@@ -1151,3 +1151,42 @@ msgstr "Tiefe:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Wie tief die Wölbung einer entzerrten Seite angenommen wird: mehr, wenn Seiten in der Mitte zu schmal herauskommen, weniger, wenn zu breit."
+
+msgid "A picture"
+msgstr "Ein Bild"
+
+msgid "An area filled with white"
+msgstr "Ein weiß gefüllter Bereich"
+
+msgid "An area of text"
+msgstr "Ein Textbereich"
+
+msgid "Ctrl+drag adds:"
+msgstr "Strg+Ziehen fügt hinzu:"
+
+msgid "Fainter pictures too"
+msgstr "Auch blassere Bilder"
+
+msgid "Free shape"
+msgstr "Freie Form"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Gemischte Seiten: auch Bilder mit blasseren Tönen finden."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Bilder und Textbereiche (gemischte Seiten): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Bilder und Textbereiche gelten auf gemischten Seiten: ein Bild bleibt farbig oder grau, ein Textbereich wird schwarzweiß geschrieben, was auch immer dort gefunden wird."
+
+msgid "Pictures:"
+msgstr "Bilder:"
+
+msgid "Rectangular"
+msgstr "Rechteckig"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Text in Schwarzweiß, Bilder in Farbe oder Grau."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Die Bilder, die gemischte Seiten farbig oder grau behalten: ihr Umriss wie gefunden, das Rechteck um jedes oder keine (nur die auf einer Seite gezeichneten Bereiche)."

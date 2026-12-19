@@ -1149,3 +1149,42 @@ msgstr "Profundidade:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Quão funda se considera a curvatura de uma página corrigida: mais quando as páginas saem estreitas demais no meio, menos quando saem largas demais."
+
+msgid "A picture"
+msgstr "Uma imagem"
+
+msgid "An area filled with white"
+msgstr "Uma área preenchida de branco"
+
+msgid "An area of text"
+msgstr "Uma área de texto"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+arrastar adiciona:"
+
+msgid "Fainter pictures too"
+msgstr "Imagens mais claras também"
+
+msgid "Free shape"
+msgstr "Forma livre"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Páginas mistas: encontrar também imagens de tons mais claros."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Imagens e áreas de texto (páginas mistas): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Imagens e áreas de texto valem nas páginas mistas: uma imagem fica em cor ou cinza, uma área de texto é escrita em preto e branco, seja o que for encontrado ali."
+
+msgid "Pictures:"
+msgstr "Imagens:"
+
+msgid "Rectangular"
+msgstr "Retangular"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "O texto em preto e branco, as imagens em cor ou cinza."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "As imagens que as páginas mistas mantêm em cor ou cinza: seu contorno como encontrado, o retângulo em volta de cada uma, ou nenhuma (só as áreas desenhadas numa página)."

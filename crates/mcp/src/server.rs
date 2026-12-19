@@ -10,12 +10,12 @@ use base64::Engine;
 use scantailor_core::imageproc::{Rect, RectF};
 use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
-use scantailor_core::project::{BatchError, FillZone};
+use scantailor_core::project::{BatchError, FillZone, PictureZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEPTH_PERCEPTION_RANGE, Filter,
     ImageOverrides, OrientationSource, OutputFiles, PageAnalysis, PageId, PageOverrides, PagePlan,
-    PdfBilevelCompression, PdfImageCompression, PdfStep, ProcessingOptions, Project, SplitLayout,
-    ocr, preview,
+    PdfBilevelCompression, PdfImageCompression, PdfStep, PictureZoneKind, ProcessingOptions,
+    Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -1107,7 +1107,60 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
                 .push(fill_zone(z).with_context(|| format!("add_fill_zones[{n}]"))?);
         }
     }
+    if a.has("picture_zones") {
+        let zones: Option<Vec<Value>> = a.get("picture_zones")?;
+        o.picture_zones = zones
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(n, z)| picture_zone(z).with_context(|| format!("picture_zones[{n}]")))
+            .collect::<Result<_>>()?;
+    }
+    if a.has("add_picture_zones") {
+        let zones: Vec<Value> = a.get("add_picture_zones")?.unwrap_or_default();
+        for (n, z) in zones.iter().enumerate() {
+            o.picture_zones
+                .push(picture_zone(z).with_context(|| format!("add_picture_zones[{n}]"))?);
+        }
+    }
     Ok(o)
+}
+
+/// The corners of a zone of `set_page`: `{"rect": [x, y, w, h]}` or `{"polygon": [[x, y], ...]}`.
+fn zone_polygon(v: &Value) -> Result<Vec<[f64; 2]>> {
+    let polygon = match (v.get("rect"), v.get("polygon")) {
+        (Some(r), None) => {
+            let r: [f64; 4] =
+                serde_json::from_value(r.clone()).context("rect is [x, y, width, height]")?;
+            ensure!(
+                r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0,
+                "rect is [x, y, width, height] with a positive width and height"
+            );
+            FillZone::rect(r, FillZone::WHITE).polygon
+        }
+        (None, Some(p)) => {
+            serde_json::from_value(p.clone()).context("polygon is a list of [x, y] corners")?
+        }
+        _ => bail!("a zone has either rect or polygon"),
+    };
+    ensure!(
+        polygon.len() >= 3 && polygon.iter().flatten().all(|v| v.is_finite()),
+        "a polygon has at least three corners"
+    );
+    Ok(polygon)
+}
+
+/// A picture zone of `set_page`: a rect or a polygon, with an optional kind, "picture" (the
+/// default) or "text".
+fn picture_zone(v: &Value) -> Result<PictureZone> {
+    let kind = match v.get("kind") {
+        None | Some(Value::Null) => PictureZoneKind::Picture,
+        Some(k) => serde_json::from_value(k.clone()).context("kind is picture or text")?,
+    };
+    Ok(PictureZone {
+        polygon: zone_polygon(v)?,
+        kind,
+    })
 }
 
 /// A fill zone of `set_page`: `{"rect": [x, y, w, h]}` or `{"polygon": [[x, y], ...]}`, with an
@@ -1117,25 +1170,10 @@ fn fill_zone(v: &Value) -> Result<FillZone> {
         None | Some(Value::Null) => FillZone::WHITE,
         Some(c) => parse_color(c)?,
     };
-    let zone = match (v.get("rect"), v.get("polygon")) {
-        (Some(r), None) => {
-            let r: [f64; 4] =
-                serde_json::from_value(r.clone()).context("rect is [x, y, width, height]")?;
-            ensure!(
-                r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0,
-                "rect is [x, y, width, height] with a positive width and height"
-            );
-            FillZone::rect(r, color)
-        }
-        (None, Some(p)) => {
-            let polygon: Vec<[f64; 2]> =
-                serde_json::from_value(p.clone()).context("polygon is a list of [x, y] corners")?;
-            FillZone { polygon, color }
-        }
-        _ => bail!("a fill zone has either rect or polygon"),
-    };
-    ensure!(zone.is_valid(), "a polygon has at least three corners");
-    Ok(zone)
+    Ok(FillZone {
+        polygon: zone_polygon(v)?,
+        color,
+    })
 }
 
 fn parse_color(c: &Value) -> Result<[u8; 3]> {
@@ -1412,7 +1450,8 @@ fn options_value(o: &ProcessingOptions) -> Value {
 }
 
 /// Shows the options of the output that the project files leave out at their defaults: the
-/// filters when there are none, the dewarping when it is off and its depth.
+/// filters when there are none, the dewarping when it is off and its depth, the shape and the
+/// sensitivity of the pictures.
 fn with_defaults(v: &mut Value) {
     let out = &mut v["output"];
     if out.get("filters").is_none() {
@@ -1423,6 +1462,12 @@ fn with_defaults(v: &mut Value) {
     }
     if out.get("depth_perception").is_none() {
         out["depth_perception"] = json!(DEFAULT_DEPTH_PERCEPTION);
+    }
+    if out.get("picture_shape").is_none() {
+        out["picture_shape"] = json!("free");
+    }
+    if out.get("higher_picture_sensitivity").is_none() {
+        out["higher_picture_sensitivity"] = json!(false);
     }
 }
 
@@ -1553,7 +1598,7 @@ impl SourceCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scantailor_core::DewarpMode;
+    use scantailor_core::{DewarpMode, PictureShape};
 
     #[test]
     fn options_patch() {
@@ -1611,6 +1656,21 @@ mod tests {
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"depth_perception": 4.0}})).is_err());
         assert!(patch_options(&o, &json!({"output": {"dewarping": "manual"}})).is_err());
+        let boxed = patch_options(
+            &o,
+            &json!({"output": {"picture_shape": "rectangular", "higher_picture_sensitivity": true}}),
+        )
+        .unwrap();
+        assert_eq!(boxed.output.picture_shape, PictureShape::Rectangular);
+        assert!(boxed.output.higher_picture_sensitivity);
+        assert_eq!(options_value(&o)["output"]["picture_shape"], "free");
+        let back = patch_options(
+            &boxed,
+            &json!({"output": {"picture_shape": null, "higher_picture_sensitivity": null}}),
+        )
+        .unwrap();
+        assert_eq!(back.output, o.output);
+        assert!(patch_options(&o, &json!({"output": {"picture_shape": "round"}})).is_err());
         let none = patch_options(&filtered, &json!({"output": {"filters": null}})).unwrap();
         assert!(none.output.filters.is_empty());
         for bad in [
@@ -1651,6 +1711,42 @@ mod tests {
         );
         let o = set(json!({"page": "0", "match_layout": null})).unwrap();
         assert_eq!(o.match_layout, None);
+        // Picture zones: a picture by default, or text.
+        let o = set(json!({"page": "0", "picture_zones": [
+            {"rect": [10, 20, 30, 40]},
+            {"polygon": [[0, 0], [5, 0], [0, 5]], "kind": "text"},
+        ]}))
+        .unwrap();
+        assert_eq!(
+            o.picture_zones,
+            [
+                PictureZone::rect([10.0, 20.0, 30.0, 40.0], PictureZoneKind::Picture),
+                PictureZone {
+                    polygon: vec![[0.0, 0.0], [5.0, 0.0], [0.0, 5.0]],
+                    kind: PictureZoneKind::Text,
+                },
+            ]
+        );
+        let more = Args::new(
+            &json!({"page": "0", "add_picture_zones": [{"rect": [1, 1, 1, 1], "kind": "picture"}]}),
+            tool,
+        )
+        .and_then(|a| page_settings(&a, o.clone()))
+        .unwrap();
+        assert_eq!(more.picture_zones.len(), 3);
+        for bad in [
+            json!({"rect": [1, 1, 1, 1], "kind": "photo"}),
+            json!({"rect": [1, 1, 0, 1]}),
+            json!({"polygon": [[0, 0], [1, 1]]}),
+        ] {
+            assert!(set(json!({"page": "0", "picture_zones": [bad]})).is_err());
+        }
+        assert!(
+            set(json!({"page": "0", "picture_zones": null}))
+                .unwrap()
+                .picture_zones
+                .is_empty()
+        );
     }
 
     #[test]

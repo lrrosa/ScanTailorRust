@@ -46,7 +46,7 @@ the exported PDF searchable, [Tesseract](#searchable-pdfs-ocr) must be installed
 
 | Crate | Contents |
 |---|---|
-| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), the output filters of scantailor-experimental, dewarping (the text line tracer, the distortion model and the raster dewarper of ScanTailor's `dewarping/`), skew finder, polynomial background surfaces |
+| `crates/imageproc` | Image primitives ported from upstream's `imageproc/`: binary and gray images, morphology, seed fill, connected components, the threshold methods (upstream's nine, and 16 from scantailor-experimental with its Gaussian blur), despeckling (upstream's, and ScanTailor OCR's), the output filters of scantailor-experimental, dewarping (the text line tracer, the distortion model and the raster dewarper of ScanTailor's `dewarping/`), the picture detection of the mixed mode, skew finder, polynomial background surfaces |
 | `crates/gpu` | wgpu compute shaders: affine warps (gray and RGB), illumination normalization, local thresholds (Sauvola, Wolf, Bradley) |
 | `crates/core` | The pipeline stages, the project model (JSON), image I/O with resolution, the CPU/GPU dispatcher, previews |
 | `crates/gui` | The `scantailor-gui` binary ([egui](https://github.com/emilk/egui)) |
@@ -85,8 +85,10 @@ The stages are the ones of ScanTailor:
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
-   [despeckling](#despeckling)) or color/grayscale (white margins, illumination normalization, which also
-   turns cream or yellowed paper white, and leaves dark pages such as covers alone), written as
+   [despeckling](#despeckling)), color/grayscale (white margins, illumination normalization, which also
+   turns cream or yellowed paper white, and leaves dark pages such as covers alone) or
+   [mixed](#mixed-pages-and-picture-zones) (the text in black and white, the pictures found on
+   the page in color or gray, picture zones adding or taking away some), written as
    TIFF (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages;
    bilevel pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled
    with white or another color (stains, punch holes, stamps). The automatic color mode
@@ -400,6 +402,8 @@ others). Additions:
 | `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
 | `--dewarping off\|auto\|trapezoid` | [Dewarping](#dewarping) of every page: `auto` straightens lines of text curved near the spine (pages whose lines are straight stay as they are), `trapezoid` the lines of a page photographed at an angle (default off) |
 | `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
+| `--picture-shape free\|rectangular\|off` | The pictures of [mixed pages](#mixed-pages-and-picture-zones): their outline (default), the box around each, or none found (only the picture zones of a project) |
+| `--higher-picture-sensitivity` | Mixed pages: find pictures with fainter tones too |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
 | `--pdf-bilevel-compression jbig2\|g4` | How black-and-white pages go in the PDF, both lossless (default [JBIG2](#lossless-jbig2)) |
@@ -443,15 +447,18 @@ content, whatever the detection finds), `blank` (no content, whatever the detect
 sheet of another size; `true` matches it when the option is off), `color_mode`,
 `threshold_adjustment`, `normalize_illumination` (`true` or `false` for this color or grayscale
 page, whatever the option says; `true` whitens its margins too), `dewarping` (`off`, `auto` or
-`trapezoid`, whatever the option says) and `fill_zones` (areas filled
+`trapezoid`, whatever the option says), `fill_zones` (areas filled
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
-color is left out, in pixels of the deskewed page like `content_box`). A project that uses
+color is left out, in pixels of the deskewed page like `content_box`) and `picture_zones` (areas
+of a [mixed page](#mixed-pages-and-picture-zones) kept as pictures or written in black and
+white: `{"polygon": [[x, y], ...], "kind": "text"}`, a picture when the kind is left out). A project that uses
 `full_page`, `match_layout` or `normalize_illumination` on a page is saved as version 4, which
 earlier versions refuse to open, as they would drop these settings; one with
 [output filters](#output-filters) that are on (`options.output.filters`:
 `[{"filter": "knn", "coef": 0.5, "size": 7}, ...]`) as version 5; one that
 [dewarps](#dewarping) pages (`options.output.dewarping` and `depth_perception`, or `dewarping` on
-a page) as version 6. `options.content.padding`
+a page) as version 6; one with picture zones, or another `options.output.picture_shape` or
+`higher_picture_sensitivity`, as version 7. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
@@ -620,10 +627,10 @@ Not ported yet:
   the blocks of content stand for the text;
 - the automatic alignment (`HAUTO`, `VAUTO`), and the page detection that limits the content to
   the paper and makes the page the size of the paper;
-- manual and marginal [dewarping](#dewarping), and picture zones (so the mixed mode is rendered
-  as color/grayscale);
-- fill zones drawn as polygons in the GUI (it draws rectangles; polygons come from the project
-  file or the MCP server), and fill colors picked from the page;
+- manual and marginal [dewarping](#dewarping);
+- fill zones and picture zones drawn as polygons in the GUI (it draws rectangles; polygons come
+  from the project file or the MCP server), the automatic picture zones shown in the GUI to be
+  edited, and fill colors picked from the page;
 - `--start-filter` / `--end-filter`.
 
 Differences:
@@ -723,8 +730,8 @@ Spectre's (`LeptonicaDetector`), in Rust, with the parts of Leptonica it uses:
   white-balanced against the paper and looked at again, so that the tint does not count.
 - Otherwise its gray, with the background evened out, is looked at. A page that is not mostly
   paper and ink, or whose tones are spread over it, is **grayscale**: written as color/grayscale,
-  in gray. A document with areas of continuous tone is **mixed**: rendered as color/grayscale with
-  white margins, in gray, until picture zones are ported. Other documents are **black and
+  in gray. A document with areas of continuous tone is **mixed**: its text in black and white,
+  its [pictures](#mixed-pages-and-picture-zones) in gray. Other documents are **black and
   white**.
 - The areas of continuous tone are found in 81 overlapping tiles of a fifth of the page, as in
   Spectre, and, an addition, as areas of 1% of the page or more where no pixel within about a
@@ -859,6 +866,33 @@ The port differs from ScanTailor in a few points:
 Lines that start with capitals or ascenders ("The") are traced a little high there, as in
 ScanTailor, which can leave the start of the lines near the top and bottom of a page a fraction
 of a millimeter off. Tracing and dewarping add about 0.3 s to a page at 600 DPI.
+
+### Mixed pages and picture zones
+
+The mixed color mode is ScanTailor's: the text of the page is binarized as on a black-and-white
+page, and its pictures are kept in color or gray, as on a color page (their illumination evened
+out only when the color options ask for it). The pictures are found as in ScanTailor
+(`detectPictures`, on a copy of the page at 300 DPI): the gray gradient of the page, its small
+dark areas (the strokes of letters) filled by a reconstruction, inverted, its holes filled; what
+stays light is a picture. The option `picture_shape` (in the GUI, Pictures in the output panel;
+`--picture-shape` on the command line) keeps their outline (`free`, the default), makes each the
+box around it, pictures closer than 16 pixels in one box (`rectangular`), or finds none (`off`);
+`higher_picture_sensitivity` (Fainter pictures too) finds pictures with fainter tones too.
+
+Picture zones, set on a page, add a picture the detection missed or cut (kind `picture`) or take
+away text it took for one (kind `text`): pictures are added first, then text areas taken away,
+and nothing outside the content box is a picture. In the GUI they are drawn on the output like
+the fill zones, with Ctrl and a drag, after choosing what a drag adds in the output panel
+(magenta outlines for pictures, orange for text); in the MCP server they are `set_page`'s
+`picture_zones` and `add_picture_zones`. In the pictures, black and white are made 1 and 254
+(`reserveBlackAndWhite`), so that the pure black and white of the page are its text and paper.
+
+Unlike ScanTailor, a mixed page on which no picture is found is written in black and white, as a
+bilevel file, which is smaller and goes in a PDF as [JBIG2](#lossless-jbig2). Finding the
+pictures adds about 0.5 s to a page at 600 DPI; a page with pictures is rendered twice, in black
+and white and in color. The modes of ScanTailor Advanced that find pictures with a sensitivity
+setting for their boxes, and the layers of its zones (foreground and background), are not
+ported.
 
 ### PDF and multi-page TIFF input
 

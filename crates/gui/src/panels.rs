@@ -5,7 +5,7 @@ use scantailor_core::{
     ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, DewarpMode, Dpi, Filter, FilterSetting,
     HAlign, LayoutDirection, LayoutType, Margins, Orientation, OrientationSource, OutputFormat,
     OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression, PdfOptions,
-    SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    PictureShape, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
 };
 
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use scantailor_core::ocr;
 use scantailor_core::pdf::write::DEFAULT_OCR_LANGUAGES;
 use scantailor_core::stages::color::PageColors;
 
-use crate::doc::Doc;
+use crate::doc::{Doc, ZoneTool};
 use crate::i18n::{self, tr, trc, trn};
 use crate::stage::Stage;
 
@@ -782,6 +782,22 @@ fn color_name(c: ColorMode) -> &'static str {
     }
 }
 
+fn zone_tool_name(t: ZoneTool) -> &'static str {
+    match t {
+        ZoneTool::Fill => tr!("An area filled with white"),
+        ZoneTool::Picture => tr!("A picture"),
+        ZoneTool::Text => tr!("An area of text"),
+    }
+}
+
+fn picture_shape_name(s: PictureShape) -> &'static str {
+    match s {
+        PictureShape::Free => tr!("Free shape"),
+        PictureShape::Rectangular => tr!("Rectangular"),
+        PictureShape::Off => tr!("Off"),
+    }
+}
+
 /// What the automatic color mode made of a page.
 fn colors_name(c: PageColors) -> &'static str {
     match c {
@@ -921,7 +937,9 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         ColorMode::Auto,
     ] {
         let radio = ui.radio_value(&mut color, c, color_name(c));
-        if c == ColorMode::Auto {
+        if c == ColorMode::Mixed {
+            radio.on_hover_text(tr!("Text in black and white, pictures in color or gray."));
+        } else if c == ColorMode::Auto {
             radio.on_hover_text(tr!(
                 "Chooses for each page from its colors: black and white for text, mixed for text \
                  with pictures, grayscale or color for the rest."
@@ -1049,11 +1067,35 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         "Areas filled with white (stains, holes, stamps): {count}",
         count = po.fill_zones.len()
     ));
+    ui.label(tr!(
+        "Pictures and areas of text (mixed pages): {count}",
+        count = po.picture_zones.len()
+    ));
+    ui.horizontal(|ui| {
+        ui.label(tr!("Ctrl+drag adds:"));
+        let tool = &mut doc.live.zone_tool;
+        ComboBox::from_id_salt("zone tool")
+            .selected_text(zone_tool_name(*tool))
+            .show_ui(ui, |ui| {
+                for t in [ZoneTool::Fill, ZoneTool::Picture, ZoneTool::Text] {
+                    ui.selectable_value(tool, t, zone_tool_name(t));
+                }
+            })
+            .response
+            .on_hover_text(tr!(
+                "Pictures and areas of text count on mixed pages: a picture is kept in color or \
+                 gray, an area of text is written in black and white, whatever is found there."
+            ));
+    });
     ui.small(tr!(
         "Hold Ctrl and drag on the page to add one; right click one to remove it."
     ));
-    if !po.fill_zones.is_empty() && ui.button(tr!("Remove the areas of this page")).clicked() {
-        doc.update_page(id, |o| o.fill_zones.clear());
+    let any = !po.fill_zones.is_empty() || !po.picture_zones.is_empty();
+    if any && ui.button(tr!("Remove the areas of this page")).clicked() {
+        doc.update_page(id, |o| {
+            o.fill_zones.clear();
+            o.picture_zones.clear();
+        });
     }
 
     section(ui, tr!("All pages"));
@@ -1146,6 +1188,34 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             "How deep the curve of a dewarped page is taken to be: more when pages come out too \
              narrow in the middle, less when too wide."
         ));
+        ui.end_row();
+        ui.label(tr!("Pictures:"));
+        ComboBox::from_id_salt("picture shape")
+            .selected_text(picture_shape_name(o.picture_shape))
+            .show_ui(ui, |ui| {
+                for s in [
+                    PictureShape::Free,
+                    PictureShape::Rectangular,
+                    PictureShape::Off,
+                ] {
+                    ui.selectable_value(&mut o.picture_shape, s, picture_shape_name(s));
+                }
+            })
+            .response
+            .on_hover_text(tr!(
+                "The pictures that mixed pages keep in color or gray: their outline as found, \
+                 the box around each, or none (only the areas drawn on a page)."
+            ));
+        ui.end_row();
+        ui.label("");
+        ui.add_enabled(
+            o.picture_shape != PictureShape::Off,
+            egui::Checkbox::new(
+                &mut o.higher_picture_sensitivity,
+                tr!("Fainter pictures too"),
+            ),
+        )
+        .on_hover_text(tr!("Mixed pages: find pictures with fainter tones too."));
         ui.end_row();
     });
     ui.checkbox(&mut o.white_margins, tr!("White margins (color pages)"));

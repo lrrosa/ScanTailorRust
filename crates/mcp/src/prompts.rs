@@ -177,6 +177,8 @@ number) rather than guessing a new box;
 - blank: true for a page without content (it is written blank, the size of the others);
 - rotation: the deskew angle in degrees clockwise, 0 for none;
 - fill_zones: white (or another color) over stains, punch holes and stamps;
+- picture_zones: on a mixed page, a picture the detection missed or cut (kind picture), or \
+text it took for a picture (kind text);
 - set_image for an image's orientation, layout or split line.
 When many pages share the same mistake, change a project option with set_options instead \
 (content.detection cautious, normal or aggressive; layout; deskew.max_angle), before the \
@@ -187,7 +189,10 @@ After the corrections, preview_sheet with pages set to the corrected pages, to c
 const OUTPUT: &str = "\
 Pages are written in black and white by default, which suits text. Photographs, halftone \
 pictures, color covers and maps look better as color_grayscale: set color_mode on those pages \
-with set_pages (image.color in get_page tells whether a scan has color at all), or let \
+with set_pages (image.color in get_page tells whether a scan has color at all); text with \
+pictures as mixed, which writes the text in black and white and keeps the pictures it finds \
+(check them with preview_page: picture_zones with set_pages add a picture it missed or take \
+away text it took for one; output.picture_shape rectangular makes them boxes); or let \
 color_mode auto choose for each page from its colors (process tells what it chose in colors; \
 correct a page it got wrong with set_pages). For color pages \
 on paper that should look white, set_options output white_margins and normalize_illumination; \

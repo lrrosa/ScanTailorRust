@@ -122,6 +122,18 @@ pub struct Batch {
     pub started: Instant,
 }
 
+/// What a drag with Ctrl held draws on the output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ZoneTool {
+    /// An area filled with white (a fill zone).
+    #[default]
+    Fill,
+    /// A picture zone of a mixed page.
+    Picture,
+    /// An area of a mixed page written in black and white (a picture zone of text).
+    Text,
+}
+
 /// Values being dragged in the main view, not committed yet.
 #[derive(Default)]
 pub struct Live {
@@ -134,7 +146,9 @@ pub struct Live {
     pub content: Option<(PageId, scantailor_core::imageproc::RectF)>,
     /// The content box when its drag started.
     pub content_base: Option<scantailor_core::imageproc::RectF>,
-    /// A fill zone being drawn: its corners in deskewed page pixels.
+    /// What a drag with Ctrl held draws.
+    pub zone_tool: ZoneTool,
+    /// A zone being drawn: its corners in deskewed page pixels.
     pub fill: Option<(
         PageId,
         scantailor_core::imageproc::PointF,

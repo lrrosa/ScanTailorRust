@@ -245,7 +245,8 @@ pub enum ColorMode {
     #[default]
     BlackAndWhite,
     ColorGrayscale,
-    /// Not implemented yet (needs picture zone detection); rendered as `ColorGrayscale`.
+    /// Text in black and white, pictures in color or gray: the pictures are found on the page
+    /// ([`OutputOptions::picture_shape`]), and the picture zones of a page add or take away some.
     Mixed,
     /// Chosen for each page from its colors ([`crate::stages::color`]): black and white for
     /// text, mixed for text with pictures, color or grayscale for the rest, written in gray when
@@ -295,6 +296,60 @@ impl DewarpMode {
     }
 }
 
+/// The shape of the pictures the mixed color mode finds on a page (`PictureShapeOptions`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureShape {
+    /// The outline of each picture as it is found.
+    #[default]
+    Free,
+    /// Each picture made the box around it, and pictures close to each other one box.
+    Rectangular,
+    /// None found: only the picture zones of a page are pictures.
+    Off,
+}
+
+impl PictureShape {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "free" | "freeform" | "free_shape" => Some(Self::Free),
+            "rectangular" | "rectangle" | "rect" => Some(Self::Rectangular),
+            "off" | "none" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    pub fn is_free(&self) -> bool {
+        *self == Self::Free
+    }
+}
+
+/// What a picture zone of a page makes of its area in the mixed color mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureZoneKind {
+    /// A picture, kept in color or gray, whatever is found there.
+    #[default]
+    Picture,
+    /// No picture: black and white, whatever is found there. Taken away after the pictures are
+    /// added.
+    Text,
+}
+
+impl PictureZoneKind {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "picture" | "image" | "photo" => Some(Self::Picture),
+            "text" | "no_picture" | "black_and_white" | "bw" => Some(Self::Text),
+            _ => None,
+        }
+    }
+
+    pub fn is_picture(&self) -> bool {
+        *self == Self::Picture
+    }
+}
+
 /// How deep the curve of a dewarped page is taken to be, by default (`DepthPerception`).
 pub const DEFAULT_DEPTH_PERCEPTION: f64 = 2.0;
 /// The range of the depth perception.
@@ -335,6 +390,13 @@ pub struct OutputOptions {
     /// that comes out too narrow in the middle wants more.
     #[serde(skip_serializing_if = "is_default_depth")]
     pub depth_perception: f64,
+    /// The shape of the pictures found on the pages in the mixed color mode (and the automatic
+    /// one, on a page it makes mixed). Left out of the stamps of the other pages.
+    #[serde(skip_serializing_if = "PictureShape::is_free")]
+    pub picture_shape: PictureShape,
+    /// Pictures with fainter tones are found too ("higher search sensitivity").
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub higher_picture_sensitivity: bool,
 }
 
 impl Default for OutputOptions {
@@ -351,6 +413,8 @@ impl Default for OutputOptions {
             filters: Vec::new(),
             dewarping: DewarpMode::Off,
             depth_perception: DEFAULT_DEPTH_PERCEPTION,
+            picture_shape: PictureShape::Free,
+            higher_picture_sensitivity: false,
         }
     }
 }

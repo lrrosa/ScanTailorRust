@@ -21,7 +21,8 @@ pub use io::{Dpi, InputImage, OutputFormat, OutputImage, SourceImage, TiffCompre
 pub use params::{
     AccelMode, ColorMode, ContentOptions, DEFAULT_DEPTH_PERCEPTION, DEPTH_PERCEPTION_RANGE,
     DeskewOptions, DewarpMode, HAlign, LayoutDirection, LayoutOptions, LayoutType, Margins, Mode,
-    Orientation, OutputOptions, ProcessingOptions, ThresholdSettings, VAlign,
+    Orientation, OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions,
+    ThresholdSettings, VAlign,
 };
 pub use pdf::write::{PdfBilevelCompression, PdfImageCompression, PdfOptions, PdfReport, PdfStep};
 pub use project::{

@@ -1153,3 +1153,42 @@ msgstr "Дълбочина:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Колко дълбока се приема извивката на изправяната страница: повече, когато страниците излизат твърде тесни в средата, по-малко, когато са твърде широки."
+
+msgid "A picture"
+msgstr "Изображение"
+
+msgid "An area filled with white"
+msgstr "Област, запълнена с бяло"
+
+msgid "An area of text"
+msgstr "Област с текст"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+влачене добавя:"
+
+msgid "Fainter pictures too"
+msgstr "И по-бледи изображения"
+
+msgid "Free shape"
+msgstr "Свободна форма"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Смесени страници: намира и изображения с по-бледи тонове."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Изображения и области с текст (смесени страници): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Изображенията и областите с текст важат за смесените страници: изображението се запазва в цвят или сиво, областта с текст се записва в черно-бяло, каквото и да се намери там."
+
+msgid "Pictures:"
+msgstr "Изображения:"
+
+msgid "Rectangular"
+msgstr "Правоъгълна"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Текстът в черно-бяло, изображенията в цвят или сиво."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Изображенията, които смесените страници запазват в цвят или сиво: очертанието им, както е намерено, правоъгълникът около всяко или никакви (само областите, начертани на страница)."

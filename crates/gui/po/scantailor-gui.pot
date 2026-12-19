@@ -1180,6 +1180,26 @@ msgid "Automatic"
 msgstr ""
 
 #: panels.rs
+msgid "An area filled with white"
+msgstr ""
+
+#: panels.rs
+msgid "A picture"
+msgstr ""
+
+#: panels.rs
+msgid "An area of text"
+msgstr ""
+
+#: panels.rs
+msgid "Free shape"
+msgstr ""
+
+#: panels.rs
+msgid "Rectangular"
+msgstr ""
+
+#: panels.rs
 msgid "black and white"
 msgstr ""
 
@@ -1217,6 +1237,10 @@ msgstr ""
 
 #: panels.rs
 msgid "None"
+msgstr ""
+
+#: panels.rs
+msgid "Text in black and white, pictures in color or gray."
 msgstr ""
 
 #: panels.rs
@@ -1276,6 +1300,18 @@ msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr ""
 
 #: panels.rs
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr ""
+
+#: panels.rs
+msgid "Ctrl+drag adds:"
+msgstr ""
+
+#: panels.rs
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr ""
+
+#: panels.rs
 msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
 msgstr ""
 
@@ -1317,6 +1353,22 @@ msgstr ""
 
 #: panels.rs
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr ""
+
+#: panels.rs
+msgid "Pictures:"
+msgstr ""
+
+#: panels.rs
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr ""
+
+#: panels.rs
+msgid "Fainter pictures too"
+msgstr ""
+
+#: panels.rs
+msgid "Mixed pages: find pictures with fainter tones too."
 msgstr ""
 
 #: panels.rs

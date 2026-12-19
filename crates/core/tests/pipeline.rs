@@ -798,6 +798,30 @@ fn only_changed_pages_are_written_again() {
     let report = project.process(&accel, Some(&[a_right]), true, 1);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(status(&project, a_right), OutputStatus::UpToDate);
+
+    // The pictures change only a page that may be mixed: their shape and a picture zone leave a
+    // black-and-white page as it is, and write a mixed one again, with a picture in the zone.
+    let mut shape = project.options.clone();
+    shape.output.picture_shape = PictureShape::Rectangular;
+    project.set_options(shape);
+    assert!(all_up_to_date(&project));
+    let c = project.plan_for(a_right).unwrap().content;
+    let mut o = project.page_overrides(a_right);
+    o.picture_zones
+        .push(scantailor_core::project::PictureZone::rect(
+            [c.x, c.y, c.w / 2.0, c.h / 2.0],
+            PictureZoneKind::Picture,
+        ));
+    project.set_page_overrides(a_right, o.clone()).unwrap();
+    assert_eq!(status(&project, a_right), OutputStatus::UpToDate);
+    o.color_mode = Some(ColorMode::Mixed);
+    project.set_page_overrides(a_right, o).unwrap();
+    assert_eq!(status(&project, a_right), OutputStatus::Outdated);
+    let report = project.process(&accel, Some(&[a_right]), true, 1);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.outputs[0].kind, "grayscale");
+    assert_eq!(status(&project, a_right), OutputStatus::UpToDate);
+    options.output.picture_shape = PictureShape::Rectangular;
     options.output.filters[0].coef = 0.5;
     project.set_options(options);
     assert_eq!(

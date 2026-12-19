@@ -16,6 +16,7 @@ pub mod geom;
 pub mod gray;
 pub mod influence;
 pub mod morphology;
+pub mod pictures;
 pub mod polynomial;
 pub mod rasterize;
 pub mod reduce;

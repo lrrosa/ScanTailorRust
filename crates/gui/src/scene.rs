@@ -18,6 +18,8 @@ pub const CONTENT: Color32 = Color32::from_rgb(230, 40, 40);
 pub const PAGE_RECT: Color32 = Color32::from_rgb(20, 170, 60);
 pub const SPLIT: Color32 = Color32::from_rgb(30, 110, 255);
 pub const FILL_ZONE: Color32 = Color32::from_rgb(0, 160, 220);
+pub const PICTURE_ZONE: Color32 = Color32::from_rgb(200, 40, 200);
+pub const TEXT_ZONE: Color32 = Color32::from_rgb(230, 140, 0);
 
 pub struct Scene {
     /// Bounds of what is shown, in scene coordinates.

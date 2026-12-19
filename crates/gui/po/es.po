@@ -1150,3 +1150,42 @@ msgstr "Profundidad:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Qué tan profunda se considera la curva de una página enderezada: más cuando las páginas salen demasiado estrechas en el centro, menos cuando salen demasiado anchas."
+
+msgid "A picture"
+msgstr "Una imagen"
+
+msgid "An area filled with white"
+msgstr "Una zona rellena de blanco"
+
+msgid "An area of text"
+msgstr "Una zona de texto"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+arrastrar añade:"
+
+msgid "Fainter pictures too"
+msgstr "También imágenes más tenues"
+
+msgid "Free shape"
+msgstr "Forma libre"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Páginas mixtas: encontrar también imágenes de tonos más tenues."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Imágenes y zonas de texto (páginas mixtas): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Las imágenes y las zonas de texto cuentan en las páginas mixtas: una imagen se conserva en color o gris, una zona de texto se escribe en blanco y negro, se encuentre lo que se encuentre allí."
+
+msgid "Pictures:"
+msgstr "Imágenes:"
+
+msgid "Rectangular"
+msgstr "Rectangular"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "El texto en blanco y negro, las imágenes en color o gris."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Las imágenes que las páginas mixtas conservan en color o gris: su contorno tal como se encuentra, el rectángulo alrededor de cada una, o ninguna (solo las zonas dibujadas en una página)."

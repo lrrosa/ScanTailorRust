@@ -1128,3 +1128,42 @@ msgstr "深度："
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "去弯曲页面的弯曲深度：页面中间显得过窄时调大，过宽时调小。"
+
+msgid "A picture"
+msgstr "图片"
+
+msgid "An area filled with white"
+msgstr "填充白色的区域"
+
+msgid "An area of text"
+msgstr "文字区域"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+拖动添加："
+
+msgid "Fainter pictures too"
+msgstr "也找较淡的图片"
+
+msgid "Free shape"
+msgstr "自由形状"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "混合页面：也查找色调较淡的图片。"
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "图片和文字区域（混合页面）：{count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "图片和文字区域在混合页面上生效：图片保留彩色或灰度，文字区域以黑白写出，无论在那里找到什么。"
+
+msgid "Pictures:"
+msgstr "图片："
+
+msgid "Rectangular"
+msgstr "矩形"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "文字为黑白，图片为彩色或灰度。"
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "混合页面以彩色或灰度保留的图片：按找到的轮廓、每张图片外的矩形，或不找（只有在页面上画出的区域）。"

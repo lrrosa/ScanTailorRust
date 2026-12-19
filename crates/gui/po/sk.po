@@ -1170,3 +1170,42 @@ msgstr "Hĺbka:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Aké hlboké je prehnutie vyrovnávanej stránky: viac, keď stránky vychádzajú v strede príliš úzke, menej, keď príliš široké."
+
+msgid "A picture"
+msgstr "Obrázok"
+
+msgid "An area filled with white"
+msgstr "Oblasť vyplnená bielou"
+
+msgid "An area of text"
+msgstr "Oblasť textu"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+ťahanie pridá:"
+
+msgid "Fainter pictures too"
+msgstr "Aj slabšie obrázky"
+
+msgid "Free shape"
+msgstr "Voľný tvar"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Zmiešané strany: nájsť aj obrázky so slabšími tónmi."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Obrázky a oblasti textu (zmiešané strany): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Obrázky a oblasti textu platia na zmiešaných stranách: obrázok zostane farebný alebo sivý, oblasť textu sa zapíše čiernobielo, nech sa tam nájde čokoľvek."
+
+msgid "Pictures:"
+msgstr "Obrázky:"
+
+msgid "Rectangular"
+msgstr "Obdĺžnikový"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Text čiernobielo, obrázky farebne alebo sivo."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Obrázky, ktoré zmiešané strany ponechajú farebné alebo sivé: ich obrys, ako bol nájdený, obdĺžnik okolo každého, alebo žiadne (len oblasti nakreslené na strane)."

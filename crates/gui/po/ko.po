@@ -1128,3 +1128,42 @@ msgstr "깊이:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "왜곡 보정할 페이지의 휘어진 깊이: 페이지 가운데가 너무 좁게 나오면 크게, 너무 넓게 나오면 작게 합니다."
+
+msgid "A picture"
+msgstr "그림"
+
+msgid "An area filled with white"
+msgstr "흰색으로 채운 영역"
+
+msgid "An area of text"
+msgstr "텍스트 영역"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+드래그로 추가:"
+
+msgid "Fainter pictures too"
+msgstr "옅은 그림도"
+
+msgid "Free shape"
+msgstr "자유 모양"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "혼합 페이지: 톤이 옅은 그림도 찾습니다."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "그림과 텍스트 영역 (혼합 페이지): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "그림과 텍스트 영역은 혼합 페이지에서 적용됩니다: 그림은 컬러 또는 회색으로 유지되고, 텍스트 영역은 흑백으로 기록됩니다. 그곳에서 무엇이 발견되든 마찬가지입니다."
+
+msgid "Pictures:"
+msgstr "그림:"
+
+msgid "Rectangular"
+msgstr "사각형"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "텍스트는 흑백, 그림은 컬러 또는 회색."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "혼합 페이지가 컬러 또는 회색으로 유지하는 그림: 발견된 그대로의 윤곽, 각 그림을 둘러싼 사각형, 또는 없음 (페이지에 그린 영역만)."

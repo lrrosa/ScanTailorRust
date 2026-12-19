@@ -1170,3 +1170,42 @@ msgstr "Глубина:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Насколько глубоким считается изгиб выпрямляемой страницы: больше, если страницы выходят слишком узкими посередине, меньше — если слишком широкими."
+
+msgid "A picture"
+msgstr "Изображение"
+
+msgid "An area filled with white"
+msgstr "Область, залитая белым"
+
+msgid "An area of text"
+msgstr "Область текста"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+перетаскивание добавляет:"
+
+msgid "Fainter pictures too"
+msgstr "И более бледные изображения"
+
+msgid "Free shape"
+msgstr "Свободная форма"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Смешанные страницы: находить и изображения с более бледными тонами."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Изображения и области текста (смешанные страницы): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Изображения и области текста действуют на смешанных страницах: изображение остаётся цветным или серым, область текста записывается чёрно-белой, что бы там ни было найдено."
+
+msgid "Pictures:"
+msgstr "Изображения:"
+
+msgid "Rectangular"
+msgstr "Прямоугольная"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Текст чёрно-белый, изображения цветные или серые."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Изображения, которые смешанные страницы оставляют цветными или серыми: их контур, как он найден, прямоугольник вокруг каждого или никаких (только области, нарисованные на странице)."

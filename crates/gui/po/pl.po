@@ -1169,3 +1169,42 @@ msgstr "Głębokość:"
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "Jak głębokie jest przyjmowane wygięcie prostowanej strony: więcej, gdy strony wychodzą zbyt wąskie pośrodku, mniej, gdy zbyt szerokie."
+
+msgid "A picture"
+msgstr "Obraz"
+
+msgid "An area filled with white"
+msgstr "Obszar wypełniony bielą"
+
+msgid "An area of text"
+msgstr "Obszar tekstu"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+przeciągnięcie dodaje:"
+
+msgid "Fainter pictures too"
+msgstr "Także bledsze obrazy"
+
+msgid "Free shape"
+msgstr "Dowolny kształt"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "Strony mieszane: znajduj także obrazy o bledszych tonach."
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "Obrazy i obszary tekstu (strony mieszane): {count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "Obrazy i obszary tekstu działają na stronach mieszanych: obraz pozostaje w kolorze lub szarości, obszar tekstu jest zapisywany w czerni i bieli, cokolwiek się tam znajdzie."
+
+msgid "Pictures:"
+msgstr "Obrazy:"
+
+msgid "Rectangular"
+msgstr "Prostokątny"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "Tekst w czerni i bieli, obrazy w kolorze lub szarości."
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "Obrazy, które strony mieszane zachowują w kolorze lub szarości: ich kontur taki, jak znaleziony, prostokąt wokół każdego lub żadne (tylko obszary narysowane na stronie)."

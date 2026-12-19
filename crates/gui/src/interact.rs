@@ -6,12 +6,12 @@ use eframe::egui::{
     vec2,
 };
 use scantailor_core::imageproc::{PointF, RectF};
-use scantailor_core::project::FillZone;
-use scantailor_core::{CutLine, PageId, SplitLayout};
+use scantailor_core::project::{FillZone, PictureZone};
+use scantailor_core::{CutLine, PageId, PictureZoneKind, SplitLayout};
 
-use crate::doc::Doc;
+use crate::doc::{Doc, ZoneTool};
 use crate::i18n::{self, tr};
-use crate::scene::{self, CONTENT, FILL_ZONE, SPLIT, Scene};
+use crate::scene::{self, CONTENT, FILL_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE};
 use crate::stage::Stage;
 use crate::view::Xf;
 use crate::worker::Workers;
@@ -501,41 +501,67 @@ fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, w
     } else if ready.is_none_or(|p| p.tex.is_none() || p.is_pending()) {
         badge(&painter, viewport, tr!("Rendering…"));
     }
-    fill_zones(ui, doc, &painter, xf, viewport);
+    zones(ui, doc, &painter, xf, viewport);
 }
 
-/// The fill zones of the current page: drawn, removed with a right click, and a new one drawn
-/// by dragging with Ctrl held.
-fn fill_zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rect) {
+/// The color a zone is drawn in.
+fn zone_color(tool: ZoneTool) -> Color32 {
+    match tool {
+        ZoneTool::Fill => FILL_ZONE,
+        ZoneTool::Picture => PICTURE_ZONE,
+        ZoneTool::Text => TEXT_ZONE,
+    }
+}
+
+/// The fill zones and the picture zones of the current page: drawn, removed with a right click,
+/// and a new one drawn by dragging with Ctrl held (of the kind of `doc.live.zone_tool`).
+fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rect) {
     let id = doc.current;
     let Some(plan) = doc.plan(id) else { return };
     // Deskewed page pixels -> scene (the page rect starts at 0, 0).
     let (ox, oy) = (plan.page_rect.x, plan.page_rect.y);
     let to_screen = |x: f64, y: f64| xf.pos(PointF::new(x - ox, y - oy));
-    let zones = doc.project.page_overrides(id).fill_zones;
+    let po = doc.project.page_overrides(id);
+    // (fill zone?, index, polygon, color)
+    let fills = po
+        .fill_zones
+        .iter()
+        .enumerate()
+        .map(|(n, z)| (true, n, &z.polygon, FILL_ZONE));
+    let pictures = po.picture_zones.iter().enumerate().map(|(n, z)| {
+        let tool = match z.kind {
+            PictureZoneKind::Picture => ZoneTool::Picture,
+            PictureZoneKind::Text => ZoneTool::Text,
+        };
+        (false, n, &z.polygon, zone_color(tool))
+    });
     let mut remove = None;
-    for (n, z) in zones.iter().enumerate() {
-        let pts: Vec<Pos2> = z.polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
-        let stroke = Stroke::new(1.5, FILL_ZONE);
-        painter.add(egui::Shape::closed_line(pts.clone(), stroke));
+    for (fill, n, polygon, color) in fills.chain(pictures) {
+        let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
+        painter.add(egui::Shape::closed_line(
+            pts.clone(),
+            Stroke::new(1.5, color),
+        ));
         let bounds = Rect::from_points(&pts).intersect(viewport);
         if !bounds.is_positive() {
             continue;
         }
         let resp = ui
-            .interact(bounds, Id::unique(("fill zone", id, n)), Sense::click())
+            .interact(bounds, Id::unique(("zone", id, fill, n)), Sense::click())
             .on_hover_text(tr!("Right click to remove this area"));
         resp.context_menu(|ui| {
             if ui.button(tr!("Remove this area")).clicked() {
-                remove = Some(n);
+                remove = Some((fill, n));
                 ui.close();
             }
         });
     }
-    if let Some(n) = remove {
+    if let Some((fill, n)) = remove {
         doc.update_page(id, |o| {
-            if n < o.fill_zones.len() {
+            if fill && n < o.fill_zones.len() {
                 o.fill_zones.remove(n);
+            } else if !fill && n < o.picture_zones.len() {
+                o.picture_zones.remove(n);
             }
         });
     }
@@ -566,11 +592,16 @@ fn fill_zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport
             return;
         }
         let r = Rect::from_two_pos(to_screen(a.x, a.y), to_screen(b.x, b.y));
+        let tool = doc.live.zone_tool;
+        let fill = match tool {
+            ZoneTool::Fill => Color32::from_white_alpha(120),
+            _ => Color32::TRANSPARENT,
+        };
         painter.rect(
             r,
             0.0,
-            Color32::from_white_alpha(120),
-            Stroke::new(1.5, FILL_ZONE),
+            fill,
+            Stroke::new(1.5, zone_color(tool)),
             StrokeKind::Middle,
         );
         if released || !down {
@@ -580,11 +611,15 @@ fn fill_zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport
                 .intersect(&page);
             // Less than about 2 screen pixels: a click, not an area.
             if zone.w * xf.scale >= 2.0 && zone.h * xf.scale >= 2.0 {
-                doc.update_page(id, |o| {
-                    o.fill_zones.push(FillZone::rect(
-                        [zone.x, zone.y, zone.w, zone.h],
-                        FillZone::WHITE,
-                    ));
+                let r = [zone.x, zone.y, zone.w, zone.h];
+                doc.update_page(id, |o| match tool {
+                    ZoneTool::Fill => o.fill_zones.push(FillZone::rect(r, FillZone::WHITE)),
+                    ZoneTool::Picture => o
+                        .picture_zones
+                        .push(PictureZone::rect(r, PictureZoneKind::Picture)),
+                    ZoneTool::Text => o
+                        .picture_zones
+                        .push(PictureZone::rect(r, PictureZoneKind::Text)),
                 });
             }
         }
@@ -910,6 +945,26 @@ mod tests {
         assert!(((x2 - x) * xf.scale - 40.0).abs() < 1.0, "{zones:?}");
         assert!(((y2 - y) * xf.scale - 30.0).abs() < 1.0, "{zones:?}");
         assert_eq!(zones[0].color, FillZone::WHITE);
+
+        // With the picture tool, the same drag adds a picture zone.
+        f.doc.live.zone_tool = ZoneTool::Picture;
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::COMMAND)],
+        );
+        f.drag(
+            Stage::Output,
+            c + vec2(-60.0, -60.0),
+            c + vec2(-20.0, -30.0),
+        );
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::NONE)],
+        );
+        let o = f.doc.project.page_overrides(id);
+        assert_eq!(o.fill_zones.len(), 1);
+        assert_eq!(o.picture_zones.len(), 1, "{:?}", o.picture_zones);
+        assert_eq!(o.picture_zones[0].kind, PictureZoneKind::Picture);
     }
 
     #[test]

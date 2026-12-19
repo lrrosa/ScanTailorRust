@@ -1128,3 +1128,42 @@ msgstr "奥行き："
 
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
 msgstr "歪み補正するページの湾曲の深さ：ページの中央が狭くなりすぎる場合は大きく、広くなりすぎる場合は小さくします。"
+
+msgid "A picture"
+msgstr "画像"
+
+msgid "An area filled with white"
+msgstr "白で塗りつぶす領域"
+
+msgid "An area of text"
+msgstr "テキスト領域"
+
+msgid "Ctrl+drag adds:"
+msgstr "Ctrl+ドラッグで追加："
+
+msgid "Fainter pictures too"
+msgstr "淡い画像も"
+
+msgid "Free shape"
+msgstr "自由形状"
+
+msgid "Mixed pages: find pictures with fainter tones too."
+msgstr "ミックスのページ：淡い色調の画像も見つけます。"
+
+msgid "Pictures and areas of text (mixed pages): {count}"
+msgstr "画像とテキスト領域（ミックスのページ）：{count}"
+
+msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr "画像とテキスト領域はミックスのページで有効です：画像はカラーまたはグレーのまま残り、テキスト領域は白黒で書き出されます。そこで何が見つかっても同じです。"
+
+msgid "Pictures:"
+msgstr "画像："
+
+msgid "Rectangular"
+msgstr "長方形"
+
+msgid "Text in black and white, pictures in color or gray."
+msgstr "テキストは白黒、画像はカラーまたはグレー。"
+
+msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
+msgstr "ミックスのページがカラーまたはグレーで残す画像：見つかったままの輪郭、それぞれを囲む長方形、またはなし（ページに描いた領域のみ）。"

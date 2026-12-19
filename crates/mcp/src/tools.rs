@@ -525,9 +525,11 @@ fn page_settings() -> Value {
         },
         "color_mode": {
             "enum": ["black_and_white", "color_grayscale", "mixed", "auto", null],
-            "description": "Output mode of this page. auto chooses it from the colors of the \
-                page when it is written: black_and_white for text, mixed for text with \
-                pictures, color_grayscale for the rest (in gray when the page has no color)."
+            "description": "Output mode of this page. mixed: the text in black and white, the \
+                pictures in color or gray (picture_zones add or take away pictures). auto \
+                chooses it from the colors of the page when it is written: black_and_white for \
+                text, mixed for text with pictures, color_grayscale for the rest (in gray when \
+                the page has no color)."
         },
         "threshold_adjustment": {
             "type": ["integer", "null"],
@@ -557,6 +559,19 @@ fn page_settings() -> Value {
             "type": "array", "items": fill_zone_schema(),
             "description": "Areas added to the fill zones of the page (after fill_zones)."
         },
+        "picture_zones": {
+            "type": ["array", "null"], "items": picture_zone_schema(),
+            "description": "Mixed pages (color_mode mixed, or auto when it makes the page \
+                mixed): areas kept as pictures, in color or gray, or written in black and white \
+                as text, whatever the detection finds there; replacing those of the page, [] or \
+                null removes them. The pictures are added first, then the text areas taken \
+                away. Coordinates as for fill_zones; nothing outside the content box is a \
+                picture."
+        },
+        "add_picture_zones": {
+            "type": "array", "items": picture_zone_schema(),
+            "description": "Areas added to the picture zones of the page (after picture_zones)."
+        },
         "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
     })
 }
@@ -577,6 +592,27 @@ fn fill_zone_schema() -> Value {
             "color": {
                 "description": "white (default), black, \"#rrggbb\" or [r, g, b]. In black and \
                     white output, a light color fills with white and a dark one with black."
+            }
+        }
+    })
+}
+
+fn picture_zone_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "rect": {
+                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                "description": "[x, y, width, height]."
+            },
+            "polygon": {
+                "type": "array", "minItems": 3,
+                "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "description": "Corners [x, y]."
+            },
+            "kind": {
+                "enum": ["picture", "text"],
+                "description": "picture (default): kept in color or gray; text: black and white."
             }
         }
     })
@@ -766,7 +802,9 @@ fn options_schema() -> Value {
                 "properties": {
                     "color_mode": {
                         "enum": ["black_and_white", "color_grayscale", "mixed", "auto"],
-                        "description": "mixed is rendered like color_grayscale for now. auto \
+                        "description": "mixed: the text in black and white, the pictures \
+                            found on the page in color or gray (a page without pictures in \
+                            black and white). auto \
                             chooses the mode of each page from its colors when it is written \
                             (process tells which in colors): black_and_white for text, mixed \
                             for text with pictures, color_grayscale for the rest, in gray when \
@@ -797,6 +835,18 @@ fn options_schema() -> Value {
                         "description": "How deep the curve of a dewarped page is taken to be \
                             (default 2): more when pages come out too narrow in the middle, \
                             less when too wide."
+                    },
+                    "picture_shape": {
+                        "enum": ["free", "rectangular", "off"],
+                        "description": "The pictures of mixed pages (default free, their \
+                            outline as found). rectangular: the box around each, pictures close \
+                            to each other in one box. off: none found, only the picture_zones \
+                            of set_page are pictures."
+                    },
+                    "higher_picture_sensitivity": {
+                        "type": "boolean",
+                        "description": "Mixed pages: find pictures with fainter tones too \
+                            (default false)."
                     }
                 }
             },

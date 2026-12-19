@@ -25,12 +25,12 @@ use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
     ColorMode, DEFAULT_DEPTH_PERCEPTION, DewarpMode, LayoutType, Margins, Mode, Orientation,
-    OutputOptions, ProcessingOptions,
+    OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions,
 };
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
 use crate::stages::dewarp::DewarpJob;
-use crate::stages::output::RenderJob;
+use crate::stages::output::{PictureJob, RenderJob};
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
 
@@ -42,9 +42,12 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// named by their number in the document ([`ProjectImage::label`]). 4: settings of a page that
 /// version 3 does not know ([`PageOverrides::full_page`], [`PageOverrides::match_layout`],
 /// [`PageOverrides::normalize_illumination`]). 5: output filters that are on
-/// ([`crate::params::OutputOptions::filters`]). A project is written as the lowest version that
-/// holds what it has ([`Project::file_version`]), which older programs still read.
-pub const PROJECT_VERSION: u32 = 6;
+/// ([`crate::params::OutputOptions::filters`]). 6: dewarping
+/// ([`crate::params::OutputOptions::dewarping`], [`PageOverrides::dewarping`]). 7: picture zones
+/// ([`PageOverrides::picture_zones`]) and the options of the pictures of mixed pages. A project is
+/// written as the lowest version that holds what it has ([`Project::file_version`]), which older
+/// programs still read.
+pub const PROJECT_VERSION: u32 = 7;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -171,6 +174,10 @@ pub struct PageOverrides {
     /// The dewarping of this page ([`crate::params::OutputOptions::dewarping`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dewarping: Option<DewarpMode>,
+    /// Areas made pictures, or black and white, in the mixed color mode, in their order: the
+    /// pictures are added first, then the black and white areas taken away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picture_zones: Vec<PictureZone>,
 }
 
 /// An area of a page filled with a color in the output.
@@ -216,6 +223,40 @@ impl FillZone {
     }
 
     /// Whether the polygon has at least three corners, all finite.
+    pub fn is_valid(&self) -> bool {
+        self.polygon.len() >= 3 && self.polygon.iter().flatten().all(|v| v.is_finite())
+    }
+}
+
+/// An area of a page that the mixed color mode makes a picture, or black and white, whatever it
+/// finds there (the picture zones of the output stage).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PictureZone {
+    /// The corners `[x, y]` of the area in deskewed page pixels at the work resolution (like
+    /// `content_box`); at least three.
+    pub polygon: Vec<[f64; 2]>,
+    /// A picture by default.
+    #[serde(default, skip_serializing_if = "PictureZoneKind::is_picture")]
+    pub kind: PictureZoneKind,
+}
+
+impl PictureZone {
+    /// A rectangle `[x, y, width, height]`.
+    pub fn rect(r: [f64; 4], kind: PictureZoneKind) -> Self {
+        let [x, y, w, h] = r;
+        Self {
+            polygon: vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+            kind,
+        }
+    }
+
+    pub fn points(&self) -> Vec<PointF> {
+        self.polygon
+            .iter()
+            .map(|&[x, y]| PointF::new(x, y))
+            .collect()
+    }
+
     pub fn is_valid(&self) -> bool {
         self.polygon.len() >= 3 && self.polygon.iter().flatten().all(|v| v.is_finite())
     }
@@ -563,18 +604,26 @@ impl OutputFiles<'_> {
                 .map(|d| d.as_nanos());
             (len, time)
         });
-        // The filters that are on and the dewarping are in the job; a filter turned off, or the
-        // depth of a dewarping that is off, changes no file. Files written before the filters
-        // and the dewarping were ported keep their stamps.
+        // The filters that are on, the dewarping and the pictures of a mixed page are in the
+        // job; a filter turned off, the depth of a dewarping that is off, or the pictures of a
+        // page that is not mixed, change no file. Files written before the filters, the
+        // dewarping and the pictures were ported keep their stamps.
         let output = OutputOptions {
             filters: Vec::new(),
             dewarping: DewarpMode::Off,
             depth_perception: DEFAULT_DEPTH_PERCEPTION,
+            picture_shape: PictureShape::Free,
+            higher_picture_sensitivity: false,
             ..p.options.output.clone()
         };
         let text = format!(
             "{job:?}|{output:?}|{}|{input:?}",
             self.path(plan.id).display()
+        )
+        .replace(", pictures: None", "")
+        .replace(
+            ", picture_shape: Free, higher_picture_sensitivity: false",
+            "",
         )
         .replace(", dewarp: None", "")
         .replace(", dewarping: Off, depth_perception: 2.0", "")
@@ -806,13 +855,21 @@ impl Project {
             o.full_page || o.match_layout.is_some() || o.normalize_illumination.is_some()
         };
         let output = &self.options.output;
+        let pictures = !output.picture_shape.is_free()
+            || output.higher_picture_sensitivity
+            || self
+                .images
+                .iter()
+                .any(|i| i.pages.values().any(|o| !o.picture_zones.is_empty()));
         let dewarps = !output.dewarping.is_off()
             || output.depth_perception != DEFAULT_DEPTH_PERCEPTION
             || self
                 .images
                 .iter()
                 .any(|i| i.pages.values().any(|o| o.dewarping.is_some()));
-        if dewarps {
+        if pictures {
+            7
+        } else if dewarps {
             6
         } else if !filters::active(&output.filters).is_empty() {
             5
@@ -1477,13 +1534,26 @@ impl Project {
             .filter(|z| z.is_valid())
             .map(|z| (map_points(&page_to_out, &z.points()), z.color))
             .collect();
+        let color_mode = po.color_mode.unwrap_or(oo.color_mode);
+        // Only a page that is or may be mixed has pictures: the others keep their stamps.
+        let pictures =
+            matches!(color_mode, ColorMode::Mixed | ColorMode::Auto).then(|| PictureJob {
+                shape: oo.picture_shape,
+                higher_sensitivity: oo.higher_picture_sensitivity,
+                zones: po
+                    .picture_zones
+                    .iter()
+                    .filter(|z| z.is_valid())
+                    .map(|z| (map_points(&page_to_out, &z.points()), z.kind))
+                    .collect(),
+            });
         Ok(RenderJob {
             orig_to_out,
             size,
             content,
             outline: map_points(&page_to_out, &frame.outline_in_page()),
             dpi: (out.x, out.y),
-            color_mode: po.color_mode.unwrap_or(oo.color_mode),
+            color_mode,
             binarize: threshold.to_params(),
             despeckle: oo.despeckle,
             // Turned on for one page, the illumination needs white margins there.
@@ -1503,6 +1573,7 @@ impl Project {
                     mode,
                     depth_perception: oo.depth_perception,
                 }),
+            pictures,
         })
     }
 
@@ -2187,12 +2258,27 @@ mod tests {
             },
         );
         assert_eq!(old.file_version(), 6);
+        // And with the pictures: their shape, their sensitivity, or a page's zones.
+        old.options.output.picture_shape = PictureShape::Rectangular;
+        assert_eq!(old.file_version(), 7);
+        old.options.output.picture_shape = PictureShape::Free;
+        old.options.output.higher_picture_sensitivity = true;
+        assert_eq!(old.file_version(), 7);
+        old.options.output.higher_picture_sensitivity = false;
+        assert_eq!(old.file_version(), 6);
+        let zone = PictureZone::rect([10.0, 20.0, 30.0, 40.0], PictureZoneKind::Text);
+        old.images[0]
+            .pages
+            .get_mut(&SubPage::Single)
+            .unwrap()
+            .picture_zones
+            .push(zone.clone());
+        assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();
-        assert_eq!(
-            again.images[0].pages[&SubPage::Single].dewarping,
-            Some(DewarpMode::Trapezoid)
-        );
+        let page = &again.images[0].pages[&SubPage::Single];
+        assert_eq!(page.dewarping, Some(DewarpMode::Trapezoid));
+        assert_eq!(page.picture_zones, [zone]);
         old.images[0].pages.clear();
         old.save(&file).unwrap();
         assert_eq!(

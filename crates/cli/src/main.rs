@@ -138,7 +138,8 @@ struct Cli {
     #[arg(long)]
     output_dpi_y: Option<u32>,
 
-    /// black_and_white | color_grayscale | mixed | auto (chosen for each page)
+    /// black_and_white | color_grayscale | mixed (text in black and white, pictures in color or
+    /// gray) | auto (chosen for each page)
     #[arg(long, value_parser = parse_with(ColorMode::parse))]
     color_mode: Option<ColorMode>,
 
@@ -193,6 +194,16 @@ struct Cli {
     /// a page comes out too narrow in the middle.
     #[arg(long, value_parser = parse_depth)]
     depth_perception: Option<f64>,
+
+    /// The pictures of the mixed color mode: free (their outline, the default) | rectangular
+    /// (boxes, pictures close to each other in one box) | off (none found: only the picture
+    /// zones of a project).
+    #[arg(long, value_parser = parse_with(PictureShape::parse))]
+    picture_shape: Option<PictureShape>,
+
+    /// Mixed color mode: find pictures with fainter tones too.
+    #[arg(long)]
+    higher_picture_sensitivity: bool,
 
     /// lzw | deflate | packbits | none | g4 (CCITT Group 4, the smallest for black-and-white
     /// pages; color and grayscale pages get LZW)
@@ -540,6 +551,12 @@ impl Cli {
         }
         if let Some(v) = self.depth_perception {
             out.depth_perception = v;
+        }
+        if let Some(v) = self.picture_shape {
+            out.picture_shape = v;
+        }
+        if self.higher_picture_sensitivity {
+            out.higher_picture_sensitivity = true;
         }
         if let Some(v) = self.tiff_compression {
             out.tiff_compression = v;
