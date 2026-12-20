@@ -1271,3 +1271,15 @@ msgstr "Zeigt die Seite ohne Entzerrung, mit den Kurven, die sie gerade macht: Z
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Die Kurven jeder Seite von Hand eingestellt, im Ausgabeschritt; bis dahin die des automatischen Modus."
+
+msgid "Edit"
+msgstr "Bearbeiten"
+
+msgid "Undo"
+msgstr "Rückgängig"
+
+msgid "Redo"
+msgstr "Wiederherstellen"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Nimmt die letzte Änderung der Einstellungen der Seiten oder der Optionen zurück"

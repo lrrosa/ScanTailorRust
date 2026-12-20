@@ -1271,3 +1271,15 @@ msgstr "Mostra la pagina senza raddrizzamento, con le curve che raddrizza: trasc
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Le curve di ogni pagina regolate a mano, nella fase di uscita; fino ad allora, quelle della modalità automatica."
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Undo"
+msgstr "Annulla"
+
+msgid "Redo"
+msgstr "Ripeti"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Annulla l'ultima modifica alle impostazioni delle pagine o alle opzioni"

@@ -1248,3 +1248,15 @@ msgstr "显示未去弯曲的页面以及去弯曲所拉直的曲线：将曲线
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "在输出阶段手动调整每页的曲线；在此之前使用自动模式的曲线。"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Redo"
+msgstr "重做"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "撤销对页面设置或选项的最后一次更改"

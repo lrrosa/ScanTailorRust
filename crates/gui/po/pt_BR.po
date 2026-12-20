@@ -1269,3 +1269,15 @@ msgstr "Mostra a página sem a correção de curvatura, com as curvas que ela en
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "As curvas de cada página ajustadas à mão, na etapa de saída; até lá, as do modo automático."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Undo"
+msgstr "Desfazer"
+
+msgid "Redo"
+msgstr "Refazer"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Desfaz a última mudança nas configurações das páginas ou nas opções"

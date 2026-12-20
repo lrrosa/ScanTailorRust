@@ -1,7 +1,7 @@
 //! An open project and what the GUI keeps about it: textures, the analyses being computed,
 //! the page list, the selection, the output preview and the batch in progress.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -137,6 +137,17 @@ pub enum ZoneTool {
     Text,
 }
 
+/// The settings of a project that undo and redo bring back: the options, and those of every
+/// image and page (not the analyses, which follow them).
+#[derive(Clone, PartialEq)]
+struct Settings {
+    options: ProcessingOptions,
+    images: Vec<(ImageOverrides, BTreeMap<SubPage, PageOverrides>)>,
+}
+
+/// The most edits undo goes back.
+const UNDO_LIMIT: usize = 200;
+
 /// Values being dragged in the main view, not committed yet.
 #[derive(Default)]
 pub struct Live {
@@ -187,6 +198,14 @@ pub struct Doc {
     pub preview: Option<Preview>,
     pub batch: Option<Batch>,
     pub live: Live,
+    /// The settings before each edit, the latest last.
+    undo: Vec<Settings>,
+    /// The settings undone, the latest last.
+    redo: Vec<Settings>,
+    /// The frame of the latest edit: edits in consecutive frames (a value dragged) are one.
+    edited: Option<u64>,
+    /// Settings being brought back by undo or redo, which are not edits to remember.
+    restoring: bool,
     pub view: ViewState,
     /// The status of the output file of each page, and when it was found: the value of
     /// `changes` and of `writes`.
@@ -260,6 +279,10 @@ impl Doc {
             preview: None,
             batch: None,
             live: Live::default(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            edited: None,
+            restoring: false,
             view: ViewState::default(),
             statuses: None,
             writes: 0,
@@ -312,12 +335,111 @@ impl Doc {
 
     // ---- edits ------------------------------------------------------------------------------
 
+    fn settings(&self) -> Settings {
+        Settings {
+            options: self.project.options.clone(),
+            images: self
+                .project
+                .images
+                .iter()
+                .map(|i| (i.overrides.clone(), i.pages.clone()))
+                .collect(),
+        }
+    }
+
+    /// Keeps the settings before an edit, for undo. The edits of one frame, or of frames in a
+    /// row (a value dragged, a drag of the view), are undone together.
+    fn remember(&mut self) {
+        if self.restoring {
+            return;
+        }
+        let together = self
+            .edited
+            .is_some_and(|f| f == self.frame || f + 1 == self.frame);
+        self.edited = Some(self.frame);
+        if together {
+            return;
+        }
+        let s = self.settings();
+        self.undo.push(s);
+        if self.undo.len() > UNDO_LIMIT {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// Skips frames, as the window would between two clicks.
+    #[cfg(test)]
+    pub fn skip_frames(&mut self, n: u64) {
+        self.frame += n;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Takes the settings back to before the latest edit.
+    pub fn undo(&mut self) {
+        if let Some(s) = self.undo.pop() {
+            let now = self.settings();
+            self.redo.push(now);
+            self.restore(s);
+        }
+    }
+
+    /// Makes again the latest edit undone.
+    pub fn redo(&mut self) {
+        if let Some(s) = self.redo.pop() {
+            let now = self.settings();
+            self.undo.push(now);
+            self.restore(s);
+        }
+    }
+
+    fn restore(&mut self, s: Settings) {
+        if s.images.len() != self.project.images.len() {
+            return;
+        }
+        self.restoring = true;
+        self.edited = None;
+        self.live.split = None;
+        self.live.rotation = None;
+        self.live.content = None;
+        self.live.fill = None;
+        self.live.curve_drag = None;
+        let options = s.options;
+        self.set_options(|o| *o = options);
+        for (i, (overrides, pages)) in s.images.into_iter().enumerate() {
+            self.update_image(i, |o| *o = overrides);
+            let subs: BTreeSet<SubPage> = self.project.images[i]
+                .pages
+                .keys()
+                .chain(pages.keys())
+                .copied()
+                .collect();
+            for sub in subs {
+                let po = pages.get(&sub).cloned().unwrap_or_default();
+                self.update_page(PageId { image: i, sub }, |o| *o = po);
+            }
+            // As it was: no entry for a page that had none.
+            self.project.images[i]
+                .pages
+                .retain(|sub, o| pages.contains_key(sub) || *o != PageOverrides::default());
+        }
+        self.restoring = false;
+    }
+
     pub fn set_options(&mut self, f: impl FnOnce(&mut ProcessingOptions)) {
         let mut o = self.project.options.clone();
         f(&mut o);
         if o == self.project.options {
             return;
         }
+        self.remember();
         let analysis = self.project.options.analysis_differs(&o);
         self.project.set_options(o);
         if analysis {
@@ -337,6 +459,7 @@ impl Doc {
         if o == img.overrides {
             return;
         }
+        self.remember();
         let _ = self.project.set_image_overrides(idx, o);
         self.bump(idx);
         self.changed();
@@ -352,6 +475,7 @@ impl Doc {
         if o == old {
             return;
         }
+        self.remember();
         let _ = self.project.set_page_overrides(id, o.clone());
         if old.rotation != o.rotation
             || old.content_box != o.content_box

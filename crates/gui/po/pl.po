@@ -1289,3 +1289,15 @@ msgstr "Pokazuje stronę bez prostowania, z krzywymi, które ono prostuje: przec
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Krzywe każdej strony ustawione ręcznie, na etapie wyjścia; do tego czasu te z trybu automatycznego."
+
+msgid "Edit"
+msgstr "Edycja"
+
+msgid "Undo"
+msgstr "Cofnij"
+
+msgid "Redo"
+msgstr "Ponów"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Cofa ostatnią zmianę ustawień stron lub opcji"

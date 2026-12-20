@@ -301,8 +301,14 @@ the progress and the GPU in use at the bottom.
   prepared by an agent and checked in the GUI, or the other way round.
 
 Keys: Page Up / Page Down (previous / next page), Home / End, Ctrl+A (select all pages), Delete
-(in Select Content, back to the automatic content box), Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S,
-Ctrl+Q.
+(in Select Content, back to the automatic content box), Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z (undo
+and redo), Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Q.
+
+**Undo.** Edit > Undo takes back the latest change of the settings: of a page (its rotation,
+split, content box, margins, zones, curves...), of an image or of the options; Redo makes it
+again. A value dragged, or a change applied to many pages at once, is one step. The analyses
+follow the settings brought back, and are made again where they changed. Up to 200 steps are
+kept while the project is open.
 
 Options: `--accel auto|cpu|gpu`, `--jobs <n>`, `--output <dir>` (of a new project), `--stage
 <1-6 or name>` and `--page <id>` (what to show first), `--lang <code>` (the language of this
@@ -638,7 +644,7 @@ make the GPU pay off more.
 
 Not ported yet:
 
-- in the GUI: undo, adding images to an open project, and the per-stage options that the core
+- in the GUI: adding images to an open project, and the per-stage options that the core
   lacks too (below);
 - the detection of the folding line (`VertLineFinder`) in the split stage: this port has its
   own (see [The fold of a spread](#the-fold-of-a-spread));

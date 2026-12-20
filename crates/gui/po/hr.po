@@ -1289,3 +1289,15 @@ msgstr "Prikazuje stranicu bez izravnavanja, s krivuljama koje ono izravnava: po
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Krivulje svake stranice podešene ručno, u koraku izlaza; dotad one automatskog načina."
+
+msgid "Edit"
+msgstr "Uredi"
+
+msgid "Undo"
+msgstr "Poništi"
+
+msgid "Redo"
+msgstr "Ponovi"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Poništava zadnju promjenu postavki stranica ili mogućnosti"

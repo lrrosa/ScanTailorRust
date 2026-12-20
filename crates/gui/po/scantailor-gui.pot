@@ -159,6 +159,22 @@ msgid "Quit"
 msgstr ""
 
 #: app.rs
+msgid "Edit"
+msgstr ""
+
+#: app.rs
+msgid "Undo"
+msgstr ""
+
+#: app.rs
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr ""
+
+#: app.rs
+msgid "Redo"
+msgstr ""
+
+#: app.rs
 msgid "View"
 msgstr ""
 

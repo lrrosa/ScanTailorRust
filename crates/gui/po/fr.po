@@ -1272,3 +1272,15 @@ msgstr "Montre la page sans son redressement, avec les courbes qu'il redresse : 
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Les courbes de chaque page réglées à la main, à l'étape de sortie ; en attendant, celles du mode automatique."
+
+msgid "Edit"
+msgstr "Édition"
+
+msgid "Undo"
+msgstr "Annuler"
+
+msgid "Redo"
+msgstr "Rétablir"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Annule la dernière modification des réglages des pages ou des options"

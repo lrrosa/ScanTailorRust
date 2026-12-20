@@ -1273,3 +1273,15 @@ msgstr "Показва страницата без изправяне, с кри
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Кривите на всяка страница, зададени ръчно в етапа на изхода; дотогава — тези на автоматичния режим."
+
+msgid "Edit"
+msgstr "Редактиране"
+
+msgid "Undo"
+msgstr "Отмяна"
+
+msgid "Redo"
+msgstr "Повторение"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Отменя последната промяна в настройките на страниците или в опциите"

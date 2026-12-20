@@ -1248,3 +1248,15 @@ msgstr "湾曲補正なしのページを、補正でまっすぐにする曲線
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "各ページの曲線を出力段階で手動で調整します。それまでは自動モードの曲線です。"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "Undo"
+msgstr "元に戻す"
+
+msgid "Redo"
+msgstr "やり直す"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "ページの設定またはオプションの最後の変更を取り消します"

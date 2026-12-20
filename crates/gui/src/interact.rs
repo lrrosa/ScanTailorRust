@@ -1165,6 +1165,54 @@ mod tests {
     }
 
     #[test]
+    fn edits_are_undone_and_redone() {
+        let mut f = fixture("undo");
+        let id = f.doc.current;
+        assert!(!f.doc.can_undo() && !f.doc.can_redo());
+        let options = f.doc.project.options.clone();
+        f.doc.set_options(|o| o.output.dpi = Dpi::square(300));
+        f.doc.skip_frames(2);
+        f.doc.update_page(id, |o| {
+            o.dewarping = Some(scantailor_core::DewarpMode::Auto)
+        });
+        f.doc.skip_frames(2);
+        // A value dragged changes it in frames in a row: one step.
+        for t in 1..=5 {
+            f.doc.update_page(id, |o| o.threshold_adjustment = Some(t));
+            f.doc.skip_frames(1);
+        }
+        f.doc.skip_frames(2);
+        let page = |f: &Fixture| f.doc.project.page_overrides(id);
+        assert_eq!(page(&f).threshold_adjustment, Some(5));
+        f.doc.undo();
+        assert_eq!(page(&f).threshold_adjustment, None);
+        assert_eq!(page(&f).dewarping, Some(scantailor_core::DewarpMode::Auto));
+        f.doc.undo();
+        assert_eq!(page(&f).dewarping, None);
+        assert_eq!(f.doc.project.options.output.dpi, Dpi::square(300));
+        f.doc.undo();
+        assert_eq!(f.doc.project.options, options);
+        assert!(!f.doc.can_undo() && f.doc.can_redo());
+        // No settings are left behind for a page that had none.
+        assert!(
+            f.doc.project.images[0]
+                .pages
+                .values()
+                .all(|o| *o != Default::default())
+        );
+        f.doc.redo();
+        f.doc.redo();
+        assert_eq!(page(&f).dewarping, Some(scantailor_core::DewarpMode::Auto));
+        // An edit after undo drops what could be redone.
+        f.doc.skip_frames(2);
+        f.doc.update_page(id, |o| o.blank = true);
+        assert!(!f.doc.can_redo());
+        f.doc.undo();
+        assert!(!page(&f).blank);
+        assert_eq!(page(&f).dewarping, Some(scantailor_core::DewarpMode::Auto));
+    }
+
+    #[test]
     fn the_curves_of_the_manual_dewarping_are_set_by_hand() {
         let mut f = fixture("curves");
         let id = f.doc.current;

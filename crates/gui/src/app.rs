@@ -887,6 +887,19 @@ impl App {
                 i.key_pressed(Key::End),
             )
         });
+        let redo_shift = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+        let (redo, undo) = ctx.input_mut(|i| {
+            // Ctrl+Shift+Z first: Ctrl+Z matches it too.
+            let redo = i.consume_shortcut(&redo_shift) | i.consume_shortcut(&shortcut(Key::Y));
+            (redo, i.consume_shortcut(&shortcut(Key::Z)))
+        });
+        if let Some(doc) = &mut self.doc {
+            if undo {
+                doc.undo();
+            } else if redo {
+                doc.redo();
+            }
+        }
         let (select_all, delete) = ctx.input_mut(|i| {
             (
                 i.consume_shortcut(&shortcut(Key::A)),
@@ -1057,6 +1070,33 @@ impl App {
                     ui.separator();
                     if ui.add(item(tr!("Quit"), Some(shortcut(Key::Q)))).clicked() {
                         ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                });
+                ui.menu_button(tr!("Edit"), |ui| {
+                    let item = |text: &str, key: KeyboardShortcut| {
+                        Button::new(text.to_string()).shortcut_text(ctx.format_shortcut(&key))
+                    };
+                    let (can_undo, can_redo) = self
+                        .doc
+                        .as_ref()
+                        .map_or((false, false), |d| (d.can_undo(), d.can_redo()));
+                    if ui
+                        .add_enabled(can_undo, item(tr!("Undo"), shortcut(Key::Z)))
+                        .on_hover_text(tr!(
+                            "Takes back the latest change of the settings of the pages or of \
+                             the options"
+                        ))
+                        .clicked()
+                        && let Some(doc) = &mut self.doc
+                    {
+                        doc.undo();
+                    }
+                    if ui
+                        .add_enabled(can_redo, item(tr!("Redo"), shortcut(Key::Y)))
+                        .clicked()
+                        && let Some(doc) = &mut self.doc
+                    {
+                        doc.redo();
                     }
                 });
                 ui.menu_button(tr!("View"), |ui| {

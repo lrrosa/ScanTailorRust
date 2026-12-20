@@ -1248,3 +1248,15 @@ msgstr "휘어짐 보정 없이 페이지를 보정이 펴는 곡선과 함께 �
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "각 페이지의 곡선을 출력 단계에서 직접 조정합니다. 그 전까지는 자동 모드의 곡선입니다."
+
+msgid "Edit"
+msgstr "편집"
+
+msgid "Undo"
+msgstr "실행 취소"
+
+msgid "Redo"
+msgstr "다시 실행"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "페이지 설정이나 옵션의 마지막 변경을 취소합니다"

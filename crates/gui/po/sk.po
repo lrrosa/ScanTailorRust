@@ -1290,3 +1290,15 @@ msgstr "Ukáže stranu bez narovnania, s krivkami, ktoré narovnáva: presuňte 
 
 msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr "Krivky každej strany nastavené ručne, vo fáze výstupu; dovtedy tie z automatického režimu."
+
+msgid "Edit"
+msgstr "Úpravy"
+
+msgid "Undo"
+msgstr "Späť"
+
+msgid "Redo"
+msgstr "Znova"
+
+msgid "Takes back the latest change of the settings of the pages or of the options"
+msgstr "Vráti poslednú zmenu nastavení strán alebo volieb"
