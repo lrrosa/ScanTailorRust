@@ -1364,3 +1364,9 @@ msgstr "Jačina, od 0 do 1"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "Morfologija scantailor-experimental na tekstu crno-bijelih i miješanih stranica: rubovi slova zaglađeni, točkice i zarezi finiji od jačine uklonjeni."
+
+msgid "Box sensitivity:"
+msgstr "Osjetljivost okvira:"
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "Pravokutne slike: ispod 100 % svaki se okvir smanjuje na prve i zadnje retke i stupce koji imaju više slike od toga, a prilijepljeni komadići teksta ili točkice ostaju izvan. Više reže više."

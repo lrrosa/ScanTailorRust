@@ -1,13 +1,13 @@
 //! Pictures on a page, as the mixed mode of ScanTailor's output finds them: `detectPictures()`
 //! (`PictureDetection.cpp` of ScanTailor OCR), the mask of `estimateBinarizationMask()` and the
-//! rectangles of `findRectAreas()`.
+//! rectangles of `findRectAreas()`, cut down by the sensitivity of ScanTailor Advanced.
 //!
 //! The page is looked at at 300 DPI. Its gray gradient (the difference of a 3 x 3 maximum and
 //! minimum) is high in text and in the edges of pictures; the dark areas of the gradient smaller
 //! than 35 pixels (between the strokes of letters) are filled by a reconstruction, the result
 //! inverted, and its holes filled: what stays light is a picture.
 
-use crate::binary::{BWColor, BinaryImage, Connectivity};
+use crate::binary::{BWColor, BinaryImage, Connectivity, count_bits_range};
 use crate::conncomp::find_components;
 use crate::geom::{PointF, Rect};
 use crate::gray::GrayImage;
@@ -138,9 +138,14 @@ pub fn picture_mask(gray: &GrayImage, dpi: (u32, u32), higher_sensitivity: bool)
     BinaryImage::from_gray(&inverted, 255 - PICTURE_THRESHOLD + 1)
 }
 
+/// The sensitivity of [`rect_areas`] that keeps the whole box around each picture.
+pub const FULL_BOX_SENSITIVITY: u8 = 100;
+
 /// `findRectAreas()`: the boxes around the pictures of `mask` (black), those closer than 16
-/// pixels to each other joined.
-pub fn rect_areas(mask: &BinaryImage) -> Vec<Rect> {
+/// pixels to each other joined. Below a `sensitivity` of 100 (percent), each box is cut down
+/// to its first and last rows, then columns, that are more than that much picture, as
+/// ScanTailor Advanced does: bits of text or specks joined to a picture are left out.
+pub fn rect_areas(mask: &BinaryImage, sensitivity: u8) -> Vec<Rect> {
     let (_, comps) = find_components(mask, Connectivity::Conn8);
     let mut merged: Vec<Rect> = Vec::new();
     let grown = |r: &Rect| {
@@ -165,13 +170,49 @@ pub fn rect_areas(mask: &BinaryImage) -> Vec<Rect> {
         merged.push(current);
     }
     let all = Rect::of_size(mask.width(), mask.height());
-    merged.iter().map(|r| r.intersect(&all)).collect()
+    merged
+        .iter()
+        .map(|r| r.intersect(&all))
+        .map(|r| {
+            if sensitivity < FULL_BOX_SENSITIVITY && !r.is_empty() {
+                cut_down(mask, r, sensitivity as f64 / 100.0)
+            } else {
+                r
+            }
+        })
+        .collect()
 }
 
-/// The mask with each picture made the box around it ([`rect_areas`]).
-pub fn rectangular(mask: &BinaryImage) -> BinaryImage {
+/// The box `r` of a picture of `mask` without its rows, then columns, at its edges that are
+/// no more than `share` picture. Advanced counts whole words of 32 pixels in the rows and
+/// compares the columns with the width of the box; here the pixels are counted, each row and
+/// column against its own length.
+fn cut_down(mask: &BinaryImage, r: Rect, share: f64) -> Rect {
+    let (x0, x1) = (r.x as u32, (r.x + r.w) as u32);
+    let (mut y0, mut y1) = (r.y as u32, (r.y + r.h) as u32);
+    let full_row = |y: u32| count_bits_range(mask.line(y), x0, x1) as f64 > r.w as f64 * share;
+    if let Some(y) = (y0..y1).find(|&y| full_row(y)) {
+        y0 = y;
+    }
+    if let Some(y) = (y0..y1).rev().find(|&y| full_row(y)) {
+        y1 = y + 1;
+    }
+    let full_column =
+        |x: u32| (y0..y1).filter(|&y| mask.get(x, y)).count() as f64 > (y1 - y0) as f64 * share;
+    let (mut l, mut rr) = (x0, x1);
+    if let Some(x) = (x0..x1).find(|&x| full_column(x)) {
+        l = x;
+    }
+    if let Some(x) = (l..x1).rev().find(|&x| full_column(x)) {
+        rr = x + 1;
+    }
+    Rect::new(l as i32, y0 as i32, (rr - l) as i32, (y1 - y0) as i32)
+}
+
+/// The mask with each picture made the box around it ([`rect_areas`], with `sensitivity`).
+pub fn rectangular(mask: &BinaryImage, sensitivity: u8) -> BinaryImage {
     let mut out = BinaryImage::new(mask.width(), mask.height());
-    for r in rect_areas(mask) {
+    for r in rect_areas(mask, sensitivity) {
         out.fill_rect(r, BWColor::Black);
     }
     out
@@ -461,13 +502,40 @@ mod tests {
         mask.fill_rect(Rect::new(10, 10, 30, 30), BWColor::Black);
         mask.fill_rect(Rect::new(50, 15, 20, 20), BWColor::Black);
         mask.fill_rect(Rect::new(150, 150, 20, 20), BWColor::Black);
-        let mut areas = rect_areas(&mask);
+        let mut areas = rect_areas(&mask, 100);
         areas.sort_by_key(|r| r.x);
         assert_eq!(
             areas,
             [Rect::new(10, 10, 60, 30), Rect::new(150, 150, 20, 20)]
         );
-        let r = rectangular(&mask);
+        let r = rectangular(&mask, 100);
         assert!(r.get(45, 12) && !r.get(100, 100));
+    }
+
+    #[test]
+    fn a_lower_sensitivity_leaves_out_what_is_joined_to_a_picture() {
+        // A photo, a line of text joined to it above, and a speck at its right.
+        let mut mask = BinaryImage::new(300, 300);
+        mask.fill_rect(Rect::new(50, 80, 150, 120), BWColor::Black);
+        mask.fill_rect(Rect::new(40, 60, 60, 8), BWColor::Black);
+        mask.fill_rect(Rect::new(210, 150, 6, 6), BWColor::Black);
+        let whole = Rect::new(40, 60, 176, 140);
+        assert_eq!(rect_areas(&mask, 100), [whole]);
+        // Almost any picture in a row or column keeps it.
+        assert_eq!(rect_areas(&mask, 0), [whole]);
+        assert_eq!(rect_areas(&mask, 50), [Rect::new(50, 80, 150, 120)]);
+        assert_eq!(rect_areas(&mask, 70), [Rect::new(50, 80, 150, 120)]);
+        // A round picture loses more the higher it is: only its middle rows are that full.
+        let mut round = BinaryImage::new(100, 100);
+        for y in 0..100i32 {
+            for x in 0..100i32 {
+                if (x - 50).pow(2) + (y - 50).pow(2) < 40 * 40 {
+                    round.set(x as u32, y as u32, true);
+                }
+            }
+        }
+        assert_eq!(rect_areas(&round, 10), [Rect::new(11, 11, 79, 79)]);
+        assert_eq!(rect_areas(&round, 50), [Rect::new(14, 16, 73, 69)]);
+        assert_eq!(rect_areas(&round, 99), [Rect::new(11, 42, 79, 17)]);
     }
 }

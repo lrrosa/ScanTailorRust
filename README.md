@@ -426,6 +426,7 @@ others). Additions:
 | `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
 | `--picture-shape free\|rectangular\|off` | The pictures of [mixed pages](#mixed-pages-and-picture-zones): their outline (default), the box around each, or none found (only the picture zones of a project) |
 | `--higher-picture-sensitivity` | Mixed pages: find pictures with fainter tones too |
+| `--picture-box-sensitivity <0-100>` | With `--picture-shape rectangular`: below 100 (the default), each box cut down to its first and last rows and columns that are more than this percent picture |
 | `--alignment-vertical auto`, `--alignment-horizontal auto` | The content to the side of the paper it is near, else centered (ScanTailor Advanced's `VAUTO`, `HAUTO`) |
 | `--auto-margins` | The margins of each page are the paper around its content: the page becomes the paper |
 | `--text-color black\|original\|reduced` | The text of black-and-white and mixed pages: black (default), in the [colors](#colored-text-and-posterizing) it has on the page, or in a few of them |
@@ -494,7 +495,8 @@ a page) as version 6; one with picture zones, another `options.output.picture_sh
 (`options.output.text_color`, `text_colors`, `posterize`) as version 8; one with an `auto`
 alignment or `options.page_layout.auto_margins` as version 9; one with the `marginal` or
 `manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10;
-one with the [morphology](#morphology) (`options.output.morphology`) as version 11.
+one with the [morphology](#morphology) (`options.output.morphology`) as version 11; one with
+`options.output.picture_box_sensitivity` below 100 as version 12.
 `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
@@ -947,6 +949,14 @@ stays light is a picture. The option `picture_shape` (in the GUI, Pictures in th
 `--picture-shape` on the command line) keeps their outline (`free`, the default), makes each the
 box around it, pictures closer than 16 pixels in one box (`rectangular`), or finds none (`off`);
 `higher_picture_sensitivity` (Fainter pictures too) finds pictures with fainter tones too.
+`picture_box_sensitivity` (Box sensitivity in the GUI, `--picture-box-sensitivity` on the command
+line), ScanTailor Advanced's sensitivity of the rectangular shape, cuts each box down below 100 %
+(the default, the whole box): to its first and last rows, then columns, that are more than that
+percent picture, leaving out bits of text or specks joined to the picture. Higher cuts more, and
+cuts a round or irregular picture down to its fullest rows; 50 is a good start. Advanced counts
+whole words of 32 pixels in the rows and compares the columns with the width of the box; here the
+pixels are counted, each row and column against its own length. Projects that use it are saved
+as version 12.
 
 Picture zones, set on a page, add a picture the detection missed or cut (kind `picture`) or take
 away text it took for one (kind `text`): pictures are added first, then text areas taken away,
@@ -967,9 +977,8 @@ Unlike ScanTailor, a mixed page on which no picture is found is written in black
 bilevel file, which is smaller and goes in a PDF as [JBIG2](#lossless-jbig2); one with pictures
 goes in a PDF in [two layers](#lossless-jbig2), its text in JBIG2 over its pictures. Finding the
 pictures adds about 0.5 s to a page at 600 DPI; a page with pictures is rendered twice, in black
-and white and in color. The modes of ScanTailor Advanced that find pictures with a sensitivity
-setting for their boxes, and the layers of its zones (foreground and background), are not
-ported.
+and white and in color. The layers of ScanTailor Advanced's zones (foreground and background)
+are not ported.
 
 ### Colored text and posterizing
 

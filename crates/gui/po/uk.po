@@ -1365,3 +1365,9 @@ msgstr "Сила, від 0 до 1"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "Морфологія scantailor-experimental для тексту чорно-білих і змішаних сторінок: краї літер згладжуються, цятки й виїмки, дрібніші за силу, вилучаються."
+
+msgid "Box sensitivity:"
+msgstr "Чутливість рамок:"
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "Прямокутні зображення: нижче 100 % кожна рамка обрізається до перших і останніх рядків і стовпців, у яких зображення більше цієї частки; прилиплі шматки тексту й цятки лишаються зовні. Що вище, то більше обрізає."

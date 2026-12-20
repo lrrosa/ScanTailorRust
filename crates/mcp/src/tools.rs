@@ -914,6 +914,14 @@ fn options_schema() -> Value {
                         "description": "Mixed pages: find pictures with fainter tones too \
                             (default false)."
                     },
+                    "picture_box_sensitivity": {
+                        "type": "integer", "minimum": 0, "maximum": 100,
+                        "description": "With picture_shape rectangular: below 100 (the \
+                            default), each box is cut down to its first and last rows and \
+                            columns that are more than this percent picture, leaving out bits \
+                            of text or specks joined to it. Higher cuts more; round pictures \
+                            lose their corners."
+                    },
                     "text_color": {
                         "enum": ["black", "original", "reduced"],
                         "description": "The text of black_and_white pages (not of pages the \

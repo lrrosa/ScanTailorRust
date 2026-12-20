@@ -1321,3 +1321,9 @@ msgstr "強度，0 到 1"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "對黑白和混合頁面的文字套用 scantailor-experimental 的形態學處理：平滑字母邊緣，去除比強度更細的斑點和缺口。"
+
+msgid "Box sensitivity:"
+msgstr "框的靈敏度："
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "矩形圖片：低於 100 % 時，每個框會縮到圖片佔比超過該值的第一列/欄和最後一列/欄，去掉黏連的文字碎片或斑點。數值越高裁得越多。"

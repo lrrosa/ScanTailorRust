@@ -13,9 +13,10 @@ use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone, PictureZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
-    DEPTH_PERCEPTION_RANGE, DewarpCurves, Filter, ImageOverrides, OrientationSource, OutputFiles,
-    PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression,
-    PdfStep, PictureShape, PictureZoneKind, ProcessingOptions, Project, SplitLayout, ocr, preview,
+    DEPTH_PERCEPTION_RANGE, DewarpCurves, FULL_BOX_SENSITIVITY, Filter, ImageOverrides,
+    OrientationSource, OutputFiles, PageAnalysis, PageId, PageOverrides, PagePlan,
+    PdfBilevelCompression, PdfImageCompression, PdfStep, PictureShape, PictureZoneKind,
+    ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -1514,6 +1515,9 @@ fn with_defaults(v: &mut Value) {
     if out.get("morphology").is_none() {
         out["morphology"] = Value::Null;
     }
+    if out.get("picture_box_sensitivity").is_none() {
+        out["picture_box_sensitivity"] = json!(FULL_BOX_SENSITIVITY);
+    }
 }
 
 /// Applies a partial options object to `current`: objects merge, other values replace, null
@@ -1531,6 +1535,17 @@ fn patch_options(current: &ProcessingOptions, patch: &Value) -> Result<Processin
         "depth_perception {depth} is not between {} and {}",
         DEPTH_PERCEPTION_RANGE.start(),
         DEPTH_PERCEPTION_RANGE.end()
+    );
+    if let Some(m) = o.output.morphology {
+        ensure!(
+            (0.0..=1.0).contains(&m),
+            "morphology {m} is not between 0 and 1"
+        );
+    }
+    let boxes = o.output.picture_box_sensitivity;
+    ensure!(
+        boxes <= FULL_BOX_SENSITIVITY,
+        "picture_box_sensitivity {boxes} is not between 0 and 100"
     );
     for f in &o.output.filters {
         let name = f.filter.name();
@@ -1718,6 +1733,24 @@ mod tests {
         .unwrap();
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"picture_shape": "round"}})).is_err());
+        // The morphology and the sensitivity of the boxes of pictures.
+        let tuned = patch_options(
+            &o,
+            &json!({"output": {"morphology": 0.5, "picture_box_sensitivity": 80}}),
+        )
+        .unwrap();
+        assert_eq!(tuned.output.morphology, Some(0.5));
+        assert_eq!(tuned.output.picture_box_sensitivity, 80);
+        assert_eq!(options_value(&o)["output"]["picture_box_sensitivity"], 100);
+        assert!(options_value(&o)["output"]["morphology"].is_null());
+        let back = patch_options(
+            &tuned,
+            &json!({"output": {"morphology": null, "picture_box_sensitivity": null}}),
+        )
+        .unwrap();
+        assert_eq!(back.output, o.output);
+        assert!(patch_options(&o, &json!({"output": {"morphology": 1.5}})).is_err());
+        assert!(patch_options(&o, &json!({"output": {"picture_box_sensitivity": 101}})).is_err());
         // Colored text and posterizing; a partial posterize object takes the defaults.
         let colored = patch_options(
             &o,

@@ -419,6 +419,9 @@ impl Posterize {
 /// The default number of colors of [`TextColor::Reduced`].
 pub const DEFAULT_TEXT_COLORS: u8 = scantailor_imageproc::textcolor::DEFAULT_KMEANS_COLORS;
 
+/// The [`OutputOptions::picture_box_sensitivity`] that keeps the whole box around each picture.
+pub const FULL_BOX_SENSITIVITY: u8 = scantailor_imageproc::pictures::FULL_BOX_SENSITIVITY;
+
 fn is_default_text_colors(n: &u8) -> bool {
     *n == DEFAULT_TEXT_COLORS
 }
@@ -516,6 +519,16 @@ pub struct OutputOptions {
     /// of the letters after it ([`scantailor_imageproc::smooth`]); `None` (off) by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub morphology: Option<f64>,
+    /// The sensitivity of the boxes of [`PictureShape::Rectangular`], in percent (ScanTailor
+    /// Advanced): below 100 (the default), each box is cut down to its first and last rows and
+    /// columns that are more than that much picture, leaving out bits of text or specks joined
+    /// to it.
+    #[serde(skip_serializing_if = "is_full_box_sensitivity")]
+    pub picture_box_sensitivity: u8,
+}
+
+fn is_full_box_sensitivity(s: &u8) -> bool {
+    *s >= FULL_BOX_SENSITIVITY
 }
 
 impl Default for OutputOptions {
@@ -539,6 +552,7 @@ impl Default for OutputOptions {
             posterize: None,
             even_letter_widths: false,
             morphology: None,
+            picture_box_sensitivity: FULL_BOX_SENSITIVITY,
         }
     }
 }

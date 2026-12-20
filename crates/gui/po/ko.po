@@ -1321,3 +1321,9 @@ msgstr "강도, 0에서 1까지"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "흑백 및 혼합 페이지의 글자에 scantailor-experimental의 모폴로지를 적용합니다. 글자 가장자리를 매끄럽게 하고, 강도보다 작은 점과 홈을 없앱니다."
+
+msgid "Box sensitivity:"
+msgstr "상자 민감도:"
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "사각형 그림: 100 % 미만이면 각 상자를 그림이 이 비율보다 많은 첫 행·열과 마지막 행·열까지 줄여, 붙어 있는 글자 조각이나 점을 뺍니다. 높을수록 더 많이 자릅니다."

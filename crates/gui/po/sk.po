@@ -1365,3 +1365,9 @@ msgstr "Sila, od 0 do 1"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "Morfológia scantailor-experimental na texte čiernobielych a zmiešaných strán: okraje písmen vyhladené, bodky a zárezy jemnejšie ako sila odstránené."
+
+msgid "Box sensitivity:"
+msgstr "Citlivosť rámčekov:"
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "Obdĺžnikové obrázky: pod 100 % sa každý rámček zmenší na svoje prvé a posledné riadky a stĺpce, ktoré obsahujú viac obrázka než toľko; prilepené kúsky textu alebo bodky zostanú vonku. Vyššie oreže viac."

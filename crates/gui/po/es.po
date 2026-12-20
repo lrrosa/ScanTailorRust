@@ -1344,3 +1344,9 @@ msgstr "Intensidad, de 0 a 1"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "La morfología de scantailor-experimental en el texto de las páginas en blanco y negro y mixtas: los bordes de las letras suavizados, y quitados los puntitos y las muescas más finos que la intensidad."
+
+msgid "Box sensitivity:"
+msgstr "Sensibilidad de las cajas:"
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "Imágenes rectangulares: por debajo del 100 %, cada caja se reduce a sus primeras y últimas filas y columnas que tengan más que eso de imagen, dejando fuera trozos de texto o puntitos unidos a ella. Más alto recorta más."

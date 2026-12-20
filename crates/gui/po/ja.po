@@ -1321,3 +1321,9 @@ msgstr "強さ（0〜1）"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "白黒とミックスのページの文字に scantailor-experimental のモルフォロジーをかけます。文字の輪郭をなめらかにし、強さより細かい点や切れ込みを取り除きます。"
+
+msgid "Box sensitivity:"
+msgstr "枠の感度："
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "長方形の画像：100 % 未満では、各枠をこの割合より多く画像を含む最初と最後の行と列まで縮め、くっついた文字の断片や点を外します。高いほど多く削ります。"

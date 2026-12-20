@@ -1345,3 +1345,9 @@ msgstr "Stärke, von 0 bis 1"
 
 msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
 msgstr "Die Morphologie von scantailor-experimental auf dem Text von Schwarzweiß- und gemischten Seiten: die Kanten der Buchstaben geglättet, Flecken und Kerben, die feiner als die Stärke sind, entfernt."
+
+msgid "Box sensitivity:"
+msgstr "Empfindlichkeit der Rahmen:"
+
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr "Rechteckige Bilder: unter 100 % wird jeder Rahmen auf seine ersten und letzten Zeilen und Spalten verkleinert, die mehr als so viel Bild enthalten; daran hängende Textstücke oder Flecken bleiben draußen. Höher schneidet mehr ab."

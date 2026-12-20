@@ -120,6 +120,8 @@ impl PaletteJob {
 pub struct PictureJob {
     pub shape: PictureShape,
     pub higher_sensitivity: bool,
+    /// The sensitivity of the boxes of [`PictureShape::Rectangular`] when below 100, else none.
+    pub box_sensitivity: Option<u8>,
     /// The picture zones of the page in output pixels, in their order.
     pub zones: Vec<(Vec<PointF>, PictureZoneKind)>,
 }
@@ -201,6 +203,7 @@ pub fn found_pictures(
     job: &RenderJob,
     shape: PictureShape,
     higher_sensitivity: bool,
+    box_sensitivity: Option<u8>,
 ) -> Vec<Vec<PointF>> {
     let (w, h) = (job.size.0.max(1), job.size.1.max(1));
     let Some(content) = job
@@ -219,7 +222,7 @@ pub fn found_pictures(
     inside.fill_rect(content, BWColor::Black);
     mask.and_assign(&inside);
     match shape {
-        PictureShape::Rectangular => pictures::rect_areas(&mask)
+        PictureShape::Rectangular => pictures::rect_areas(&mask, full_or(box_sensitivity))
             .into_iter()
             .filter(|r| !r.is_empty())
             .map(|r| {
@@ -623,6 +626,11 @@ fn tone_page(
     }
 }
 
+/// A sensitivity of the boxes of pictures, the whole box when none.
+fn full_or(sensitivity: Option<u8>) -> u8 {
+    sensitivity.unwrap_or(pictures::FULL_BOX_SENSITIVITY)
+}
+
 /// The pictures of a mixed page (black), from its gray `gray` at `dpi` (white outside the
 /// content), its picture zones, and nothing outside its content `content`.
 fn picture_mask(
@@ -635,7 +643,9 @@ fn picture_mask(
     let found = || pictures::picture_mask(gray, dpi, pictures.higher_sensitivity);
     let mut mask = match pictures.shape {
         PictureShape::Free => found(),
-        PictureShape::Rectangular => pictures::rectangular(&found()),
+        PictureShape::Rectangular => {
+            pictures::rectangular(&found(), full_or(pictures.box_sensitivity))
+        }
         PictureShape::Off => BinaryImage::new(w, h),
     };
     for kind in [PictureZoneKind::Picture, PictureZoneKind::Text] {
@@ -1141,6 +1151,7 @@ mod tests {
             j.pictures = Some(PictureJob {
                 shape,
                 higher_sensitivity: false,
+                box_sensitivity: None,
                 zones: zones.into_iter().map(|(r, k)| (rect(r), k)).collect(),
             });
             render(&accel, &src, &j)
@@ -1233,7 +1244,7 @@ mod tests {
         let accel = Accelerator::cpu();
         let j = job(&src, ColorMode::Mixed, false);
         for shape in [PictureShape::Free, PictureShape::Rectangular] {
-            let found = found_pictures(&accel, &src, &j, shape, false);
+            let found = found_pictures(&accel, &src, &j, shape, false, None);
             assert_eq!(found.len(), 1, "{shape:?} {found:?}");
             let b = scantailor_imageproc::RectF::bounding(&found[0]);
             let p = PHOTO.to_f();
@@ -1248,11 +1259,33 @@ mod tests {
             );
         }
         // Made zones with the detection off, the page comes out as with the detection.
-        let found = found_pictures(&accel, &src, &j, PictureShape::Rectangular, false);
+        let found = found_pictures(&accel, &src, &j, PictureShape::Rectangular, false, None);
+        // A lower sensitivity of the boxes cuts the box down, never out of it.
+        let cut = found_pictures(&accel, &src, &j, PictureShape::Rectangular, false, Some(95));
+        assert_eq!(cut.len(), found.len());
+        let bounds = |p: &Vec<PointF>| {
+            let xs = p.iter().map(|q| q.x);
+            let ys = p.iter().map(|q| q.y);
+            let (x0, x1) = (
+                xs.clone().fold(f64::MAX, f64::min),
+                xs.fold(f64::MIN, f64::max),
+            );
+            let (y0, y1) = (
+                ys.clone().fold(f64::MAX, f64::min),
+                ys.fold(f64::MIN, f64::max),
+            );
+            (x0, y0, x1, y1)
+        };
+        let (a, b) = (bounds(&found[0]), bounds(&cut[0]));
+        assert!(
+            b.0 >= a.0 && b.1 >= a.1 && b.2 <= a.2 && b.3 <= a.3,
+            "{a:?} {b:?}"
+        );
         let mut zoned = j.clone();
         zoned.pictures = Some(PictureJob {
             shape: PictureShape::Off,
             higher_sensitivity: false,
+            box_sensitivity: None,
             zones: found
                 .into_iter()
                 .map(|p| (p, PictureZoneKind::Picture))

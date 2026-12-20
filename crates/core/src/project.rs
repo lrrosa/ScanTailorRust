@@ -24,9 +24,9 @@ use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
-    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves, DewarpMode, HAlign,
-    LayoutType, Margins, Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind,
-    ProcessingOptions, TextColor, VAlign,
+    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves, DewarpMode,
+    FULL_BOX_SENSITIVITY, HAlign, LayoutType, Margins, Mode, Orientation, OutputOptions,
+    PictureShape, PictureZoneKind, ProcessingOptions, TextColor, VAlign,
 };
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
@@ -51,10 +51,11 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// ([`crate::params::LayoutOptions::auto_margins`]). 10: the marginal and the manual dewarping,
 /// with the curves of a page ([`PageOverrides::dewarp_curves`]), and evening out the widths of
 /// the letters ([`crate::params::OutputOptions::even_letter_widths`]). 11: the morphology of
-/// the text ([`crate::params::OutputOptions::morphology`]). A project is
+/// the text ([`crate::params::OutputOptions::morphology`]). 12: the sensitivity of the boxes of
+/// pictures ([`crate::params::OutputOptions::picture_box_sensitivity`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 11;
+pub const PROJECT_VERSION: u32 = 12;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -567,6 +568,13 @@ impl OutputStatus {
 }
 
 /// FNV-1a: a hash that stays the same across builds and platforms.
+/// The sensitivity of the boxes of pictures of `shape` with the options `oo`: none (the whole
+/// box) unless the pictures are boxes and it is below 100, so that it changes no other stamp.
+fn box_sensitivity(shape: PictureShape, oo: &OutputOptions) -> Option<u8> {
+    (shape == PictureShape::Rectangular && oo.picture_box_sensitivity < FULL_BOX_SENSITIVITY)
+        .then_some(oo.picture_box_sensitivity)
+}
+
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
@@ -633,6 +641,7 @@ impl OutputFiles<'_> {
             posterize: None,
             even_letter_widths: false,
             morphology: None,
+            picture_box_sensitivity: FULL_BOX_SENSITIVITY,
             ..p.options.output.clone()
         };
         let text = format!(
@@ -650,6 +659,8 @@ impl OutputFiles<'_> {
         .replace(", spine_left: false, curves: None, even_widths: false", "")
         .replace(", even_letter_widths: false", "")
         .replace(", morphology: None", "")
+        .replace(", picture_box_sensitivity: 100", "")
+        .replace(", box_sensitivity: None", "")
         .replace(", dewarping: Off, depth_perception: 2.0", "")
         .replace(", filters: []", "");
         Ok(format!("{:016x}", fnv1a(text.as_bytes())))
@@ -921,7 +932,9 @@ impl Project {
                     .values()
                     .any(|o| o.dewarping.is_some_and(new_mode) || o.dewarp_curves.is_some())
             });
-        if output.morphology.is_some() {
+        if output.picture_box_sensitivity < FULL_BOX_SENSITIVITY {
+            12
+        } else if output.morphology.is_some() {
             11
         } else if dewarps_more {
             10
@@ -1589,7 +1602,14 @@ impl Project {
             PictureShape::Rectangular => PictureShape::Rectangular,
             _ => PictureShape::Free,
         };
-        let found = output::found_pictures(accel, src, &job, shape, oo.higher_picture_sensitivity);
+        let found = output::found_pictures(
+            accel,
+            src,
+            &job,
+            shape,
+            oo.higher_picture_sensitivity,
+            box_sensitivity(shape, oo),
+        );
         Ok(found
             .into_iter()
             .map(|poly| PictureZone {
@@ -1649,10 +1669,12 @@ impl Project {
             .collect();
         let color_mode = po.color_mode.unwrap_or(oo.color_mode);
         // Only a page that is or may be mixed has pictures: the others keep their stamps.
+        let shape = po.picture_shape.unwrap_or(oo.picture_shape);
         let pictures =
             matches!(color_mode, ColorMode::Mixed | ColorMode::Auto).then(|| PictureJob {
-                shape: po.picture_shape.unwrap_or(oo.picture_shape),
+                shape,
                 higher_sensitivity: oo.higher_picture_sensitivity,
+                box_sensitivity: box_sensitivity(shape, oo),
                 zones: po
                     .picture_zones
                     .iter()
@@ -2434,6 +2456,11 @@ mod tests {
         old.options.output.morphology = Some(0.5);
         assert_eq!(old.file_version(), 11);
         old.options.output.morphology = None;
+        assert_eq!(old.file_version(), 7);
+        // And with boxes of pictures cut down.
+        old.options.output.picture_box_sensitivity = 80;
+        assert_eq!(old.file_version(), 12);
+        old.options.output.picture_box_sensitivity = FULL_BOX_SENSITIVITY;
         assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();

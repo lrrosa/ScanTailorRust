@@ -1376,6 +1376,19 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         )
         .on_hover_text(tr!("Mixed pages: find pictures with fainter tones too."));
         ui.end_row();
+        ui.label(tr!("Box sensitivity:"));
+        ui.add_enabled(
+            o.picture_shape == PictureShape::Rectangular,
+            DragValue::new(&mut o.picture_box_sensitivity)
+                .range(0..=100)
+                .suffix(" %"),
+        )
+        .on_hover_text(tr!(
+            "Rectangular pictures: below 100 %, each box is cut down to its first and last rows \
+             and columns that are more than this much picture, leaving out bits of text or \
+             specks joined to it. Higher cuts more."
+        ));
+        ui.end_row();
         ui.label(tr!("Text:"));
         ui.horizontal(|ui| {
             ComboBox::from_id_salt("text color")

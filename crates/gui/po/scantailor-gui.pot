@@ -1542,6 +1542,14 @@ msgid "Mixed pages: find pictures with fainter tones too."
 msgstr ""
 
 #: panels.rs
+msgid "Box sensitivity:"
+msgstr ""
+
+#: panels.rs
+msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
+msgstr ""
+
+#: panels.rs
 msgid "Text:"
 msgstr ""
 

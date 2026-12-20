@@ -221,6 +221,12 @@ struct Cli {
     #[arg(long)]
     higher_picture_sensitivity: bool,
 
+    /// With --picture-shape=rectangular: below 100 (the default), each box is cut down to its
+    /// first and last rows and columns that are more than this percent picture, leaving out
+    /// bits of text or specks joined to it (ScanTailor Advanced's sensitivity)
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100), value_name = "PERCENT")]
+    picture_box_sensitivity: Option<u8>,
+
     /// Dewarped pages: even out the widths of the letters, where the depth of the page was
     /// guessed wrong (letters narrower or wider than elsewhere on the page).
     #[arg(long)]
@@ -621,6 +627,9 @@ impl Cli {
         }
         if self.higher_picture_sensitivity {
             out.higher_picture_sensitivity = true;
+        }
+        if let Some(v) = self.picture_box_sensitivity {
+            out.picture_box_sensitivity = v;
         }
         if self.even_letter_widths {
             out.even_letter_widths = true;
