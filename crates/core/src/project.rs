@@ -24,9 +24,9 @@ use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
-    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpMode, HAlign, LayoutType,
-    Margins, Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions,
-    TextColor, VAlign,
+    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves, DewarpMode, HAlign,
+    LayoutType, Margins, Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind,
+    ProcessingOptions, TextColor, VAlign,
 };
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
@@ -48,10 +48,12 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// ([`PageOverrides::picture_zones`]) and the options of the pictures of mixed pages. 8: colored
 /// text and posterizing ([`crate::params::OutputOptions::text_color`],
 /// [`crate::params::OutputOptions::posterize`]). 9: the automatic alignments and margins
-/// ([`crate::params::LayoutOptions::auto_margins`]). A project is
+/// ([`crate::params::LayoutOptions::auto_margins`]). 10: the marginal and the manual dewarping,
+/// with the curves of a page ([`PageOverrides::dewarp_curves`]), and evening out the widths of
+/// the letters ([`crate::params::OutputOptions::even_letter_widths`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 9;
+pub const PROJECT_VERSION: u32 = 10;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -178,6 +180,9 @@ pub struct PageOverrides {
     /// The dewarping of this page ([`crate::params::OutputOptions::dewarping`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dewarping: Option<DewarpMode>,
+    /// The curves of this page in the manual dewarping mode, set by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dewarp_curves: Option<DewarpCurves>,
     /// Areas made pictures, or black and white, in the mixed color mode, in their order: the
     /// pictures are added first, then the black and white areas taken away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -621,6 +626,7 @@ impl OutputFiles<'_> {
             text_color: TextColor::Black,
             text_colors: DEFAULT_TEXT_COLORS,
             posterize: None,
+            even_letter_widths: false,
             ..p.options.output.clone()
         };
         let text = format!(
@@ -635,6 +641,8 @@ impl OutputFiles<'_> {
             "",
         )
         .replace(", dewarp: None", "")
+        .replace(", spine_left: false, curves: None, even_widths: false", "")
+        .replace(", even_letter_widths: false", "")
         .replace(", dewarping: Off, depth_perception: 2.0", "")
         .replace(", filters: []", "");
         Ok(format!("{:016x}", fnv1a(text.as_bytes())))
@@ -880,7 +888,17 @@ impl Project {
         let auto_layout =
             lo.auto_margins || lo.vertical == VAlign::Auto || lo.horizontal == HAlign::Auto;
         let colors = !output.text_color.is_black() || output.posterize.is_some();
-        if auto_layout {
+        let new_mode = |m: DewarpMode| matches!(m, DewarpMode::Marginal | DewarpMode::Manual);
+        let dewarps_more = new_mode(output.dewarping)
+            || output.even_letter_widths
+            || self.images.iter().any(|i| {
+                i.pages
+                    .values()
+                    .any(|o| o.dewarping.is_some_and(new_mode) || o.dewarp_curves.is_some())
+            });
+        if dewarps_more {
+            10
+        } else if auto_layout {
             9
         } else if colors {
             8
@@ -1597,6 +1615,12 @@ impl Project {
                 .map(|mode| DewarpJob {
                     mode,
                     depth_perception: oo.depth_perception,
+                    spine_left: mode == DewarpMode::Marginal && plan.id.sub == SubPage::Right,
+                    curves: po
+                        .dewarp_curves
+                        .clone()
+                        .filter(|_| mode == DewarpMode::Manual),
+                    even_widths: oo.even_letter_widths,
                 }),
             pictures,
             palette: PaletteJob::of(oo, color_mode),
@@ -2315,6 +2339,25 @@ mod tests {
         old.options.page_layout.auto_margins = true;
         assert_eq!(old.file_version(), 9);
         old.options.page_layout.auto_margins = false;
+        assert_eq!(old.file_version(), 7);
+        // And with the marginal or manual dewarping, curves set by hand, or even letters.
+        old.options.output.dewarping = DewarpMode::Marginal;
+        assert_eq!(old.file_version(), 10);
+        old.options.output.dewarping = DewarpMode::Off;
+        old.options.output.even_letter_widths = true;
+        assert_eq!(old.file_version(), 10);
+        old.options.output.even_letter_widths = false;
+        let single = old.images[0].pages.get_mut(&SubPage::Single).unwrap();
+        single.dewarp_curves = Some(DewarpCurves {
+            top: vec![[0.0, 0.0], [10.0, 0.0]],
+            bottom: vec![[0.0, 10.0], [10.0, 10.0]],
+        });
+        assert_eq!(old.file_version(), 10);
+        old.images[0]
+            .pages
+            .get_mut(&SubPage::Single)
+            .unwrap()
+            .dewarp_curves = None;
         assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();

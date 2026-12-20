@@ -11,6 +11,7 @@ use super::geom::{
     ArcLengthMapper, Homography1, Homography2, Line, LineProjector, PolylineIntersector,
     SegmentHint, Unsolvable, V2,
 };
+use super::width::WidthCorrection;
 
 /// What consecutive mappings remember, to search less.
 #[derive(Clone, Copy, Debug, Default)]
@@ -44,6 +45,8 @@ pub struct CylindricalSurfaceDewarper {
     arc_length_mapper: ArcLengthMapper,
     intersector1: PolylineIntersector,
     intersector2: PolylineIntersector,
+    /// Moves the dewarped x positions, to even out the widths of the letters.
+    width_correction: Option<WidthCorrection>,
 }
 
 impl CylindricalSurfaceDewarper {
@@ -78,9 +81,15 @@ impl CylindricalSurfaceDewarper {
             arc_length_mapper: ArcLengthMapper::default(),
             intersector1,
             intersector2,
+            width_correction: None,
         };
         d.init_arc_length_mapper(directrix1, directrix2);
         Ok(d)
+    }
+
+    /// Corrects the dewarped x positions by `correction` (none by default).
+    pub fn set_width_correction(&mut self, correction: Option<WidthCorrection>) {
+        self.width_correction = correction;
     }
 
     /// The arc length of a directrix, its chord being 1.
@@ -121,6 +130,10 @@ impl CylindricalSurfaceDewarper {
 
     /// The generatrix at the dewarped x `crv_x`.
     pub fn map_generatrix(&self, crv_x: f64, state: &mut State) -> Result<Generatrix, Unsolvable> {
+        let crv_x = self
+            .width_correction
+            .as_ref()
+            .map_or(crv_x, |c| c.unmap(crv_x));
         let pln_x = self
             .arc_length_mapper
             .arc_len_to_x(crv_x, &mut state.arc_hint);
@@ -141,6 +154,10 @@ impl CylindricalSurfaceDewarper {
         let (sy, sp) = self.straight_pair(p1, p2, straight);
         let h = Homography1::from_three_points(&[(p1, 0.0), (p2, 1.0), (sp, sy)])?;
         let proj = LineProjector::new(&img_line).projection_scalar(img_pt);
+        let crv_x = self
+            .width_correction
+            .as_ref()
+            .map_or(crv_x, |c| c.map(crv_x));
         Ok(V2::new(crv_x, h.map(proj)))
     }
 

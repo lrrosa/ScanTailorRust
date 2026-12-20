@@ -193,7 +193,10 @@ struct Cli {
 
     /// Dewarping, straightening curved lines of text: off | auto (curves from the lines of
     /// text; a flat page gets the trapezoid of its lines) | trapezoid (the lines taken as
-    /// straight, for a page photographed at an angle). A page with too few lines is left as it is.
+    /// straight, for a page photographed at an angle) | marginal (curves from the edges of the
+    /// paper, on a dark background, for pages curling up near the spine) | manual (the curves
+    /// set by hand in a project, else those of auto). A page with too few lines is left as it
+    /// is. Pages dewarped marginal or manual are deskewed again afterwards.
     #[arg(long, value_parser = parse_with(DewarpMode::parse))]
     dewarping: Option<DewarpMode>,
 
@@ -211,6 +214,11 @@ struct Cli {
     /// Mixed color mode: find pictures with fainter tones too.
     #[arg(long)]
     higher_picture_sensitivity: bool,
+
+    /// Dewarped pages: even out the widths of the letters, where the depth of the page was
+    /// guessed wrong (letters narrower or wider than elsewhere on the page).
+    #[arg(long)]
+    even_letter_widths: bool,
 
     /// The text of black-and-white and mixed pages: black (the default) | original (the colors
     /// it has on the page, each letter in one) | reduced (those colors reduced to
@@ -592,6 +600,9 @@ impl Cli {
         }
         if self.higher_picture_sensitivity {
             out.higher_picture_sensitivity = true;
+        }
+        if self.even_letter_widths {
+            out.even_letter_widths = true;
         }
         if let Some(v) = self.text_color {
             out.text_color = v;

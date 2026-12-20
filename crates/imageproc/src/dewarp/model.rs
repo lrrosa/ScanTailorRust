@@ -26,6 +26,59 @@ impl Curve {
     pub fn mapped(&self, f: impl Fn(V2) -> V2) -> Curve {
         Curve::new(self.polyline.iter().map(|&p| f(p)).collect())
     }
+
+    /// The smooth curve through the points `points` (a Catmull-Rom spline, as a polyline of
+    /// 16 segments between two of them): the curves of a page set by hand, which pass through
+    /// the points dragged.
+    pub fn through(points: &[V2]) -> Curve {
+        const STEPS: usize = 16;
+        let n = points.len();
+        if n < 3 {
+            return Curve::new(points.to_vec());
+        }
+        let at = |i: isize| {
+            if i < 0 {
+                points[0] * 2.0 - points[1]
+            } else if i as usize >= n {
+                points[n - 1] * 2.0 - points[n - 2]
+            } else {
+                points[i as usize]
+            }
+        };
+        let mut out = Vec::with_capacity((n - 1) * STEPS + 1);
+        for i in 0..n - 1 {
+            let (p0, p1, p2, p3) = (
+                at(i as isize - 1),
+                at(i as isize),
+                at(i as isize + 1),
+                at(i as isize + 2),
+            );
+            for k in 0..STEPS {
+                let t = k as f64 / STEPS as f64;
+                let (t2, t3) = (t * t, t * t * t);
+                out.push(
+                    (p1 * 2.0
+                        + (p2 - p0) * t
+                        + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2
+                        + (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3)
+                        * 0.5,
+                );
+            }
+        }
+        out.push(points[n - 1]);
+        Curve::new(out)
+    }
+
+    /// `n` points evenly spaced along the curve, from one end to the other: where to start
+    /// setting the curve by hand.
+    pub fn control_points(&self, n: usize) -> Vec<V2> {
+        if self.polyline.len() < 2 || n < 2 {
+            return self.polyline.clone();
+        }
+        (0..n)
+            .map(|i| sample_polyline_by_fraction(&self.polyline, i as f64 / (n - 1) as f64))
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -215,6 +268,30 @@ impl DistortionModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_curve_through_points_passes_through_them() {
+        let pts = [
+            V2::new(0.0, 10.0),
+            V2::new(100.0, 0.0),
+            V2::new(200.0, 5.0),
+            V2::new(300.0, 30.0),
+        ];
+        let c = Curve::through(&pts);
+        for p in pts {
+            assert!(c.polyline.iter().any(|q| (*q - p).norm() < 1e-9), "{p:?}");
+        }
+        assert!(c.polyline.windows(2).all(|w| w[1].x > w[0].x));
+        // Points of a straight line stay on it.
+        let line = Curve::through(&[V2::new(0.0, 0.0), V2::new(50.0, 5.0), V2::new(100.0, 10.0)]);
+        assert!(
+            line.polyline
+                .iter()
+                .all(|p| (p.y - p.x / 10.0).abs() < 1e-9)
+        );
+        let back = line.control_points(3);
+        assert!((back[1] - V2::new(50.0, 5.0)).norm() < 1e-9);
+    }
 
     #[test]
     fn validity() {

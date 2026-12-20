@@ -406,7 +406,8 @@ others). Additions:
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
-| `--dewarping off\|auto\|trapezoid` | [Dewarping](#dewarping) of every page: `auto` straightens lines of text curved near the spine (pages whose lines are straight stay as they are), `trapezoid` the lines of a page photographed at an angle (default off) |
+| `--dewarping off\|auto\|trapezoid\|marginal\|manual` | [Dewarping](#dewarping) of every page: `auto` straightens lines of text curved near the spine (pages whose lines are straight stay as they are), `trapezoid` the lines of a page photographed at an angle, `marginal` a page curling up near the spine on a dark background (from the edges of its paper), `manual` by the curves set by hand in a project (default off) |
+| `--even-letter-widths` | Dewarped pages: even out the widths of the letters where the depth was guessed wrong |
 | `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
 | `--picture-shape free\|rectangular\|off` | The pictures of [mixed pages](#mixed-pages-and-picture-zones): their outline (default), the box around each, or none found (only the picture zones of a project) |
 | `--higher-picture-sensitivity` | Mixed pages: find pictures with fainter tones too |
@@ -458,8 +459,10 @@ content, whatever the detection finds), `blank` (no content, whatever the detect
 `margins`, `match_layout` (`false` keeps the size of the page out of the matched size, for a
 sheet of another size; `true` matches it when the option is off), `color_mode`,
 `threshold_adjustment`, `normalize_illumination` (`true` or `false` for this color or grayscale
-page, whatever the option says; `true` whitens its margins too), `dewarping` (`off`, `auto` or
-`trapezoid`, whatever the option says), `fill_zones` (areas filled
+page, whatever the option says; `true` whitens its margins too), `dewarping` (`off`, `auto`,
+`trapezoid`, `marginal` or `manual`, whatever the option says), `dewarp_curves` (the curves of
+the manual dewarping: `{"top": [[x, y], ...], "bottom": [[x, y], ...]}`, points from left to
+right in pixels of the original image that the curves pass through), `fill_zones` (areas filled
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
 color is left out, in pixels of the deskewed page like `content_box`) and `picture_zones` (areas
 of a [mixed page](#mixed-pages-and-picture-zones) kept as pictures or written in black and
@@ -472,7 +475,9 @@ earlier versions refuse to open, as they would drop these settings; one with
 a page) as version 6; one with picture zones, or another `options.output.picture_shape` or
 `higher_picture_sensitivity`, as version 7; one with colored text or posterizing
 (`options.output.text_color`, `text_colors`, `posterize`) as version 8; one with an `auto`
-alignment or `options.page_layout.auto_margins` as version 9. `options.content.padding`
+alignment or `options.page_layout.auto_margins` as version 9; one with the `marginal` or
+`manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10.
+`options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
@@ -639,7 +644,6 @@ Not ported yet:
   own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text;
-- manual and marginal [dewarping](#dewarping);
 - fill zones and picture zones drawn as polygons in the GUI (it draws rectangles; polygons come
   from the project file or the MCP server), the automatic picture zones shown in the GUI to be
   edited, and fill colors picked from the page;
@@ -846,9 +850,10 @@ adds at most 1.3 s (KNN; deBlur5 0.9 s, SubtractBG 0.5 s, most less).
 ### Dewarping
 
 The dewarping of ScanTailor (`dewarping/` and `OutputGenerator::processWithDewarping`) is ported
-in two of its modes, `auto` and `trapezoid`, in the GUI in the output panel (for every page, and
-for the page shown), on the command line with `--dewarping` and `--depth-perception`, in the MCP
-server in `output.dewarping` and `set_page`'s `dewarping`. Off by default.
+with its modes `auto`, `trapezoid`, `marginal` and `manual`, in the GUI in the output panel (for
+every page, and for the page shown), on the command line with `--dewarping`,
+`--depth-perception` and `--even-letter-widths`, in the MCP server in `output.dewarping`,
+`output.even_letter_widths` and `set_page`'s `dewarping` and `dewarp_curves`. Off by default.
 
 The lines of text of the page are traced on a gray copy of it at 200 DPI (`TextLineTracer`: the
 second derivative of the blurred page across the lines, its ridges followed from seeds and
@@ -862,6 +867,29 @@ angle. A page with too few lines of text, or whose model fails, is left as it is
 `depth_perception` (1 to 3, 2 by default) is how deep the cylinder is taken to be: more when
 pages come out too narrow in the middle, less when too wide.
 
+`marginal` (ScanTailor Advanced) is for pages that curl up near the spine, scanned on a dark
+background: the top and the bottom curves start as the top and the bottom of the content box,
+with five points near the spine (on the right of a single or left page, on the left of a right
+page), and every point moves out to the edge of the paper, the first place coming from the edge
+of the scan with 16 light pixels in a row. A page whose paper fills the scan gets the edges of
+the scan. `manual` dewarps a page by curves set by hand: in the GUI, *Set the curves* in the
+panel of the page shows it without its dewarping, with the two curves and the grid they make;
+their points are dragged onto the top and the bottom lines of the text, Ctrl and a click on a
+curve adds a point, a right click removes one, and *Reset the curves* goes back to those of the
+automatic mode, which a page has until its curves are set. A curve passes through its points
+(a Catmull-Rom spline, where ScanTailor drags the control points of an X-spline). As in
+ScanTailor Advanced, a page dewarped `marginal` or `manual` is deskewed again afterwards, since
+its curves need not follow the lines of text: the skew of the dewarped page is found at 150 DPI
+and turned back about its middle.
+
+`even_letter_widths` (ScanTailor OCR) evens out the letters of a dewarped page where the depth was
+guessed wrong: the widths of the horizontal runs of ink against the thickness of the strokes (the
+vertical runs, which the dewarping hardly changes), measured at 300 DPI in windows a quarter of
+an inch wide, tell how much each part of the page came out too narrow or too wide, and the
+horizontal positions of the dewarped page are redistributed to give each part its width back.
+Parts change by 40% at most, and a page that would change by less than 3%, or has too little
+text, is left as it is.
+
 The port differs from ScanTailor in a few points:
 
 - the curves are cubic B-splines with seven control points fit by least squares in the frame of
@@ -872,9 +900,8 @@ The port differs from ScanTailor in a few points:
   would come out larger than the page is made smaller rather than cut;
 - an enlarged page (an output resolution above the scan's) is interpolated as the pages without
   dewarping are, where ScanTailor averages areas and makes it blocky;
-- the manual and marginal modes (curves drawn by hand, or found at the edges of the paper with
-  `TopBottomEdgeTracer`), the evening out of letter widths and the deskew after dewarping are not
-  ported.
+- the curves of `manual` and `marginal` are Catmull-Rom splines through their points, not
+  X-splines.
 
 Lines that start with capitals or ascenders ("The") are traced a little high there, as in
 ScanTailor, which can leave the start of the lines near the top and bottom of a page a fraction

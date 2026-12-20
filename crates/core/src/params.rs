@@ -291,6 +291,20 @@ pub enum DewarpMode {
     /// The lines of text taken as straight: the trapezoid they make is made a rectangle, for a
     /// page photographed at an angle.
     Trapezoid,
+    /// The curves of the page from the edges of its paper, on a dark background: for a book
+    /// whose pages curl up near the spine (ScanTailor Advanced's marginal dewarping).
+    Marginal,
+    /// The curves of the page set by hand ([`crate::project::PageOverrides::dewarp_curves`]);
+    /// until they are, those of the automatic mode.
+    Manual,
+}
+
+/// The top and the bottom curves of a page dewarped by hand: points the curves pass through,
+/// from left to right, in original image pixels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DewarpCurves {
+    pub top: Vec<[f64; 2]>,
+    pub bottom: Vec<[f64; 2]>,
 }
 
 impl DewarpMode {
@@ -299,6 +313,8 @@ impl DewarpMode {
             "off" | "none" => Some(Self::Off),
             "auto" | "automatic" => Some(Self::Auto),
             "trapezoid" | "perspective" => Some(Self::Trapezoid),
+            "marginal" | "margins" => Some(Self::Marginal),
+            "manual" => Some(Self::Manual),
             _ => None,
         }
     }
@@ -491,6 +507,10 @@ pub struct OutputOptions {
     /// `None` (off) by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub posterize: Option<Posterize>,
+    /// Dewarped pages get the widths of their letters evened out, where the depth of the page
+    /// was guessed wrong (ScanTailor OCR); off by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub even_letter_widths: bool,
 }
 
 impl Default for OutputOptions {
@@ -512,6 +532,7 @@ impl Default for OutputOptions {
             text_color: TextColor::Black,
             text_colors: DEFAULT_TEXT_COLORS,
             posterize: None,
+            even_letter_widths: false,
         }
     }
 }

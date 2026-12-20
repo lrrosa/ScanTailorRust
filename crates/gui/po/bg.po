@@ -1240,3 +1240,36 @@ msgstr "Хоризонтално:"
 
 msgid "Vertically:"
 msgstr "Вертикално:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Обратно към кривите на автоматичния режим."
+
+msgid "By hand"
+msgstr "Ръчно"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Изправени страници: буквите, излезли по-тесни или по-широки, отколкото другаде на страницата, си връщат ширината."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Плъзнете точка, за да я преместите, Ctrl+щракване върху крива добавя точка, десен бутон върху точка я премахва."
+
+msgid "Even letter widths"
+msgstr "Изравняване на ширината на буквите"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "За страници, извити до гръбчето и сканирани на тъмен фон: кривите следват горния и долния край на хартията."
+
+msgid "From the paper's edges"
+msgstr "По краищата на хартията"
+
+msgid "Reset the curves"
+msgstr "Нулиране на кривите"
+
+msgid "Set the curves"
+msgstr "Настройка на кривите"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Показва страницата без изправяне, с кривите, които то изправя: плъзнете точките им върху първия и последния ред на текста."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "Кривите на всяка страница, зададени ръчно в етапа на изхода; дотогава — тези на автоматичния режим."

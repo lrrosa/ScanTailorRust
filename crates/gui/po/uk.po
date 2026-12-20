@@ -1257,3 +1257,36 @@ msgstr "По горизонталі:"
 
 msgid "Vertically:"
 msgstr "По вертикалі:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Повернутися до кривих автоматичного режиму."
+
+msgid "By hand"
+msgstr "Вручну"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Випрямлені сторінки: літери, що вийшли вужчими або ширшими, ніж в іншій частині сторінки, отримують назад свою ширину."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Перетягніть точку, щоб посунути її, Ctrl+клацання по кривій додає точку, правий клік по точці видаляє її."
+
+msgid "Even letter widths"
+msgstr "Вирівняти ширину літер"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "Для сторінок, вигнутих біля корінця і сканованих на темному тлі: криві йдуть верхнім і нижнім краєм паперу."
+
+msgid "From the paper's edges"
+msgstr "За краями паперу"
+
+msgid "Reset the curves"
+msgstr "Скинути криві"
+
+msgid "Set the curves"
+msgstr "Налаштувати криві"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Показує сторінку без випрямлення, з кривими, які воно випрямляє: перетягніть їхні точки на перший і останній рядок тексту."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "Криві кожної сторінки, задані вручну на етапі виводу; доти — криві автоматичного режиму."

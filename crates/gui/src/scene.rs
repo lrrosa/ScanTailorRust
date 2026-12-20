@@ -20,6 +20,8 @@ pub const SPLIT: Color32 = Color32::from_rgb(30, 110, 255);
 pub const FILL_ZONE: Color32 = Color32::from_rgb(0, 160, 220);
 pub const PICTURE_ZONE: Color32 = Color32::from_rgb(200, 40, 200);
 pub const TEXT_ZONE: Color32 = Color32::from_rgb(230, 140, 0);
+/// The curves of the manual dewarping.
+pub const CURVE: Color32 = Color32::from_rgb(40, 170, 60);
 
 pub struct Scene {
     /// Bounds of what is shown, in scene coordinates.

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, ColorImage, TextureFilter, TextureOptions};
 use rayon::prelude::*;
+use scantailor_core::DewarpCurves;
 use scantailor_core::imageproc::Affine2;
 use scantailor_core::imageproc::scale::scale_to_gray;
 use scantailor_core::io::{InputImage, OutputImage, SourceImage};
@@ -116,6 +117,8 @@ pub struct PreviewRequest {
     pub input: InputImage,
     pub job: RenderJob,
     pub key: u64,
+    /// The page without its dewarping, and the curves of the dewarping: to set them by hand.
+    pub warped: bool,
 }
 
 enum Request {
@@ -499,7 +502,19 @@ fn texture(shared: &Shared, src: &SourceImage, max_side: u32, name: String) -> T
 fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
     let result = source(shared, &r.input)
         .map(|src| {
-            let (out, detection) = output::render_with_colors(&shared.accel, &src, &r.job);
+            let curves = r
+                .warped
+                .then(|| output::dewarp_curves(&shared.accel, &src, &r.job))
+                .flatten();
+            let job = if r.warped {
+                RenderJob {
+                    dewarp: None,
+                    ..r.job.clone()
+                }
+            } else {
+                r.job.clone()
+            };
+            let (out, detection) = output::render_with_colors(&shared.accel, &src, &job);
             let (w, h) = out.size();
             let size = [w as usize, h as usize];
             let image = match &out {
@@ -512,6 +527,7 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             RenderedPreview {
                 tex,
                 colors: detection.map(|d| d.colors),
+                curves,
             }
         })
         .map_err(|e| format!("{e:#}"));
@@ -528,6 +544,8 @@ pub struct RenderedPreview {
     pub tex: Tex,
     /// In the automatic color mode, the colors found on the page.
     pub colors: Option<PageColors>,
+    /// The curves of the dewarping, for a page rendered without it.
+    pub curves: Option<DewarpCurves>,
 }
 
 /// The pages a batch writes.

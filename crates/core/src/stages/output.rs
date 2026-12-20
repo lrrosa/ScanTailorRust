@@ -17,6 +17,8 @@
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
 use scantailor_imageproc::conncomp::ConnectivityMap;
+use scantailor_imageproc::dewarp::geom::V2;
+use scantailor_imageproc::dewarp::model::DistortionModel;
 use scantailor_imageproc::filters::{self, FilterSetting};
 use scantailor_imageproc::pictures;
 use scantailor_imageproc::polynomial::PolynomialSurface;
@@ -30,7 +32,9 @@ use scantailor_imageproc::{
 
 use crate::accel::Accelerator;
 use crate::io::{OutputImage, SourceImage};
-use crate::params::{ColorMode, OutputOptions, PictureShape, PictureZoneKind, TextColor};
+use crate::params::{
+    ColorMode, DewarpCurves, OutputOptions, PictureShape, PictureZoneKind, TextColor,
+};
 use crate::stages::color::{self, ColorDetection, PageColors};
 use crate::stages::dewarp::{DewarpJob, Dewarping};
 
@@ -168,10 +172,10 @@ pub fn render_with_colors(
         (ColorMode::Auto, Some(PageColors::Color)) => (ColorMode::ColorGrayscale, true),
         (mode, _) => (mode, true),
     };
-    let dewarping = job
-        .dewarp
-        .zip(content)
-        .and_then(|(d, c)| Dewarping::find(accel, src, d, &job.orig_to_out, (w, h), job.dpi, c));
+    let dewarping =
+        job.dewarp.as_ref().zip(content).and_then(|(d, c)| {
+            Dewarping::find(accel, src, d, &job.orig_to_out, (w, h), job.dpi, c)
+        });
     let image = render_in(
         accel,
         src,
@@ -183,6 +187,35 @@ pub fn render_with_colors(
         dewarping.as_ref(),
     );
     (image, detection)
+}
+
+/// The curves the dewarping of `job` straightens (original image pixels), to set them by hand:
+/// those of the page in the manual mode, else points along those it finds, or the top and the
+/// bottom of the content box when it finds none. `None` without a dewarping or content.
+pub fn dewarp_curves(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+) -> Option<DewarpCurves> {
+    let d = job.dewarp.as_ref()?;
+    if let Some(c) = &d.curves {
+        return Some(c.clone());
+    }
+    let (w, h) = (job.size.0.max(1), job.size.1.max(1));
+    let content = job.content?.intersect(&Rect::of_size(w, h));
+    if content.is_empty() {
+        return None;
+    }
+    let model = match Dewarping::find(accel, src, d, &job.orig_to_out, (w, h), job.dpi, content) {
+        Some(found) => found.model,
+        None => {
+            let out_to_orig = job.orig_to_out.inverse()?;
+            let to_orig = |p: V2| V2::from(out_to_orig.map(p.into()));
+            let flat = DistortionModel::flat(&content.to_f());
+            DistortionModel::new(flat.top.mapped(to_orig), flat.bottom.mapped(to_orig))
+        }
+    };
+    Some(DewarpCurves::of_model(&model))
 }
 
 /// The gray page without its colors: through the dewarping, if there is one and it works.

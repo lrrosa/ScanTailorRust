@@ -1043,11 +1043,27 @@ msgid "Trapezoid"
 msgstr ""
 
 #: panels.rs
+msgid "From the paper's edges"
+msgstr ""
+
+#: panels.rs
+msgid "By hand"
+msgstr ""
+
+#: panels.rs
 msgid "Straightens lines of text curved near the spine of a book. Pages whose lines are straight stay as they are."
 msgstr ""
 
 #: panels.rs
 msgid "For a page photographed at an angle: its lines of text are taken as straight."
+msgstr ""
+
+#: panels.rs
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr ""
+
+#: panels.rs
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
 msgstr ""
 
 #: panels.rs
@@ -1304,6 +1320,26 @@ msgid "Dewarping:"
 msgstr ""
 
 #: panels.rs
+msgid "Set the curves"
+msgstr ""
+
+#: panels.rs
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr ""
+
+#: panels.rs
+msgid "Reset the curves"
+msgstr ""
+
+#: panels.rs
+msgid "Back to the curves of the automatic mode."
+msgstr ""
+
+#: panels.rs
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr ""
+
+#: panels.rs
 msgid "File: {name}"
 msgstr ""
 
@@ -1381,6 +1417,14 @@ msgstr ""
 
 #: panels.rs
 msgid "How deep the curve of a dewarped page is taken to be: more when pages come out too narrow in the middle, less when too wide."
+msgstr ""
+
+#: panels.rs
+msgid "Even letter widths"
+msgstr ""
+
+#: panels.rs
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
 msgstr ""
 
 #: panels.rs

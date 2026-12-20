@@ -13,11 +13,13 @@ pub mod bounds;
 pub mod builder;
 pub mod geom;
 pub mod grid;
+pub mod marginal;
 pub mod model;
 pub mod raster;
 pub mod refiner;
 pub mod surface;
 pub mod tracer;
+pub mod width;
 
 use crate::geom::Rect;
 use crate::gray::GrayImage;

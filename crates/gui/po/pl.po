@@ -1256,3 +1256,36 @@ msgstr "Poziomo:"
 
 msgid "Vertically:"
 msgstr "Pionowo:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Powrót do krzywych trybu automatycznego."
+
+msgid "By hand"
+msgstr "Ręcznie"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Prostowane strony: litery, które wyszły węższe lub szersze niż w reszcie strony, odzyskują swoją szerokość."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Przeciągnij punkt, aby go przesunąć, Ctrl+klik na krzywej dodaje punkt, prawy klik na punkcie go usuwa."
+
+msgid "Even letter widths"
+msgstr "Wyrównaj szerokość liter"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "Dla stron wygiętych przy grzbiecie, skanowanych na ciemnym tle: krzywe biegną wzdłuż górnej i dolnej krawędzi papieru."
+
+msgid "From the paper's edges"
+msgstr "Według krawędzi papieru"
+
+msgid "Reset the curves"
+msgstr "Przywróć krzywe"
+
+msgid "Set the curves"
+msgstr "Ustaw krzywe"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Pokazuje stronę bez prostowania, z krzywymi, które ono prostuje: przeciągnij ich punkty na pierwszy i ostatni wiersz tekstu."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "Krzywe każdej strony ustawione ręcznie, na etapie wyjścia; do tego czasu te z trybu automatycznego."

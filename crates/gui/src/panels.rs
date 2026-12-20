@@ -406,6 +406,8 @@ fn dewarp_name(m: DewarpMode) -> &'static str {
         DewarpMode::Off => tr!("Off"),
         DewarpMode::Auto => tr!("Automatic"),
         DewarpMode::Trapezoid => tr!("Trapezoid"),
+        DewarpMode::Marginal => tr!("From the paper's edges"),
+        DewarpMode::Manual => tr!("By hand"),
     }
 }
 
@@ -428,6 +430,20 @@ fn dewarp_combo(ui: &mut Ui, salt: &str, mode: &mut DewarpMode) {
             .on_hover_text(tr!(
                 "For a page photographed at an angle: its lines of text are taken as straight."
             ));
+            ui.selectable_value(
+                mode,
+                DewarpMode::Marginal,
+                dewarp_name(DewarpMode::Marginal),
+            )
+            .on_hover_text(tr!(
+                "For pages that curl up near the spine, scanned on a dark background: the \
+                 curves follow the top and the bottom edges of the paper."
+            ));
+            ui.selectable_value(mode, DewarpMode::Manual, dewarp_name(DewarpMode::Manual))
+                .on_hover_text(tr!(
+                    "The curves of each page set by hand, in the output stage; until they are, \
+                     those of the automatic mode."
+                ));
         });
 }
 
@@ -1045,6 +1061,38 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.dewarping = (dewarp != oo.dewarping).then_some(dewarp)
         });
     }
+    if dewarp == DewarpMode::Manual {
+        ui.horizontal(|ui| {
+            ui.toggle_value(&mut doc.live.edit_curves, tr!("Set the curves"))
+                .on_hover_text(tr!(
+                    "Shows the page without its dewarping, with the curves it straightens: \
+                     drag their points onto the top and the bottom lines of the text."
+                ));
+            if ui
+                .add_enabled(
+                    po.dewarp_curves.is_some(),
+                    egui::Button::new(tr!("Reset the curves")),
+                )
+                .on_hover_text(tr!("Back to the curves of the automatic mode."))
+                .clicked()
+            {
+                doc.live.curve_drag = None;
+                doc.update_page(id, |o| o.dewarp_curves = None);
+            }
+        });
+        if doc.live.edit_curves {
+            ui.label(
+                egui::RichText::new(tr!(
+                    "Drag a point to move it, Ctrl+click a curve to add one, right-click a \
+                     point to remove it."
+                ))
+                .small()
+                .weak(),
+            );
+        }
+    } else {
+        doc.live.edit_curves = false;
+    }
     let (all, selected) = apply_buttons(ui, doc, Stage::Output, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| {
@@ -1225,6 +1273,16 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         .on_hover_text(tr!(
             "How deep the curve of a dewarped page is taken to be: more when pages come out too \
              narrow in the middle, less when too wide."
+        ));
+        ui.end_row();
+        ui.label("");
+        ui.add_enabled(
+            !o.dewarping.is_off(),
+            egui::Checkbox::new(&mut o.even_letter_widths, tr!("Even letter widths")),
+        )
+        .on_hover_text(tr!(
+            "Dewarped pages: letters that came out narrower or wider than elsewhere on the page \
+             get their width back."
         ));
         ui.end_row();
         ui.label(tr!("Pictures:"));

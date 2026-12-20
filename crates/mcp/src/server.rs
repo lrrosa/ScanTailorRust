@@ -13,9 +13,9 @@ use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone, PictureZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
-    DEPTH_PERCEPTION_RANGE, Filter, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
-    PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression, PdfStep,
-    PictureZoneKind, ProcessingOptions, Project, SplitLayout, ocr, preview,
+    DEPTH_PERCEPTION_RANGE, DewarpCurves, Filter, ImageOverrides, OrientationSource, OutputFiles,
+    PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression,
+    PdfStep, PictureZoneKind, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -1116,6 +1116,20 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             .map(|(n, z)| picture_zone(z).with_context(|| format!("picture_zones[{n}]")))
             .collect::<Result<_>>()?;
     }
+    if a.has("dewarp_curves") {
+        let curves: Option<DewarpCurves> = a.get("dewarp_curves")?;
+        if let Some(c) = &curves {
+            ensure!(
+                c.top.len() >= 2 && c.bottom.len() >= 2,
+                "dewarp_curves: top and bottom need two points or more each"
+            );
+            ensure!(
+                c.model().is_some(),
+                "dewarp_curves: the curves cross or make no page"
+            );
+        }
+        o.dewarp_curves = curves;
+    }
     if a.has("add_picture_zones") {
         let zones: Vec<Value> = a.get("add_picture_zones")?.unwrap_or_default();
         for (n, z) in zones.iter().enumerate() {
@@ -1481,6 +1495,9 @@ fn with_defaults(v: &mut Value) {
     if out.get("posterize").is_none() {
         out["posterize"] = Value::Null;
     }
+    if out.get("even_letter_widths").is_none() {
+        out["even_letter_widths"] = json!(false);
+    }
 }
 
 /// Applies a partial options object to `current`: objects merge, other values replace, null
@@ -1667,7 +1684,9 @@ mod tests {
         .unwrap();
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"depth_perception": 4.0}})).is_err());
-        assert!(patch_options(&o, &json!({"output": {"dewarping": "manual"}})).is_err());
+        assert!(patch_options(&o, &json!({"output": {"dewarping": "sideways"}})).is_err());
+        let manual = patch_options(&o, &json!({"output": {"dewarping": "manual"}})).unwrap();
+        assert_eq!(manual.output.dewarping, DewarpMode::Manual);
         let boxed = patch_options(
             &o,
             &json!({"output": {"picture_shape": "rectangular", "higher_picture_sensitivity": true}}),
@@ -1772,6 +1791,22 @@ mod tests {
                 .unwrap()
                 .picture_zones
                 .is_empty()
+        );
+        // The curves of the manual dewarping.
+        let curves = json!({"top": [[10, 10], [50, 5], [90, 10]], "bottom": [[10, 90], [90, 90]]});
+        let o = set(json!({"page": "0", "dewarp_curves": curves})).unwrap();
+        assert_eq!(o.dewarp_curves.unwrap().top[1], [50.0, 5.0]);
+        let crossed =
+            json!({"top": [[10, 90], [90, 90]], "bottom": [[10, 10], [50, 120], [90, 10]]});
+        assert!(set(json!({"page": "0", "dewarp_curves": crossed})).is_err());
+        assert!(
+            set(json!({"page": "0", "dewarp_curves": {"top": [[1, 1]], "bottom": []}})).is_err()
+        );
+        assert!(
+            set(json!({"page": "0", "dewarp_curves": null}))
+                .unwrap()
+                .dewarp_curves
+                .is_none()
         );
     }
 

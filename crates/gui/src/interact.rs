@@ -5,13 +5,16 @@ use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
 };
+use scantailor_core::imageproc::dewarp::geom::V2;
+use scantailor_core::imageproc::dewarp::model::Curve;
+use scantailor_core::imageproc::dewarp::surface::{CylindricalSurfaceDewarper, State};
 use scantailor_core::imageproc::{PointF, RectF};
 use scantailor_core::project::{FillZone, PictureZone};
-use scantailor_core::{CutLine, PageId, PictureZoneKind, SplitLayout};
+use scantailor_core::{CutLine, DewarpCurves, DewarpMode, PageId, PictureZoneKind, SplitLayout};
 
 use crate::doc::{Doc, ZoneTool};
 use crate::i18n::{self, tr};
-use crate::scene::{self, CONTENT, FILL_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE};
+use crate::scene::{self, CONTENT, CURVE, FILL_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE};
 use crate::stage::Stage;
 use crate::view::Xf;
 use crate::worker::Workers;
@@ -501,7 +504,201 @@ fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, w
     } else if ready.is_none_or(|p| p.tex.is_none() || p.is_pending()) {
         badge(&painter, viewport, tr!("Rendering…"));
     }
-    zones(ui, doc, &painter, xf, viewport);
+    let mode = doc
+        .project
+        .page_overrides(id)
+        .dewarping
+        .unwrap_or(doc.project.options.output.dewarping);
+    if doc.live.edit_curves && mode == DewarpMode::Manual {
+        curves_editor(ui, doc, &painter, scene, xf);
+    } else {
+        zones(ui, doc, &painter, xf, viewport);
+    }
+}
+
+/// The curves of the manual dewarping of the current page, over the page shown without it, with
+/// the grid they make: their points dragged, added with Ctrl and a click on a curve, removed
+/// with a right click.
+fn curves_editor(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf) {
+    let id = doc.current;
+    let stored = doc.project.page_overrides(id).dewarp_curves.clone();
+    let dragged = doc
+        .live
+        .curve_drag
+        .as_ref()
+        .filter(|d| d.0 == id)
+        .map(|d| d.1.clone());
+    let found = doc
+        .preview
+        .as_ref()
+        .filter(|p| p.id == id)
+        .and_then(|p| p.curves.clone());
+    let Some(curves) = dragged.or(stored).or(found) else {
+        return;
+    };
+    let o_to_s = scene.o_to_scene;
+    let Some(s_to_o) = o_to_s.inverse() else {
+        return;
+    };
+    let to_screen = |p: [f64; 2]| xf.pos(o_to_s.map(PointF::new(p[0], p[1])));
+    let from_screen = |p: Pos2| {
+        let q = s_to_o.map(xf.point(p));
+        [q.x, q.y]
+    };
+    let model = curves.model();
+    if let Some(m) = &model
+        && let Ok(d) = CylindricalSurfaceDewarper::new(
+            &m.top.polyline,
+            &m.bottom.polyline,
+            doc.project.options.output.depth_perception,
+        )
+    {
+        // The grid of the page straightened: lines that come out level and upright.
+        const N: usize = 16;
+        let mut state = State::default();
+        let mut rows = vec![Vec::new(); N + 1];
+        let grid = Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 120, 255, 110));
+        for j in 0..=N {
+            let Ok(g) = d.map_generatrix(j as f64 / N as f64, &mut state) else {
+                continue;
+            };
+            let column: Vec<Pos2> = (0..=N)
+                .map(|i| {
+                    let p = g.point_at(i as f64 / N as f64);
+                    to_screen([p.x, p.y])
+                })
+                .collect();
+            painter.add(egui::Shape::line(column.clone(), grid));
+            for (row, p) in rows.iter_mut().zip(column) {
+                row.push(p);
+            }
+        }
+        for row in rows {
+            painter.add(egui::Shape::line(row, grid));
+        }
+    }
+    let color = if model.is_some() {
+        CURVE
+    } else {
+        Color32::from_rgb(230, 40, 40)
+    };
+    let lines: Vec<Vec<Pos2>> = [&curves.top, &curves.bottom]
+        .iter()
+        .map(|pts| {
+            let v: Vec<V2> = pts.iter().map(|&[x, y]| V2::new(x, y)).collect();
+            Curve::through(&v)
+                .polyline
+                .iter()
+                .map(|p| to_screen([p.x, p.y]))
+                .collect()
+        })
+        .collect();
+    for line in &lines {
+        painter.add(egui::Shape::line(line.clone(), Stroke::new(2.0, color)));
+    }
+
+    let mut changed: Option<DewarpCurves> = None;
+    let mut drag: Option<(DewarpCurves, usize, usize)> = None;
+    let mut released = false;
+    for (c, pts) in [&curves.top, &curves.bottom].into_iter().enumerate() {
+        for (i, &p) in pts.iter().enumerate() {
+            let at = to_screen(p);
+            painter.circle(at, 5.0, Color32::WHITE, Stroke::new(2.0, color));
+            let resp = ui
+                .interact(
+                    Rect::from_center_size(at, vec2(16.0, 16.0)),
+                    Id::unique(("curve point", id, c, i)),
+                    Sense::click_and_drag(),
+                )
+                .on_hover_cursor(CursorIcon::Grab);
+            if resp.dragged()
+                && let Some(pos) = resp.interact_pointer_pos()
+            {
+                let mut moved = curves.clone();
+                let side = if c == 0 {
+                    &mut moved.top
+                } else {
+                    &mut moved.bottom
+                };
+                side[i] = from_screen(pos);
+                drag = Some((moved, c, i));
+            }
+            if resp.drag_stopped() {
+                released = true;
+            }
+            if resp.secondary_clicked() && pts.len() > 2 {
+                let mut fewer = curves.clone();
+                let side = if c == 0 {
+                    &mut fewer.top
+                } else {
+                    &mut fewer.bottom
+                };
+                side.remove(i);
+                changed = Some(fewer);
+            }
+        }
+    }
+    if let Some((moved, c, i)) = drag {
+        doc.live.curve_drag = Some((id, moved, c, i));
+    }
+    if released
+        && let Some((page, moved, _, _)) = doc.live.curve_drag.take()
+        && page == id
+    {
+        changed = Some(moved);
+    }
+    // Ctrl and a click near a curve: a point there, between the two it lies between.
+    let (command, clicked, pos) = ui.input(|i| {
+        (
+            i.modifiers.command,
+            i.pointer.primary_clicked(),
+            i.pointer.interact_pos(),
+        )
+    });
+    if command
+        && clicked
+        && let Some(pos) = pos
+    {
+        for (c, line) in lines.iter().enumerate() {
+            let near = line
+                .windows(2)
+                .any(|s| distance_to_segment(pos, s[0], s[1]) < 8.0);
+            if !near {
+                continue;
+            }
+            let mut more = curves.clone();
+            let side = if c == 0 {
+                &mut more.top
+            } else {
+                &mut more.bottom
+            };
+            let p = from_screen(pos);
+            // Along the curve, from its first point towards its last.
+            let (a, b) = (side[0], side[side.len() - 1]);
+            let along = |q: [f64; 2]| (q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1]);
+            let at = side
+                .iter()
+                .position(|&q| along(q) > along(p))
+                .unwrap_or(side.len());
+            side.insert(at.clamp(1, side.len() - 1), p);
+            changed = Some(more);
+            break;
+        }
+    }
+    if let Some(curves) = changed {
+        doc.update_page(id, |o| o.dewarp_curves = Some(curves));
+    }
+}
+
+/// The distance from `p` to the segment from `a` to `b`, in screen points.
+fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let ab = b - a;
+    let t = if ab.length_sq() > 0.0 {
+        ((p - a).dot(ab) / ab.length_sq()).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (a + ab * t - p).length()
 }
 
 /// The color a zone is drawn in.
@@ -965,6 +1162,80 @@ mod tests {
         assert_eq!(o.fill_zones.len(), 1);
         assert_eq!(o.picture_zones.len(), 1, "{:?}", o.picture_zones);
         assert_eq!(o.picture_zones[0].kind, PictureZoneKind::Picture);
+    }
+
+    #[test]
+    fn the_curves_of_the_manual_dewarping_are_set_by_hand() {
+        let mut f = fixture("curves");
+        let id = f.doc.current;
+        f.doc
+            .set_options(|o| o.output.dewarping = scantailor_core::DewarpMode::Manual);
+        let (scene, xf) = f.shown(Stage::Output);
+        // Curves along the top and the bottom of the page, in original image pixels.
+        let s_to_o = scene.o_to_scene.inverse().unwrap();
+        let o = |x: f64, y: f64| {
+            let p = s_to_o.map(PointF::new(x, y));
+            [p.x, p.y]
+        };
+        let r = scene.rect;
+        let (t, b) = (r.y + r.h * 0.2, r.y + r.h * 0.8);
+        let xs = [r.x + r.w * 0.2, r.x + r.w * 0.5, r.x + r.w * 0.8];
+        f.doc.update_page(id, |p| {
+            p.dewarp_curves = Some(DewarpCurves {
+                top: xs.iter().map(|&x| o(x, t)).collect(),
+                bottom: xs.iter().map(|&x| o(x, b)).collect(),
+            })
+        });
+        f.doc.live.edit_curves = true;
+        let screen = |p: [f64; 2]| xf.pos(scene.o_to_scene.map(PointF::new(p[0], p[1])));
+        let curves = |f: &Fixture| f.doc.project.page_overrides(id).dewarp_curves.unwrap();
+        // The middle point of the top curve dragged 30 points down.
+        let from = screen(curves(&f).top[1]);
+        f.drag(Stage::Output, from, from + vec2(0.0, 30.0));
+        let moved = screen(curves(&f).top[1]);
+        assert!(
+            (moved - (from + vec2(0.0, 30.0))).length() < 1.0,
+            "{moved:?} {from:?}"
+        );
+        // A right click removes it.
+        let at = screen(curves(&f).top[1]);
+        f.frame(Stage::Output, vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            f.frame(
+                Stage::Output,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        f.frame(Stage::Output, vec![]);
+        assert_eq!(curves(&f).top.len(), 2);
+        // Ctrl and a click on the bottom curve adds a point there, in its order.
+        let at = screen(curves(&f).bottom[0]).lerp(screen(curves(&f).bottom[1]), 0.5);
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::COMMAND)],
+        );
+        f.frame(Stage::Output, vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            f.frame(
+                Stage::Output,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::COMMAND,
+                }],
+            );
+        }
+        let bottom = curves(&f).bottom;
+        assert_eq!(bottom.len(), 4, "{bottom:?}");
+        assert!((screen(bottom[1]) - at).length() < 1.0);
+        // No zone was drawn meanwhile.
+        assert!(f.doc.project.page_overrides(id).fill_zones.is_empty());
     }
 
     #[test]

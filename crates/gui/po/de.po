@@ -1238,3 +1238,36 @@ msgstr "Waagerecht:"
 
 msgid "Vertically:"
 msgstr "Senkrecht:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Zurück zu den Kurven des automatischen Modus."
+
+msgid "By hand"
+msgstr "Von Hand"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Entzerrte Seiten: Buchstaben, die schmaler oder breiter als sonst auf der Seite geraten sind, bekommen ihre Breite zurück."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Ziehen Sie einen Punkt, um ihn zu verschieben, Strg+Klick auf eine Kurve fügt einen hinzu, Rechtsklick auf einen Punkt entfernt ihn."
+
+msgid "Even letter widths"
+msgstr "Buchstabenbreite angleichen"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "Für Seiten, die sich zum Bund hin wölben, auf dunklem Hintergrund gescannt: Die Kurven folgen dem oberen und dem unteren Rand des Papiers."
+
+msgid "From the paper's edges"
+msgstr "Nach den Papierrändern"
+
+msgid "Reset the curves"
+msgstr "Kurven zurücksetzen"
+
+msgid "Set the curves"
+msgstr "Kurven einstellen"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Zeigt die Seite ohne Entzerrung, mit den Kurven, die sie gerade macht: Ziehen Sie ihre Punkte auf die erste und die letzte Textzeile."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "Die Kurven jeder Seite von Hand eingestellt, im Ausgabeschritt; bis dahin die des automatischen Modus."

@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 use scantailor_core::imageproc::RectF;
 use scantailor_core::project::DpiSource;
 use scantailor_core::stages::color::PageColors;
+use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
-    AspectOutlier, BatchReport, Dpi, ImageAnalysis, ImageOverrides, OrientationSource,
-    OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, PdfReport, ProcessingOptions,
-    Project, SplitLayout, SubPage,
+    AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
+    OrientationSource, OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, PdfReport,
+    ProcessingOptions, Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +107,8 @@ pub struct Preview {
     pub error: Option<String>,
     /// In the automatic color mode, the colors found on the page shown.
     pub colors: Option<PageColors>,
+    /// Shown without its dewarping: the curves it found, to set them by hand.
+    pub curves: Option<DewarpCurves>,
 }
 
 impl Preview {
@@ -148,6 +151,11 @@ pub struct Live {
     pub content_base: Option<scantailor_core::imageproc::RectF>,
     /// What a drag with Ctrl held draws.
     pub zone_tool: ZoneTool,
+    /// The curves of the manual dewarping are being set: the page is shown without it.
+    pub edit_curves: bool,
+    /// A point of a curve being dragged: the page, its curves, the curve (0 top, 1 bottom)
+    /// and the point.
+    pub curve_drag: Option<(PageId, DewarpCurves, usize, usize)>,
     /// A zone being drawn: its corners in deskewed page pixels.
     pub fill: Option<(
         PageId,
@@ -797,6 +805,7 @@ impl Doc {
                 pending: None,
                 error: None,
                 colors: None,
+                curves: None,
             });
         }
         let out = self.project.options.output.dpi;
@@ -811,7 +820,21 @@ impl Doc {
             return;
         };
         let input = self.project.images[id.image].input();
-        let key = hash_of(&format!("{input:?}{job:?}"));
+        // Setting the curves by hand: the page without its dewarping, which they do not change.
+        let warped = self.live.edit_curves
+            && job
+                .dewarp
+                .as_ref()
+                .is_some_and(|d| d.mode == DewarpMode::Manual);
+        let key = if warped {
+            let plain = RenderJob {
+                dewarp: None,
+                ..job.clone()
+            };
+            hash_of(&format!("{input:?}{plain:?}warped"))
+        } else {
+            hash_of(&format!("{input:?}{job:?}"))
+        };
         let p = self.preview.as_mut().unwrap();
         if p.key == key || p.pending.is_some() {
             return;
@@ -823,6 +846,7 @@ impl Doc {
             input,
             job,
             key,
+            warped,
         });
     }
 
@@ -945,6 +969,7 @@ impl Doc {
                         p.tex = Some(rendered.tex);
                         p.error = None;
                         p.colors = rendered.colors;
+                        p.curves = rendered.curves;
                         None
                     }
                     Err(e) => {

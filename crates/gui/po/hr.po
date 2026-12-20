@@ -1256,3 +1256,36 @@ msgstr "Vodoravno:"
 
 msgid "Vertically:"
 msgstr "Okomito:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Natrag na krivulje automatskog načina."
+
+msgid "By hand"
+msgstr "Ručno"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Izravnane stranice: slova koja su ispala uža ili šira nego drugdje na stranici dobivaju natrag svoju širinu."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Povucite točku da je pomaknete, Ctrl+klik na krivulju dodaje točku, desni klik na točku je uklanja."
+
+msgid "Even letter widths"
+msgstr "Ujednači širinu slova"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "Za stranice koje se savijaju uz hrbat, skenirane na tamnoj pozadini: krivulje prate gornji i donji rub papira."
+
+msgid "From the paper's edges"
+msgstr "Prema rubovima papira"
+
+msgid "Reset the curves"
+msgstr "Vrati krivulje"
+
+msgid "Set the curves"
+msgstr "Podesi krivulje"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Prikazuje stranicu bez izravnavanja, s krivuljama koje ono izravnava: povucite njihove točke na prvi i zadnji redak teksta."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "Krivulje svake stranice podešene ručno, u koraku izlaza; dotad one automatskog načina."

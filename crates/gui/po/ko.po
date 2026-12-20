@@ -1215,3 +1215,36 @@ msgstr "가로:"
 
 msgid "Vertically:"
 msgstr "세로:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "자동 모드의 곡선으로 돌아갑니다."
+
+msgid "By hand"
+msgstr "수동"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "휘어짐 보정 페이지: 페이지의 다른 곳보다 좁거나 넓게 나온 글자의 폭을 되돌립니다."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "점을 끌어 옮기고, 곡선을 Ctrl+클릭하면 점이 추가되며, 점을 오른쪽 클릭하면 삭제됩니다."
+
+msgid "Even letter widths"
+msgstr "글자 폭 맞추기"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "어두운 배경에서 스캔한, 책등 근처에서 휜 페이지용: 곡선이 종이의 위쪽과 아래쪽 가장자리를 따릅니다."
+
+msgid "From the paper's edges"
+msgstr "종이 가장자리로"
+
+msgid "Reset the curves"
+msgstr "곡선 초기화"
+
+msgid "Set the curves"
+msgstr "곡선 조정"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "휘어짐 보정 없이 페이지를 보정이 펴는 곡선과 함께 보여 줍니다: 그 점들을 본문의 첫 줄과 마지막 줄로 끌어 놓으세요."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "각 페이지의 곡선을 출력 단계에서 직접 조정합니다. 그 전까지는 자동 모드의 곡선입니다."

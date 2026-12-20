@@ -1236,3 +1236,36 @@ msgstr "Na horizontal:"
 
 msgid "Vertically:"
 msgstr "Na vertical:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Volta às curvas do modo automático."
+
+msgid "By hand"
+msgstr "À mão"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Páginas com correção de curvatura: letras que saíram mais estreitas ou mais largas que no resto da página recuperam sua largura."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Arraste um ponto para movê-lo, Ctrl+clique numa curva para adicionar um, clique com o botão direito num ponto para removê-lo."
+
+msgid "Even letter widths"
+msgstr "Uniformizar a largura das letras"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "Para páginas que se curvam perto da lombada, escaneadas sobre fundo escuro: as curvas seguem as bordas de cima e de baixo do papel."
+
+msgid "From the paper's edges"
+msgstr "Pelas bordas do papel"
+
+msgid "Reset the curves"
+msgstr "Redefinir as curvas"
+
+msgid "Set the curves"
+msgstr "Ajustar as curvas"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Mostra a página sem a correção de curvatura, com as curvas que ela endireita: arraste os pontos delas para a primeira e a última linha do texto."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "As curvas de cada página ajustadas à mão, na etapa de saída; até lá, as do modo automático."

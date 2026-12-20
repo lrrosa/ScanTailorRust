@@ -1256,3 +1256,36 @@ msgstr "Vodorovně:"
 
 msgid "Vertically:"
 msgstr "Svisle:"
+
+msgid "Back to the curves of the automatic mode."
+msgstr "Zpět ke křivkám automatického režimu."
+
+msgid "By hand"
+msgstr "Ručně"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "Narovnané strany: písmena, která vyšla užší nebo širší než jinde na straně, dostanou zpět svou šířku."
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "Tažením bod přesunete, Ctrl+klik na křivku přidá bod, pravé tlačítko na bodu ho odebere."
+
+msgid "Even letter widths"
+msgstr "Vyrovnat šířku písmen"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "Pro strany prohnuté u hřbetu, skenované na tmavém pozadí: křivky sledují horní a dolní okraj papíru."
+
+msgid "From the paper's edges"
+msgstr "Podle okrajů papíru"
+
+msgid "Reset the curves"
+msgstr "Obnovit křivky"
+
+msgid "Set the curves"
+msgstr "Nastavit křivky"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "Ukáže stranu bez narovnání, s křivkami, které narovnává: přetáhněte jejich body na první a poslední řádek textu."
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "Křivky každé strany nastavené ručně, ve fázi výstupu; do té doby ty z automatického režimu."

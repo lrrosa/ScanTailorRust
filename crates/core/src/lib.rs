@@ -20,9 +20,9 @@ pub use accel::{AccelStats, Accelerator};
 pub use io::{Dpi, InputImage, OutputFormat, OutputImage, SourceImage, TiffCompression};
 pub use params::{
     AccelMode, ColorMode, ContentOptions, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
-    DEPTH_PERCEPTION_RANGE, DeskewOptions, DewarpMode, HAlign, LayoutDirection, LayoutOptions,
-    LayoutType, Margins, Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind,
-    Posterize, ProcessingOptions, TextColor, ThresholdSettings, VAlign,
+    DEPTH_PERCEPTION_RANGE, DeskewOptions, DewarpCurves, DewarpMode, HAlign, LayoutDirection,
+    LayoutOptions, LayoutType, Margins, Mode, Orientation, OutputOptions, PictureShape,
+    PictureZoneKind, Posterize, ProcessingOptions, TextColor, ThresholdSettings, VAlign,
 };
 pub use pdf::write::{PdfBilevelCompression, PdfImageCompression, PdfOptions, PdfReport, PdfStep};
 pub use project::{

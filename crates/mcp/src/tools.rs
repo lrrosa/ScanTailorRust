@@ -537,10 +537,25 @@ fn page_settings() -> Value {
                 thinner strokes, positive = thicker."
         },
         "dewarping": {
-            "enum": ["off", "auto", "trapezoid", null],
+            "enum": ["off", "auto", "trapezoid", "marginal", "manual", null],
             "description": "Dewarping of this page, as the option output.dewarping: auto \
                 straightens lines of text curved near the spine of a book, trapezoid a page \
-                photographed at an angle; off leaves the page as it is. null: the option."
+                photographed at an angle, marginal a page curling up near the spine on a dark \
+                background (from the edges of its paper), manual by dewarp_curves; off leaves \
+                the page as it is. null: the option."
+        },
+        "dewarp_curves": {
+            "type": ["object", "null"],
+            "properties": {
+                "top": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "minItems": 2},
+                "bottom": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}, "minItems": 2}
+            },
+            "required": ["top", "bottom"],
+            "description": "The curves of this page in the manual dewarping mode: points \
+                [x, y] in ORIGINAL IMAGE pixels, from left to right, that the top and the \
+                bottom curves of the text pass through (a smooth curve through them). The page \
+                is dewarped so that both become straight and level. null: none, the manual \
+                mode then takes the curves of auto."
         },
         "normalize_illumination": {
             "type": ["boolean", "null"],
@@ -843,13 +858,22 @@ fn options_schema() -> Value {
                     },
                     "filters": filters_schema(),
                     "dewarping": {
-                        "enum": ["off", "auto", "trapezoid"],
+                        "enum": ["off", "auto", "trapezoid", "marginal", "manual"],
                         "description": "Straightening of curved lines of text (default off). \
                             auto: the curves of each page from its lines of text, as a book \
                             scanned or photographed open bends them near the spine; a flat \
                             page gets the trapezoid of its lines. trapezoid: the lines taken \
-                            as straight, for a page photographed at an angle. A page with too \
-                            few lines of text is left as it is. set_page sets it for one page."
+                            as straight, for a page photographed at an angle. marginal: the \
+                            curves from the edges of the paper, for pages curling up near the \
+                            spine on a dark background. manual: the curves of set_page \
+                            dewarp_curves, else those of auto. A page with too few lines of text \
+                            is left as it is. Pages dewarped marginal or manual are deskewed \
+                            again afterwards. set_page sets it for one page."
+                    },
+                    "even_letter_widths": {
+                        "type": "boolean",
+                        "description": "Dewarped pages: even out the widths of the letters \
+                            where the depth of the page was guessed wrong (default false)."
                     },
                     "depth_perception": {
                         "type": "number", "minimum": 1, "maximum": 3,

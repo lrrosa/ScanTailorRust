@@ -1215,3 +1215,36 @@ msgstr "横方向："
 
 msgid "Vertically:"
 msgstr "縦方向："
+
+msgid "Back to the curves of the automatic mode."
+msgstr "自動モードの曲線に戻します。"
+
+msgid "By hand"
+msgstr "手動"
+
+msgid "Dewarped pages: letters that came out narrower or wider than elsewhere on the page get their width back."
+msgstr "湾曲補正したページ：ページのほかの部分より細く、または太くなった文字の幅を元に戻します。"
+
+msgid "Drag a point to move it, Ctrl+click a curve to add one, right-click a point to remove it."
+msgstr "点をドラッグして移動、Ctrl+クリックで曲線に点を追加、点を右クリックで削除します。"
+
+msgid "Even letter widths"
+msgstr "文字幅をそろえる"
+
+msgid "For pages that curl up near the spine, scanned on a dark background: the curves follow the top and the bottom edges of the paper."
+msgstr "暗い背景でスキャンした、のど付近で反ったページ向け：曲線は紙の上端と下端に沿います。"
+
+msgid "From the paper's edges"
+msgstr "紙の端から"
+
+msgid "Reset the curves"
+msgstr "曲線をリセット"
+
+msgid "Set the curves"
+msgstr "曲線を調整"
+
+msgid "Shows the page without its dewarping, with the curves it straightens: drag their points onto the top and the bottom lines of the text."
+msgstr "湾曲補正なしのページを、補正でまっすぐにする曲線とともに表示します：その点を本文の最初と最後の行に合わせてドラッグしてください。"
+
+msgid "The curves of each page set by hand, in the output stage; until they are, those of the automatic mode."
+msgstr "各ページの曲線を出力段階で手動で調整します。それまでは自動モードの曲線です。"
