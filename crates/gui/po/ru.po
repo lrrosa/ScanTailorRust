@@ -879,9 +879,6 @@ msgstr "Записать эту страницу"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "Области, залитые белым (пятна, дыры, печати): {count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Чтобы добавить область, тяните по странице с нажатой Ctrl; чтобы удалить, щёлкните по ней правой кнопкой."
-
 msgid "Remove the areas of this page"
 msgstr "Удалить области этой страницы"
 
@@ -1317,3 +1314,9 @@ msgstr "Найденные на этой странице изображения
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "Эта страница снова ищет изображения, помимо своих областей, как указывает параметр всех страниц."
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Удерживая Ctrl, перетащите по странице, чтобы добавить прямоугольник, или щёлкайте по его углам, чтобы добавить многоугольник (щелчок по первому углу или Enter замыкает его, Esc отменяет)."
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "Перетаскивайте углы области, чтобы сдвинуть их; Ctrl и щелчок по стороне добавляет угол, щелчок правой кнопкой по углу удаляет его, в другом месте удаляет область."

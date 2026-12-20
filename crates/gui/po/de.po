@@ -866,9 +866,6 @@ msgstr "Diese Seite schreiben"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "Weiß gefüllte Bereiche (Flecken, Löcher, Stempel): {count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Halten Sie Ctrl gedrückt und ziehen Sie auf der Seite, um einen hinzuzufügen; ein Rechtsklick auf einen Bereich entfernt ihn."
-
 msgid "Remove the areas of this page"
 msgstr "Die Bereiche dieser Seite entfernen"
 
@@ -1298,3 +1295,9 @@ msgstr "Die auf dieser Seite gefundenen Bilder werden zu Bildbereichen, die geä
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "Diese Seite sucht wieder nach Bildern, zusätzlich zu ihren Bereichen, wie es die Option aller Seiten sagt."
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Halten Sie Ctrl gedrückt und ziehen Sie auf der Seite, um ein Rechteck hinzuzufügen, oder klicken Sie seine Ecken an, um ein Polygon hinzuzufügen (ein Klick auf die erste Ecke oder Enter schließt es, Esc verwirft es)."
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "Ziehen Sie die Ecken eines Bereichs, um sie zu verschieben; Ctrl und ein Klick auf eine Seite fügt eine Ecke hinzu, ein Rechtsklick auf eine Ecke entfernt sie, anderswo den Bereich."

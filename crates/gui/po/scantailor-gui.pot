@@ -1392,7 +1392,11 @@ msgid "Pictures and areas of text count on mixed pages: a picture is kept in col
 msgstr ""
 
 #: panels.rs
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr ""
+
+#: panels.rs
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr ""
 
 #: panels.rs

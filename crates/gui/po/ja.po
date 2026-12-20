@@ -906,9 +906,6 @@ msgstr "このページを書き出す"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "白で塗りつぶす領域（しみ、穴、スタンプ）：{count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Ctrlキーを押しながらページ上をドラッグすると追加、領域を右クリックすると削除できます。"
-
 msgid "Remove the areas of this page"
 msgstr "このページの領域を削除"
 
@@ -1275,3 +1272,9 @@ msgstr "このページで検出した画像は変更や削除ができる画像
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "このページは、全ページのオプションどおりに、領域に加えて再び画像を探します。"
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Ctrl を押しながらページ上をドラッグすると長方形を、角をクリックすると多角形を追加します（最初の角のクリックか Enter で閉じ、Esc で破棄）。"
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "領域の角をドラッグして移動します。Ctrl を押して辺をクリックすると角を追加し、角を右クリックすると削除し、それ以外の場所では領域を削除します。"

@@ -948,9 +948,6 @@ msgstr "Zapísať túto stranu"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "Oblasti vyplnené bielou (škvrny, diery, pečiatky): {count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Oblasť pridáte ťahaním po strane so stlačeným klávesom Ctrl; odstránite ju kliknutím pravým tlačidlom."
-
 msgid "Remove the areas of this page"
 msgstr "Odstrániť oblasti tejto strany"
 
@@ -1317,3 +1314,9 @@ msgstr "Obrázky nájdené na tejto strane sa stanú oblasťami obrázkov, ktor�
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "Táto strana znova hľadá obrázky, okrem svojich oblastí, ako hovorí voľba všetkých strán."
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Podržte Ctrl a ťahajte po strane na pridanie obdĺžnika, alebo klikajte na jeho rohy na pridanie mnohouholníka (kliknutie na prvý roh alebo Enter ho uzavrie, Esc ho zahodí)."
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "Ťahajte rohy oblasti na ich presun; Ctrl a kliknutie na stranu pridá roh, pravé kliknutie na roh ho odstráni, inde odstráni oblasť."

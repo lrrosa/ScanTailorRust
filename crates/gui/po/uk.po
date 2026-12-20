@@ -948,9 +948,6 @@ msgstr "Записати цю сторінку"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "Ділянки, заповнені білим (плями, дірки, штампи): {count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Утримуйте Ctrl і перетягуйте на сторінці, щоб додати ділянку; клацніть ділянку правою кнопкою, щоб вилучити її."
-
 msgid "Remove the areas of this page"
 msgstr "Вилучити ділянки цієї сторінки"
 
@@ -1317,3 +1314,9 @@ msgstr "Знайдені на цій сторінці зображення ст�
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "Ця сторінка знову шукає зображення, крім своїх ділянок, як каже параметр усіх сторінок."
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Утримуючи Ctrl, перетягніть по сторінці, щоб додати прямокутник, або клацайте його кути, щоб додати багатокутник (клацання першого кута або Enter замикає його, Esc скасовує)."
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "Перетягуйте кути ділянки, щоб пересунути їх; Ctrl і клацання сторони додає кут, клацання правою кнопкою кута вилучає його, деінде вилучає ділянку."

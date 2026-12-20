@@ -969,9 +969,6 @@ msgstr "gravada, mas o arquivo sumiu"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "Áreas preenchidas de branco (manchas, furos, carimbos): {count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Segure Ctrl e arraste sobre a página para adicionar uma; clique com o botão direito numa área para removê-la."
-
 msgid "Remove the areas of this page"
 msgstr "Remover as áreas desta página"
 
@@ -1296,3 +1293,9 @@ msgstr "As imagens encontradas nesta página viram áreas de imagem, que podem s
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "Esta página volta a procurar imagens, além das suas áreas, como diz a opção de todas as páginas."
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Segure Ctrl e arraste sobre a página para adicionar um retângulo, ou clique nos seus cantos para adicionar um polígono (um clique no primeiro canto ou Enter o fecha, Esc o descarta)."
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "Arraste os cantos de uma área para movê-los; Ctrl e um clique num lado adiciona um canto, um clique com o botão direito num canto o remove, em outro lugar remove a área."

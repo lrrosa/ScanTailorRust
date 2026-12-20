@@ -148,6 +148,10 @@ struct Settings {
 /// The most edits undo goes back.
 const UNDO_LIMIT: usize = 200;
 
+/// A corner of a zone being dragged: the page, whether a fill zone (else a picture zone), the
+/// zone, its corners as moved, and the corner.
+pub type ZoneDrag = (PageId, bool, usize, Vec<[f64; 2]>, usize);
+
 /// Values being dragged in the main view, not committed yet.
 #[derive(Default)]
 pub struct Live {
@@ -167,6 +171,10 @@ pub struct Live {
     /// A point of a curve being dragged: the page, its curves, the curve (0 top, 1 bottom)
     /// and the point.
     pub curve_drag: Option<(PageId, DewarpCurves, usize, usize)>,
+    /// A corner of a zone being dragged.
+    pub zone_drag: Option<ZoneDrag>,
+    /// A polygon being drawn with clicks: its page and its corners in deskewed page pixels.
+    pub polygon: Option<(PageId, Vec<scantailor_core::imageproc::PointF>)>,
     /// A zone being drawn: its corners in deskewed page pixels.
     pub fill: Option<(
         PageId,
@@ -436,6 +444,8 @@ impl Doc {
         self.live.rotation = None;
         self.live.content = None;
         self.live.fill = None;
+        self.live.zone_drag = None;
+        self.live.polygon = None;
         self.live.curve_drag = None;
         let options = s.options;
         self.set_options(|o| *o = options);

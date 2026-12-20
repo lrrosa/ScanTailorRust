@@ -931,9 +931,6 @@ msgstr "Записване на тази страница"
 msgid "Areas filled with white (stains, holes, stamps): {count}"
 msgstr "Области, запълнени с бяло (петна, дупки, печати): {count}"
 
-msgid "Hold Ctrl and drag on the page to add one; right click one to remove it."
-msgstr "Задръжте Ctrl и плъзнете върху страницата, за да добавите област; щракнете с десния бутон върху област, за да я премахнете."
-
 msgid "Remove the areas of this page"
 msgstr "Премахване на областите на тази страница"
 
@@ -1300,3 +1297,9 @@ msgstr "Намерените на тази страница изображени
 
 msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
 msgstr "Тази страница отново търси изображения, освен своите области, както казва опцията за всички страници."
+
+msgid "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a polygon (a click on the first corner or Enter closes it, Esc drops it)."
+msgstr "Задръжте Ctrl и плъзнете по страницата, за да добавите правоъгълник, или щракнете ъглите му, за да добавите многоъгълник (щракване върху първия ъгъл или Enter го затваря, Esc го отказва)."
+
+msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
+msgstr "Плъзнете ъглите на област, за да ги преместите; Ctrl и щракване върху страна добавя ъгъл, десен клик върху ъгъл го премахва, другаде премахва областта."

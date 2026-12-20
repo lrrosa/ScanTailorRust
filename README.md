@@ -270,7 +270,10 @@ the progress and the GPU in use at the bottom.
   (green) around the content (red); in the panel, Same size as the other pages off keeps a
   sheet of another size out of the matched size.
   Output: the page as it will be written, rendered at the resolution of the screen; Ctrl+drag on
-  it adds an area filled with white (a stain, a hole, a stamp), a right click on one removes it;
+  it adds an area filled with white (a stain, a hole, a stamp), Ctrl and clicks on its corners
+  a polygon (closed by a click on its first corner or Enter, dropped with Esc); near the pointer
+  the corners of an area show, to be dragged, removed with a right click, or added with Ctrl and
+  a click on a side; a right click elsewhere on an area removes it;
   in the panel, Even out the illumination turns it on or off for this color page (off for a
   cover or a photograph). After writing, an orange mark in the list shows the pages with ink
   just outside their content box, which may cut text; a check mark the pages written, gray when
@@ -652,8 +655,7 @@ Not ported yet:
   own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text;
-- fill zones and picture zones drawn as polygons in the GUI (it draws rectangles; polygons come
-  from the project file or the MCP server), and fill colors picked from the page;
+- fill colors picked from the page in the GUI;
 - `--start-filter` / `--end-filter`.
 
 Differences:
@@ -929,7 +931,7 @@ box around it, pictures closer than 16 pixels in one box (`rectangular`), or fin
 Picture zones, set on a page, add a picture the detection missed or cut (kind `picture`) or take
 away text it took for one (kind `text`): pictures are added first, then text areas taken away,
 and nothing outside the content box is a picture. In the GUI they are drawn on the output like
-the fill zones, with Ctrl and a drag, after choosing what a drag adds in the output panel
+the fill zones, with Ctrl and a drag or clicks, after choosing what they add in the output panel
 (magenta outlines for pictures, orange for text); in the MCP server they are `set_page`'s
 `picture_zones` and `add_picture_zones`. In the pictures, black and white are made 1 and 254
 (`reserveBlackAndWhite`), so that the pure black and white of the page are its text and paper.

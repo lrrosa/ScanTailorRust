@@ -1176,7 +1176,12 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             ));
     });
     ui.small(tr!(
-        "Hold Ctrl and drag on the page to add one; right click one to remove it."
+        "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a \
+         polygon (a click on the first corner or Enter closes it, Esc drops it)."
+    ));
+    ui.small(tr!(
+        "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, \
+         a right click on a corner removes it, elsewhere the area."
     ));
     let any = !po.fill_zones.is_empty() || !po.picture_zones.is_empty();
     if any && ui.button(tr!("Remove the areas of this page")).clicked() {
