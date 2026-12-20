@@ -24,13 +24,13 @@ use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
-    ColorMode, DEFAULT_DEPTH_PERCEPTION, DewarpMode, LayoutType, Margins, Mode, Orientation,
-    OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions,
+    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpMode, LayoutType, Margins,
+    Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions, TextColor,
 };
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
 use crate::stages::dewarp::DewarpJob;
-use crate::stages::output::{PictureJob, RenderJob};
+use crate::stages::output::{PaletteJob, PictureJob, RenderJob};
 use crate::stages::split::{SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
 
@@ -44,10 +44,12 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// [`PageOverrides::normalize_illumination`]). 5: output filters that are on
 /// ([`crate::params::OutputOptions::filters`]). 6: dewarping
 /// ([`crate::params::OutputOptions::dewarping`], [`PageOverrides::dewarping`]). 7: picture zones
-/// ([`PageOverrides::picture_zones`]) and the options of the pictures of mixed pages. A project is
+/// ([`PageOverrides::picture_zones`]) and the options of the pictures of mixed pages. 8: colored
+/// text and posterizing ([`crate::params::OutputOptions::text_color`],
+/// [`crate::params::OutputOptions::posterize`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 7;
+pub const PROJECT_VERSION: u32 = 8;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -614,6 +616,9 @@ impl OutputFiles<'_> {
             depth_perception: DEFAULT_DEPTH_PERCEPTION,
             picture_shape: PictureShape::Free,
             higher_picture_sensitivity: false,
+            text_color: TextColor::Black,
+            text_colors: DEFAULT_TEXT_COLORS,
+            posterize: None,
             ..p.options.output.clone()
         };
         let text = format!(
@@ -621,6 +626,8 @@ impl OutputFiles<'_> {
             self.path(plan.id).display()
         )
         .replace(", pictures: None", "")
+        .replace(", palette: None", "")
+        .replace(", text_color: Black, text_colors: 6, posterize: None", "")
         .replace(
             ", picture_shape: Free, higher_picture_sensitivity: false",
             "",
@@ -867,7 +874,10 @@ impl Project {
                 .images
                 .iter()
                 .any(|i| i.pages.values().any(|o| o.dewarping.is_some()));
-        if pictures {
+        let colors = !output.text_color.is_black() || output.posterize.is_some();
+        if colors {
+            8
+        } else if pictures {
             7
         } else if dewarps {
             6
@@ -1574,6 +1584,7 @@ impl Project {
                     depth_perception: oo.depth_perception,
                 }),
             pictures,
+            palette: PaletteJob::of(oo, color_mode),
         })
     }
 
@@ -2273,6 +2284,14 @@ mod tests {
             .unwrap()
             .picture_zones
             .push(zone.clone());
+        assert_eq!(old.file_version(), 7);
+        // And with colored text or posterizing.
+        old.options.output.text_color = TextColor::Reduced;
+        assert_eq!(old.file_version(), 8);
+        old.options.output.text_color = TextColor::Black;
+        old.options.output.posterize = Some(Default::default());
+        assert_eq!(old.file_version(), 8);
+        old.options.output.posterize = None;
         assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();

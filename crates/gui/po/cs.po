@@ -1208,3 +1208,39 @@ msgstr "Text černobíle, obrázky barevně nebo šedě."
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "Obrázky, které smíšené strany ponechají barevné nebo šedé: jejich obrys, jak byl nalezen, obdélník kolem každého, nebo žádné (jen oblasti nakreslené na straně)."
+
+msgid "Black"
+msgstr "Černý"
+
+msgid "Its colors"
+msgstr "Jeho barvy"
+
+msgid "A few colors"
+msgstr "Několik barev"
+
+msgid "Text:"
+msgstr "Text:"
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "Text černobílých a smíšených stran: černý, v barvách, které má na stránce (každé písmeno v jedné), nebo v několika z nich, mezi nimi černá."
+
+msgid "How many colors, black one of them."
+msgstr "Kolik barev, jedna z nich černá."
+
+msgid "Posterize:"
+msgstr "Posterizace:"
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "Barevné a šedé strany a text v jeho barvách v menším počtu barev: několik stupňů na kanál."
+
+msgid "Steps a channel."
+msgstr "Stupňů na kanál."
+
+msgid "Stretch"
+msgstr "Roztáhnout"
+
+msgid "Stretch the colors to the full range first."
+msgstr "Nejprve roztáhne barvy na celý rozsah."
+
+msgid "Grays to black or white"
+msgstr "Šedé na černou nebo bílou"

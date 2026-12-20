@@ -474,9 +474,9 @@ struct Layer {
     colors: u8,
     encoding: Encoding,
     data: Vec<u8>,
-    /// A stencil mask (`/ImageMask`): its black pixels painted black, the others left as they
-    /// are.
-    mask: bool,
+    /// A stencil mask (`/ImageMask`): its black pixels painted in this color (RGB), the others
+    /// left as they are.
+    fill: Option<[u8; 3]>,
 }
 
 impl PageImage {
@@ -497,7 +497,7 @@ impl PageImage {
             colors,
             encoding,
             data,
-            mask: false,
+            fill: None,
         };
         Self {
             width,
@@ -508,6 +508,13 @@ impl PageImage {
     }
 
     fn encoding_name(&self) -> &'static str {
+        // Text of a few colors, each a mask.
+        if self.layers.len() > 1 && self.layers.iter().all(|l| l.fill.is_some()) {
+            return match self.layers[0].encoding {
+                Encoding::Jbig2 => "jbig2_colors",
+                _ => "ccitt_g4_colors",
+            };
+        }
         match self.layers.as_slice() {
             [one] => one.encoding.name(),
             [pictures, text] => match (pictures.encoding, text.encoding) {
@@ -528,7 +535,7 @@ impl PageImage {
 impl Layer {
     fn xobject_dict(&self) -> String {
         let (w, h) = (self.width, self.height);
-        let space = if self.mask {
+        let space = if self.fill.is_some() {
             "/ImageMask true".to_string()
         } else if self.colors == 3 {
             "/ColorSpace /DeviceRGB".to_string()
@@ -595,21 +602,44 @@ fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<P
         return Ok(PageImage::whole(width, height, dpi, 1, encoding, data));
     }
     let (encoding, data) = encode_tones(&samples, width, height, colors, options)?;
-    let whole = PageImage::whole(width, height, dpi, colors, encoding, data);
-    // A mixed page: in two layers, if they are smaller.
+    let mut best = PageImage::whole(width, height, dpi, colors, encoding, data);
+    let layered = |layers| PageImage {
+        width,
+        height,
+        dpi,
+        layers,
+    };
+    // A mixed page in two layers, a page of a few colors in a mask for each: if smaller.
     if tones.is_mixed() {
-        let layers = mixed_layers(&samples, width, height, colors, options)?;
-        let split = PageImage {
-            width,
-            height,
-            dpi,
-            layers,
-        };
-        if split.bytes() < whole.bytes() {
-            return Ok(split);
+        let split = layered(mixed_layers(&samples, width, height, colors, options)?);
+        if split.bytes() < best.bytes() {
+            best = split;
         }
     }
-    Ok(whole)
+    if let Some(layers) = color_masks(&samples, width, colors, options)? {
+        let masks = layered(layers);
+        if masks.bytes() < best.bytes() {
+            best = masks;
+        }
+    }
+    // A page of flat colors on white paper, as text in its colors, is smaller in Flate than in
+    // JPEG, and sharper.
+    if options.image_compression == PdfImageCompression::Jpeg
+        && best.layers.len() == 1
+        && tones.white * 2 >= tones.pixels
+        && has_few_colors(&samples, colors as usize, FLAT_COLORS)
+    {
+        let flate = PdfOptions {
+            image_compression: PdfImageCompression::Flate,
+            ..options.clone()
+        };
+        let (encoding, data) = encode_tones(&samples, width, height, colors, &flate)?;
+        let lossless = PageImage::whole(width, height, dpi, colors, encoding, data);
+        if lossless.bytes() < best.bytes() {
+            best = lossless;
+        }
+    }
+    Ok(best)
 }
 
 /// How many pixels of an image are pure black or white.
@@ -618,6 +648,7 @@ struct Tones {
     /// Black or white in every channel.
     pure: usize,
     black: usize,
+    white: usize,
 }
 
 impl Tones {
@@ -635,6 +666,7 @@ impl Tones {
             pixels: samples.len() / colors,
             pure,
             black,
+            white: pure - black,
         }
     }
 
@@ -687,6 +719,104 @@ fn encode_tones(
     })
 }
 
+/// The most colors of a page of flat colors (half of it white at least), which the PDF tries in
+/// Flate too.
+const FLAT_COLORS: usize = 4096;
+
+/// Whether an image has at most `limit` colors.
+fn has_few_colors(samples: &[u8], colors: usize, limit: usize) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut last = None;
+    for px in samples.chunks_exact(colors) {
+        if last == Some(px) {
+            continue;
+        }
+        last = Some(px);
+        if seen.insert(px) && seen.len() > limit {
+            return false;
+        }
+    }
+    true
+}
+
+/// The most colors (white aside) a page is written in a mask for each.
+const MAX_MASK_COLORS: usize = 64;
+
+/// A page of at most [`MAX_MASK_COLORS`] colors besides white (text in a few colors,
+/// posterized pages) as a mask for each, cut to the box of its pixels; `None` for a page of
+/// more colors, or none.
+fn color_masks(
+    samples: &[u8],
+    width: u32,
+    colors: u8,
+    options: &PdfOptions,
+) -> Result<Option<Vec<Layer>>> {
+    let c = colors as usize;
+    let w = width as usize;
+    // Each pixel the index of its color, 0 for white.
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    let mut boxes: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let mut index = vec![0u8; samples.len() / c];
+    let mut last = (None, 0u8);
+    for (i, px) in samples.chunks_exact(c).enumerate() {
+        let color = if c == 3 {
+            [px[0], px[1], px[2]]
+        } else {
+            [px[0]; 3]
+        };
+        if color == [0xff; 3] {
+            continue;
+        }
+        let k = if last.0 == Some(color) {
+            last.1
+        } else {
+            let k = match palette.iter().position(|&p| p == color) {
+                Some(k) => k,
+                None if palette.len() == MAX_MASK_COLORS => return Ok(None),
+                None => {
+                    palette.push(color);
+                    boxes.push((usize::MAX, usize::MAX, 0, 0));
+                    palette.len() - 1
+                }
+            } as u8;
+            last = (Some(color), k);
+            k
+        };
+        index[i] = k + 1;
+        let (x, y) = (i % w, i / w);
+        let b = &mut boxes[k as usize];
+        *b = (b.0.min(x), b.1.min(y), b.2.max(x + 1), b.3.max(y + 1));
+    }
+    if palette.is_empty() {
+        return Ok(None);
+    }
+    let mut layers = Vec::with_capacity(palette.len());
+    for (k, (&color, &(x0, y0, x1, y1))) in palette.iter().zip(&boxes).enumerate() {
+        let (bw, bh) = (x1 - x0, y1 - y0);
+        let mut bytes = Vec::with_capacity(bw * bh);
+        for y in y0..y1 {
+            bytes.extend(
+                index[y * w + x0..y * w + x1]
+                    .iter()
+                    .map(|&i| u8::from(i == k as u8 + 1)),
+            );
+        }
+        let mask = BinaryImage::from_bytes(bw as u32, bh as u32, &bytes);
+        let (encoding, data) = encode_bilevel(&mask, options)?;
+        layers.push(Layer {
+            x: x0 as u32,
+            y: y0 as u32,
+            width: bw as u32,
+            height: bh as u32,
+            colors: 1,
+            encoding,
+            data,
+            fill: Some(color),
+        });
+    }
+    Ok(Some(layers))
+}
+
 /// The two layers of a mixed page: its pictures (the pixels neither pure black nor white),
 /// cut to the box around them, with the black in that box made white; then the black of the
 /// page as a mask. No pictures, no first layer.
@@ -735,7 +865,7 @@ fn mixed_layers(
             colors,
             encoding,
             data,
-            mask: false,
+            fill: None,
         });
     }
     let mask = BinaryImage::from_bytes(width, height, &black);
@@ -748,7 +878,7 @@ fn mixed_layers(
         colors: 1,
         encoding,
         data,
-        mask: true,
+        fill: Some([0; 3]),
     });
     Ok(layers)
 }
@@ -982,7 +1112,14 @@ impl<W: Write> PdfWriter<W> {
                 num(l.x as f64 * sx),
                 num((image.height - l.y - l.height) as f64 * sy),
             );
-            let paint = if l.mask { "0 g " } else { "" };
+            let paint = match l.fill {
+                Some([v, g, b]) if v == g && g == b => format!("{} g ", num(v as f64 / 255.0)),
+                Some(c) => {
+                    let [r, g, b] = c.map(|v| num(v as f64 / 255.0));
+                    format!("{r} {g} {b} rg ")
+                }
+                None => String::new(),
+            };
             draws.push(format!("q {paint}{lw} 0 0 {lh} {lx} {ly} cm /Im{n} Do Q"));
         }
         let w = num(image.width as f64 * sx);

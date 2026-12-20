@@ -26,6 +26,7 @@ pub mod seedfill;
 pub mod skew;
 pub mod span;
 pub mod speckles;
+pub mod textcolor;
 pub mod transform;
 pub mod whitespace;
 

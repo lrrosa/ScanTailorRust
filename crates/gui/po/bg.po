@@ -1192,3 +1192,39 @@ msgstr "Текстът в черно-бяло, изображенията в ц�
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "Изображенията, които смесените страници запазват в цвят или сиво: очертанието им, както е намерено, правоъгълникът около всяко или никакви (само областите, начертани на страница)."
+
+msgid "Black"
+msgstr "Черен"
+
+msgid "Its colors"
+msgstr "Неговите цветове"
+
+msgid "A few colors"
+msgstr "Няколко цвята"
+
+msgid "Text:"
+msgstr "Текст:"
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "Текстът на черно-белите и смесените страници: черен, в цветовете, които има на страницата (всяка буква в един), или в няколко от тях, сред които черен."
+
+msgid "How many colors, black one of them."
+msgstr "Колко цвята, единият от тях черен."
+
+msgid "Posterize:"
+msgstr "Постеризиране:"
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "Цветните и сивите страници и текстът в неговите цветове, в по-малко цветове: няколко стъпки на канал."
+
+msgid "Steps a channel."
+msgstr "Стъпки на канал."
+
+msgid "Stretch"
+msgstr "Разтягане"
+
+msgid "Stretch the colors to the full range first."
+msgstr "Първо разтяга цветовете до пълния обхват."
+
+msgid "Grays to black or white"
+msgstr "Сивото в черно или бяло"

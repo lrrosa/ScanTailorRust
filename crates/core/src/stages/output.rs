@@ -16,19 +16,21 @@
 
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
+use scantailor_imageproc::conncomp::ConnectivityMap;
 use scantailor_imageproc::filters::{self, FilterSetting};
 use scantailor_imageproc::pictures;
 use scantailor_imageproc::polynomial::PolynomialSurface;
 use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
 use scantailor_imageproc::speckles::remove_specks;
+use scantailor_imageproc::textcolor;
 use scantailor_imageproc::{
-    Affine2, BWColor, BinarizeParams, BinaryImage, DespeckleLevel, GrayImage, PointF, Rect,
-    RgbImage,
+    Affine2, BWColor, BinarizeParams, BinaryImage, Connectivity, DespeckleLevel, GrayImage, PointF,
+    Rect, RgbImage,
 };
 
 use crate::accel::Accelerator;
 use crate::io::{OutputImage, SourceImage};
-use crate::params::{ColorMode, PictureShape, PictureZoneKind};
+use crate::params::{ColorMode, OutputOptions, PictureShape, PictureZoneKind, TextColor};
 use crate::stages::color::{self, ColorDetection, PageColors};
 use crate::stages::dewarp::{DewarpJob, Dewarping};
 
@@ -60,6 +62,50 @@ pub struct RenderJob {
     /// The pictures of a page that is mixed or may be (automatic mode), `None` for the others;
     /// left out of the stamps when `None`, like `dewarp`.
     pub pictures: Option<PictureJob>,
+    /// The colors of the text and the posterizing, `None` when the text is black and nothing
+    /// is posterized; left out of the stamps when `None`.
+    pub palette: Option<PaletteJob>,
+}
+
+/// The colors of the text of a page and its posterizing
+/// ([`crate::params::OutputOptions::text_color`], [`crate::params::OutputOptions::posterize`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaletteJob {
+    pub text: TextColor,
+    /// The colors of [`TextColor::Reduced`].
+    pub colors: u8,
+    /// Of a color or grayscale page, or of the text in [`TextColor::Original`].
+    pub posterize: Option<textcolor::Posterize>,
+}
+
+impl PaletteJob {
+    /// What `options` do to a page in the color mode `mode`: `None` if nothing, so that the
+    /// stamps of the other pages stay.
+    pub fn of(options: &OutputOptions, mode: ColorMode) -> Option<Self> {
+        let text = match mode {
+            ColorMode::ColorGrayscale => TextColor::Black,
+            _ => options.text_color,
+        };
+        let posterize = options
+            .posterize
+            .filter(|_| {
+                matches!(mode, ColorMode::ColorGrayscale | ColorMode::Auto)
+                    || text == TextColor::Original
+            })
+            .map(|p| p.to_params());
+        (!text.is_black() || posterize.is_some()).then_some(Self {
+            text,
+            colors: options
+                .text_colors
+                .clamp(textcolor::MIN_KMEANS_COLORS, textcolor::MAX_KMEANS_COLORS),
+            posterize,
+        })
+    }
+
+    /// The colors of the text, if it is not black.
+    fn text(palette: Option<Self>) -> Option<Self> {
+        palette.filter(|p| !p.text.is_black())
+    }
 }
 
 /// How the pictures of a mixed page are found ([`crate::params::OutputOptions::picture_shape`]).
@@ -255,7 +301,30 @@ fn render_in(
         let Some(content) = content else {
             return OutputImage::Bilevel(BinaryImage::new(w, h));
         };
-        return OutputImage::Bilevel(bw_page(accel, src, job, &inv, content, dewarping).0);
+        let (bw, mut gray) = bw_page(accel, src, job, &inv, content, dewarping);
+        // Colored text in the black-and-white mode, not on a page the automatic one makes
+        // black and white: it has no colors.
+        let palette = PaletteJob::text(job.palette).filter(|_| mode == job.color_mode);
+        let Some(palette) = palette else {
+            return OutputImage::Bilevel(bw);
+        };
+        let tone = match src.color.as_ref().filter(|_| in_color) {
+            Some(_) => tone_page(
+                accel,
+                src,
+                job,
+                true,
+                &inv,
+                Some(content),
+                dewarping,
+                (true, true),
+            ),
+            None => {
+                whiten_outside_gray(&mut gray, Some(content));
+                OutputImage::Gray(gray)
+            }
+        };
+        return color_text(&bw, &tone, &palette, job.dpi);
     }
     if mode == ColorMode::Mixed {
         // The text in black and white, the pictures as on a color or grayscale page.
@@ -267,8 +336,10 @@ fn render_in(
         let pictures = job.pictures.clone().unwrap_or_default();
         let mask = picture_mask(&pictures, &gray, job.dpi, content);
         drop(gray);
+        let palette = PaletteJob::text(job.palette);
         // A page without pictures is black and white.
-        if mask.count_black() == 0 {
+        let pictures = mask.count_black() > 0;
+        if !pictures && palette.is_none() {
             return OutputImage::Bilevel(bw);
         }
         let tone = tone_page(
@@ -281,9 +352,13 @@ fn render_in(
             dewarping,
             (white_margins, normalize),
         );
-        return combine_mixed(tone, &bw, &mask);
+        let text = palette.map(|p| color_text(&bw, &tone, &p, job.dpi));
+        if !pictures {
+            return text.unwrap_or(OutputImage::Bilevel(bw));
+        }
+        return combine_mixed(tone, &bw, text.as_ref(), &mask);
     }
-    tone_page(
+    let mut image = tone_page(
         accel,
         src,
         job,
@@ -292,7 +367,66 @@ fn render_in(
         content,
         dewarping,
         (white_margins, normalize),
-    )
+    );
+    if let Some(p) = job.palette.and_then(|p| p.posterize) {
+        posterize_image(&mut image, p);
+    }
+    image
+}
+
+/// The text `text` (black) in its colors on `tone`, the page in color or gray, as `palette`
+/// wants them; white elsewhere.
+fn color_text(
+    text: &BinaryImage,
+    tone: &OutputImage,
+    palette: &PaletteJob,
+    dpi: (u32, u32),
+) -> OutputImage {
+    let noise = textcolor::DEFAULT_NOISE_REDUCTION;
+    let letters = textcolor::max_letter_pixels(dpi);
+    let mut colored = match tone {
+        OutputImage::Bilevel(_) => return OutputImage::Bilevel(text.clone()),
+        OutputImage::Rgb(rgb) => OutputImage::Rgb(match palette.text {
+            TextColor::Reduced => {
+                let segments = textcolor::segment_labels(text, rgb, dpi, noise);
+                textcolor::reduce_text_colors(rgb, text, &segments, palette.colors, true, letters)
+            }
+            _ => textcolor::segment(text, rgb, dpi, noise),
+        }),
+        OutputImage::Gray(gray) => OutputImage::Gray(match palette.text {
+            TextColor::Reduced => {
+                let segments = ConnectivityMap::new(text, Connectivity::Conn8).labels;
+                let rgb = rgb_of_gray(gray);
+                textcolor::reduce_text_colors(&rgb, text, &segments, palette.colors, true, letters)
+                    .to_gray()
+            }
+            _ => textcolor::segment_gray(text, gray),
+        }),
+    };
+    if palette.text == TextColor::Original
+        && let Some(p) = palette.posterize
+    {
+        posterize_image(&mut colored, p);
+    }
+    colored
+}
+
+fn rgb_of_gray(gray: &GrayImage) -> RgbImage {
+    let (w, h) = gray.size();
+    RgbImage::from_raw(w, h, gray.data().iter().flat_map(|&v| [v; 3]).collect())
+}
+
+/// `image` posterized (a gray one as gray).
+fn posterize_image(image: &mut OutputImage, p: textcolor::Posterize) {
+    match image {
+        OutputImage::Bilevel(_) => {}
+        OutputImage::Rgb(rgb) => textcolor::posterize(rgb, p),
+        OutputImage::Gray(gray) => {
+            let mut rgb = rgb_of_gray(gray);
+            textcolor::posterize(&mut rgb, p);
+            *gray = rgb.to_gray();
+        }
+    }
 }
 
 /// The page in black and white, and the gray it is made from (illumination evened out,
@@ -425,11 +559,25 @@ fn picture_mask(
     mask
 }
 
-/// The mixed page: `bw` where `mask` is white, `tone` where it is black (a picture). In the
-/// pictures black and white are made 1 and 254, as in the original (`reserveBlackAndWhite`):
-/// what is pure black or white on the page is the text and the paper.
-fn combine_mixed(tone: OutputImage, bw: &BinaryImage, mask: &BinaryImage) -> OutputImage {
-    let level = |x: u32, y: u32| if bw.get(x, y) { 0x00 } else { 0xff };
+/// The mixed page: `bw` (or the colored text `text`, of the kind of `tone`) where `mask` is
+/// white, `tone` where it is black (a picture). In the pictures black and white are made 1 and
+/// 254, as in the original (`reserveBlackAndWhite`): what is pure black or white on the page is
+/// the text and the paper.
+fn combine_mixed(
+    tone: OutputImage,
+    bw: &BinaryImage,
+    text: Option<&OutputImage>,
+    mask: &BinaryImage,
+) -> OutputImage {
+    let level = |x: u32, y: u32| match text {
+        Some(OutputImage::Gray(t)) => t.get(x, y),
+        _ if bw.get(x, y) => 0x00,
+        _ => 0xff,
+    };
+    let color = |x: u32, y: u32| match text {
+        Some(OutputImage::Rgb(t)) => t.get(x, y),
+        _ => [level(x, y); 3],
+    };
     let reserve = |v: u8| v.clamp(1, 254);
     match tone {
         OutputImage::Gray(mut g) => {
@@ -460,7 +608,7 @@ fn combine_mixed(tone: OutputImage, bw: &BinaryImage, mask: &BinaryImage) -> Out
                     for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                         let x = x as u32;
                         if !mask.get(x, y) {
-                            *px = [level(x, y); 3];
+                            *px = color(x, y);
                         } else if px.iter().all(|&v| v == px[0]) {
                             *px = [reserve(px[0]); 3];
                         }
@@ -651,6 +799,7 @@ mod tests {
             filters: Vec::new(),
             dewarp: None,
             pictures: None,
+            palette: None,
         }
     }
 
@@ -706,6 +855,87 @@ mod tests {
         // Another mode is not detected.
         let (_, d) = render_with_colors(&accel, &red, &job(&red, ColorMode::BlackAndWhite, false));
         assert!(d.is_none());
+    }
+
+    /// [`color_page`] with its first lines of text in blue.
+    fn blue_text_page() -> SourceImage {
+        let mut src = color_page(false);
+        let rgb = src.color.as_mut().unwrap();
+        for y in 20..80 {
+            for px in rgb.row_mut(y).as_chunks_mut::<3>().0 {
+                if px[0] < 100 {
+                    *px = [30, 40, 170];
+                }
+            }
+        }
+        src.gray = rgb.to_gray();
+        src
+    }
+
+    fn colors_of(img: &RgbImage) -> Vec<[u8; 3]> {
+        let mut colors = img.data().as_chunks::<3>().0.to_vec();
+        colors.sort();
+        colors.dedup();
+        colors
+    }
+
+    #[test]
+    fn text_keeps_its_colors_if_asked() {
+        let accel = Accelerator::cpu();
+        let src = blue_text_page();
+        let palette = |text, posterize: Option<crate::params::Posterize>| {
+            let options = OutputOptions {
+                text_color: text,
+                text_colors: 2,
+                posterize,
+                ..Default::default()
+            };
+            let mut j = job(&src, ColorMode::BlackAndWhite, false);
+            j.palette = PaletteJob::of(&options, ColorMode::BlackAndWhite);
+            j
+        };
+        let rgb = |j: &RenderJob| match render(&accel, &src, j) {
+            OutputImage::Rgb(c) => c,
+            other => panic!("expected a color image, got {}", other.kind()),
+        };
+        let black = render(&accel, &src, &palette(TextColor::Black, None));
+        let OutputImage::Bilevel(bw) = &black else {
+            panic!("black text is black and white")
+        };
+        // The text where it was, blue at the top, dark below.
+        let original = rgb(&palette(TextColor::Original, None));
+        for y in 0..300 {
+            for x in 0..400 {
+                assert_eq!(original.get(x, y) != [0xff; 3], bw.get(x, y), "{x} {y}");
+            }
+        }
+        let [r, g, b] = original.get(35, 24);
+        assert!(b > 140 && r < 80 && g < 80, "{r} {g} {b}");
+        assert!(original.get(35, 124).iter().all(|&v| v < 60));
+        // Reduced: white and two colors, black one of them.
+        let reduced = rgb(&palette(TextColor::Reduced, None));
+        let colors = colors_of(&reduced);
+        assert!(colors.len() == 3 && colors.contains(&[0; 3]), "{colors:?}");
+        assert_eq!(reduced.get(35, 124), [0; 3]);
+        // Posterized: the dark text black.
+        let posterized = rgb(&palette(TextColor::Original, Some(Default::default())));
+        assert_eq!(posterized.get(35, 124), [0; 3]);
+        assert!(colors_of(&posterized).len() <= colors_of(&original).len());
+        // Posterizing alone leaves black-and-white pages, and a page the automatic mode makes
+        // black and white keeps black text.
+        let options = OutputOptions {
+            posterize: Some(Default::default()),
+            ..Default::default()
+        };
+        assert_eq!(PaletteJob::of(&options, ColorMode::BlackAndWhite), None);
+        let mut auto = palette(TextColor::Original, None);
+        auto.color_mode = ColorMode::Auto;
+        let text = color_page(false);
+        assert_eq!(render(&accel, &text, &auto).kind(), "bilevel");
+        // A color page posterized has a few colors.
+        let mut color = job(&src, ColorMode::ColorGrayscale, false);
+        color.palette = PaletteJob::of(&options, ColorMode::ColorGrayscale);
+        assert!(colors_of(&rgb(&color)).len() <= 64);
     }
 
     /// A gray page at 300 DPI whose paper darkens from left to right: lines of text at the top,

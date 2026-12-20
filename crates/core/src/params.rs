@@ -324,6 +324,77 @@ impl PictureShape {
     }
 }
 
+/// The colors of the text of black-and-white and mixed pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextColor {
+    /// Black, as always.
+    #[default]
+    Black,
+    /// The colors the text has on the page, each segment of one color in its average (the
+    /// color segmentation of ScanTailor Advanced), posterized if
+    /// [`OutputOptions::posterize`] is on.
+    Original,
+    /// The colors the text has on the page reduced to [`OutputOptions::text_colors`] colors,
+    /// black among them (the k-means of ScanTailor OCR).
+    Reduced,
+}
+
+impl TextColor {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "black" | "off" | "none" => Some(Self::Black),
+            "original" | "segmented" | "colored" | "color" => Some(Self::Original),
+            "reduced" | "kmeans" | "k-means" | "few" => Some(Self::Reduced),
+            _ => None,
+        }
+    }
+
+    pub fn is_black(&self) -> bool {
+        *self == Self::Black
+    }
+}
+
+/// Posterizing of color and grayscale pages and of colored text (ScanTailor Advanced).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Posterize {
+    /// Steps a channel, 2 to 255; 4 by default.
+    pub levels: u8,
+    /// The colors are stretched to the full range first.
+    pub normalize: bool,
+    /// Grayish colors are made black or white; on by default.
+    pub black_and_white: bool,
+}
+
+impl Default for Posterize {
+    fn default() -> Self {
+        let p = scantailor_imageproc::textcolor::Posterize::default();
+        Self {
+            levels: p.levels,
+            normalize: p.normalize,
+            black_and_white: p.black_and_white,
+        }
+    }
+}
+
+impl Posterize {
+    pub fn to_params(self) -> scantailor_imageproc::textcolor::Posterize {
+        scantailor_imageproc::textcolor::Posterize {
+            levels: self.levels.max(2),
+            normalize: self.normalize,
+            black_and_white: self.black_and_white,
+        }
+    }
+}
+
+/// The default number of colors of [`TextColor::Reduced`].
+pub const DEFAULT_TEXT_COLORS: u8 = scantailor_imageproc::textcolor::DEFAULT_KMEANS_COLORS;
+
+fn is_default_text_colors(n: &u8) -> bool {
+    *n == DEFAULT_TEXT_COLORS
+}
+
 /// What a picture zone of a page makes of its area in the mixed color mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -397,6 +468,17 @@ pub struct OutputOptions {
     /// Pictures with fainter tones are found too ("higher search sensitivity").
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub higher_picture_sensitivity: bool,
+    /// The colors of the text of black-and-white pages (in the black-and-white mode, not on a
+    /// page the automatic mode makes black and white) and of mixed pages; black by default.
+    #[serde(skip_serializing_if = "TextColor::is_black")]
+    pub text_color: TextColor,
+    /// How many colors [`TextColor::Reduced`] leaves, black one of them: 2 to 16, 6 by default.
+    #[serde(skip_serializing_if = "is_default_text_colors")]
+    pub text_colors: u8,
+    /// Posterizing of color and grayscale pages, and of text in [`TextColor::Original`];
+    /// `None` (off) by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub posterize: Option<Posterize>,
 }
 
 impl Default for OutputOptions {
@@ -415,6 +497,9 @@ impl Default for OutputOptions {
             depth_perception: DEFAULT_DEPTH_PERCEPTION,
             picture_shape: PictureShape::Free,
             higher_picture_sensitivity: false,
+            text_color: TextColor::Black,
+            text_colors: DEFAULT_TEXT_COLORS,
+            posterize: None,
         }
     }
 }

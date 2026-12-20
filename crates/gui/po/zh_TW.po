@@ -1167,3 +1167,39 @@ msgstr "文字為黑白，圖片為彩色或灰階。"
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "混合頁面以彩色或灰階保留的圖片：依找到的輪廓、每張圖片外的矩形，或不找（只有在頁面上畫出的區域）。"
+
+msgid "Black"
+msgstr "黑色"
+
+msgid "Its colors"
+msgstr "原有顏色"
+
+msgid "A few colors"
+msgstr "少數幾種顏色"
+
+msgid "Text:"
+msgstr "文字："
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "黑白頁面和混合頁面的文字：黑色、頁面上原有的顏色（每個字母一種），或其中少數幾種顏色（包括黑色）。"
+
+msgid "How many colors, black one of them."
+msgstr "顏色數，其中一種為黑色。"
+
+msgid "Posterize:"
+msgstr "色調分離："
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "彩色和灰階頁面以及原有顏色的文字，以較少的顏色呈現：每個通道幾個級別。"
+
+msgid "Steps a channel."
+msgstr "每個通道的級別數。"
+
+msgid "Stretch"
+msgstr "拉伸"
+
+msgid "Stretch the colors to the full range first."
+msgstr "先將顏色拉伸到整個範圍。"
+
+msgid "Grays to black or white"
+msgstr "灰色變為黑色或白色"

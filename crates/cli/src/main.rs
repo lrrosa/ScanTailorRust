@@ -205,6 +205,29 @@ struct Cli {
     #[arg(long)]
     higher_picture_sensitivity: bool,
 
+    /// The text of black-and-white and mixed pages: black (the default) | original (the colors
+    /// it has on the page, each letter in one) | reduced (those colors reduced to
+    /// --text-colors, black one of them)
+    #[arg(long, value_parser = parse_with(TextColor::parse))]
+    text_color: Option<TextColor>,
+
+    /// How many colors --text-color=reduced leaves, 2 to 16 (default 6)
+    #[arg(long, value_parser = clap::value_parser!(u8).range(2..=16))]
+    text_colors: Option<u8>,
+
+    /// Posterize color and grayscale pages, and text in --text-color=original, to this many
+    /// steps a channel (2 to 255; 4 is usual); grayish colors become black or white
+    #[arg(long, value_parser = clap::value_parser!(u8).range(2..=255), value_name = "LEVELS")]
+    posterize: Option<u8>,
+
+    /// With --posterize: stretch the colors to the full range first
+    #[arg(long)]
+    posterize_normalize: bool,
+
+    /// With --posterize: keep grayish colors instead of making them black or white
+    #[arg(long)]
+    posterize_keep_grays: bool,
+
     /// lzw | deflate | packbits | none | g4 (CCITT Group 4, the smallest for black-and-white
     /// pages; color and grayscale pages get LZW)
     #[arg(long, value_parser = parse_with(TiffCompression::parse))]
@@ -557,6 +580,19 @@ impl Cli {
         }
         if self.higher_picture_sensitivity {
             out.higher_picture_sensitivity = true;
+        }
+        if let Some(v) = self.text_color {
+            out.text_color = v;
+        }
+        if let Some(v) = self.text_colors {
+            out.text_colors = v;
+        }
+        if let Some(levels) = self.posterize {
+            out.posterize = Some(Posterize {
+                levels,
+                normalize: self.posterize_normalize,
+                black_and_white: !self.posterize_keep_grays,
+            });
         }
         if let Some(v) = self.tiff_compression {
             out.tiff_compression = v;

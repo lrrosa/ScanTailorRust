@@ -1167,3 +1167,39 @@ msgstr "テキストは白黒、画像はカラーまたはグレー。"
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "ミックスのページがカラーまたはグレーで残す画像：見つかったままの輪郭、それぞれを囲む長方形、またはなし（ページに描いた領域のみ）。"
+
+msgid "Black"
+msgstr "黒"
+
+msgid "Its colors"
+msgstr "元の色"
+
+msgid "A few colors"
+msgstr "少数の色"
+
+msgid "Text:"
+msgstr "テキスト："
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "白黒とミックスのページのテキスト：黒、ページ上の色（文字ごとに一色）、またはそのうちの少数の色（黒を含む）。"
+
+msgid "How many colors, black one of them."
+msgstr "色の数（うち一色は黒）。"
+
+msgid "Posterize:"
+msgstr "ポスタリゼーション："
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "カラーとグレースケールのページ、および元の色のテキストを少ない色で：チャンネルごとに数段階。"
+
+msgid "Steps a channel."
+msgstr "チャンネルごとの段階数。"
+
+msgid "Stretch"
+msgstr "伸張"
+
+msgid "Stretch the colors to the full range first."
+msgstr "まず色を全範囲に伸張します。"
+
+msgid "Grays to black or white"
+msgstr "グレーを黒か白に"

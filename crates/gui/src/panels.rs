@@ -5,7 +5,7 @@ use scantailor_core::{
     ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, DewarpMode, Dpi, Filter, FilterSetting,
     HAlign, LayoutDirection, LayoutType, Margins, Orientation, OrientationSource, OutputFormat,
     OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression, PdfOptions,
-    PictureShape, SplitLayout, ThresholdMethod, TiffCompression, VAlign,
+    PictureShape, Posterize, SplitLayout, TextColor, ThresholdMethod, TiffCompression, VAlign,
 };
 
 use std::sync::{Arc, Mutex};
@@ -798,6 +798,14 @@ fn picture_shape_name(s: PictureShape) -> &'static str {
     }
 }
 
+fn text_color_name(t: TextColor) -> &'static str {
+    match t {
+        TextColor::Black => tr!("Black"),
+        TextColor::Original => tr!("Its colors"),
+        TextColor::Reduced => tr!("A few colors"),
+    }
+}
+
 /// What the automatic color mode made of a page.
 fn colors_name(c: PageColors) -> &'static str {
     match c {
@@ -1216,6 +1224,48 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             ),
         )
         .on_hover_text(tr!("Mixed pages: find pictures with fainter tones too."));
+        ui.end_row();
+        ui.label(tr!("Text:"));
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt("text color")
+                .selected_text(text_color_name(o.text_color))
+                .show_ui(ui, |ui| {
+                    for t in [TextColor::Black, TextColor::Original, TextColor::Reduced] {
+                        ui.selectable_value(&mut o.text_color, t, text_color_name(t));
+                    }
+                })
+                .response
+                .on_hover_text(tr!(
+                    "The text of black-and-white and mixed pages: black, in the colors it has on \
+                     the page (each letter in one), or in a few of them, black among them."
+                ));
+            if o.text_color == TextColor::Reduced {
+                ui.add(DragValue::new(&mut o.text_colors).range(2..=16))
+                    .on_hover_text(tr!("How many colors, black one of them."));
+            }
+        });
+        ui.end_row();
+        ui.label(tr!("Posterize:"));
+        ui.horizontal(|ui| {
+            let mut on = o.posterize.is_some();
+            if ui
+                .checkbox(&mut on, "")
+                .on_hover_text(tr!(
+                    "Color and grayscale pages, and text in its colors, in fewer colors: a few \
+                     steps a channel."
+                ))
+                .changed()
+            {
+                o.posterize = on.then(Posterize::default);
+            }
+            if let Some(p) = &mut o.posterize {
+                ui.add(DragValue::new(&mut p.levels).range(2..=255))
+                    .on_hover_text(tr!("Steps a channel."));
+                ui.checkbox(&mut p.normalize, tr!("Stretch"))
+                    .on_hover_text(tr!("Stretch the colors to the full range first."));
+                ui.checkbox(&mut p.black_and_white, tr!("Grays to black or white"));
+            }
+        });
         ui.end_row();
     });
     ui.checkbox(&mut o.white_margins, tr!("White margins (color pages)"));

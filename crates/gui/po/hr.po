@@ -1208,3 +1208,39 @@ msgstr "Tekst crno-bijelo, slike u boji ili sivo."
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "Slike koje miješane stranice zadržavaju u boji ili sivoj: njihov obris kako je pronađen, pravokutnik oko svake ili nijedna (samo područja nacrtana na stranici)."
+
+msgid "Black"
+msgstr "Crna"
+
+msgid "Its colors"
+msgstr "Njegove boje"
+
+msgid "A few colors"
+msgstr "Nekoliko boja"
+
+msgid "Text:"
+msgstr "Tekst:"
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "Tekst crno-bijelih i miješanih stranica: crn, u bojama koje ima na stranici (svako slovo u jednoj) ili u nekoliko njih, među njima crna."
+
+msgid "How many colors, black one of them."
+msgstr "Koliko boja, jedna od njih crna."
+
+msgid "Posterize:"
+msgstr "Posterizacija:"
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "Stranice u boji i sivim tonovima te tekst u njegovim bojama, u manje boja: nekoliko koraka po kanalu."
+
+msgid "Steps a channel."
+msgstr "Koraka po kanalu."
+
+msgid "Stretch"
+msgstr "Rastegni"
+
+msgid "Stretch the colors to the full range first."
+msgstr "Najprije rastegni boje na cijeli raspon."
+
+msgid "Grays to black or white"
+msgstr "Sivo u crno ili bijelo"

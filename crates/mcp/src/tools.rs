@@ -618,6 +618,26 @@ fn picture_zone_schema() -> Value {
     })
 }
 
+/// The schema of `output.posterize`, apart: the options are too deep for one `json!`.
+fn posterize_schema() -> Value {
+    json!({
+        "type": ["object", "null"],
+        "description": "Posterizing of color_grayscale pages (and of pages \
+            auto makes so) and of text in text_color original; null (the \
+            default) is off.",
+        "properties": {
+            "levels": {"type": "integer", "minimum": 2, "maximum": 255,
+                "description": "Steps a channel (default 4)."},
+            "normalize": {"type": "boolean",
+                "description": "Stretch the colors to the full range first \
+                    (default false)."},
+            "black_and_white": {"type": "boolean",
+                "description": "Make grayish colors black or white (default \
+                    true)."}
+        }
+    })
+}
+
 fn page_schema() -> Value {
     json!({
         "type": "string",
@@ -847,7 +867,21 @@ fn options_schema() -> Value {
                         "type": "boolean",
                         "description": "Mixed pages: find pictures with fainter tones too \
                             (default false)."
-                    }
+                    },
+                    "text_color": {
+                        "enum": ["black", "original", "reduced"],
+                        "description": "The text of black_and_white pages (not of pages the \
+                            auto mode makes black and white) and of mixed pages (default \
+                            black). original: the colors it has on the page, each letter in \
+                            one, posterized if posterize is on. reduced: those colors reduced \
+                            to text_colors, black one of them. Colored text is written as a \
+                            color image, and in the PDF as a mask for each color."
+                    },
+                    "text_colors": {
+                        "type": "integer", "minimum": 2, "maximum": 16,
+                        "description": "How many colors text_color reduced leaves (default 6)."
+                    },
+                    "posterize": posterize_schema()
                 }
             },
             "pdf": {

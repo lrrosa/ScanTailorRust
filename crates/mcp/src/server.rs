@@ -12,10 +12,10 @@ use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone, PictureZone};
 use scantailor_core::{
-    Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEPTH_PERCEPTION_RANGE, Filter,
-    ImageOverrides, OrientationSource, OutputFiles, PageAnalysis, PageId, PageOverrides, PagePlan,
-    PdfBilevelCompression, PdfImageCompression, PdfStep, PictureZoneKind, ProcessingOptions,
-    Project, SplitLayout, ocr, preview,
+    Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
+    DEPTH_PERCEPTION_RANGE, Filter, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis,
+    PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression, PdfStep,
+    PictureZoneKind, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -1469,6 +1469,15 @@ fn with_defaults(v: &mut Value) {
     if out.get("higher_picture_sensitivity").is_none() {
         out["higher_picture_sensitivity"] = json!(false);
     }
+    if out.get("text_color").is_none() {
+        out["text_color"] = json!("black");
+    }
+    if out.get("text_colors").is_none() {
+        out["text_colors"] = json!(DEFAULT_TEXT_COLORS);
+    }
+    if out.get("posterize").is_none() {
+        out["posterize"] = Value::Null;
+    }
 }
 
 /// Applies a partial options object to `current`: objects merge, other values replace, null
@@ -1598,7 +1607,7 @@ impl SourceCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scantailor_core::{DewarpMode, PictureShape};
+    use scantailor_core::{DewarpMode, PictureShape, TextColor};
 
     #[test]
     fn options_patch() {
@@ -1671,6 +1680,20 @@ mod tests {
         .unwrap();
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"picture_shape": "round"}})).is_err());
+        // Colored text and posterizing; a partial posterize object takes the defaults.
+        let colored = patch_options(
+            &o,
+            &json!({"output": {"text_color": "reduced", "text_colors": 4, "posterize": {"levels": 6}}}),
+        )
+        .unwrap();
+        assert_eq!(colored.output.text_color, TextColor::Reduced);
+        assert_eq!(colored.output.text_colors, 4);
+        let p = colored.output.posterize.unwrap();
+        assert_eq!((p.levels, p.normalize, p.black_and_white), (6, false, true));
+        assert_eq!(options_value(&o)["output"]["text_color"], "black");
+        assert!(options_value(&o)["output"]["posterize"].is_null());
+        let back = patch_options(&colored, &json!({"output": {"posterize": null}})).unwrap();
+        assert_eq!(back.output.posterize, None);
         let none = patch_options(&filtered, &json!({"output": {"filters": null}})).unwrap();
         assert!(none.output.filters.is_empty());
         for bad in [

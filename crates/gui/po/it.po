@@ -1190,3 +1190,39 @@ msgstr "Il testo in bianco e nero, le immagini a colori o in grigio."
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "Le immagini che le pagine miste tengono a colori o in grigio: il loro contorno come trovato, il rettangolo attorno a ciascuna, o nessuna (solo le aree disegnate su una pagina)."
+
+msgid "Black"
+msgstr "Nero"
+
+msgid "Its colors"
+msgstr "I suoi colori"
+
+msgid "A few colors"
+msgstr "Pochi colori"
+
+msgid "Text:"
+msgstr "Testo:"
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "Il testo delle pagine in bianco e nero e miste: nero, nei colori che ha sulla pagina (ogni lettera in uno) o in pochi di essi, tra cui il nero."
+
+msgid "How many colors, black one of them."
+msgstr "Quanti colori, uno dei quali nero."
+
+msgid "Posterize:"
+msgstr "Posterizza:"
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "Le pagine a colori e in scala di grigi, e il testo nei suoi colori, in meno colori: pochi livelli per canale."
+
+msgid "Steps a channel."
+msgstr "Livelli per canale."
+
+msgid "Stretch"
+msgstr "Estendi"
+
+msgid "Stretch the colors to the full range first."
+msgstr "Estendi prima i colori a tutta la gamma."
+
+msgid "Grays to black or white"
+msgstr "Grigi in nero o bianco"

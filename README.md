@@ -404,6 +404,10 @@ others). Additions:
 | `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
 | `--picture-shape free\|rectangular\|off` | The pictures of [mixed pages](#mixed-pages-and-picture-zones): their outline (default), the box around each, or none found (only the picture zones of a project) |
 | `--higher-picture-sensitivity` | Mixed pages: find pictures with fainter tones too |
+| `--text-color black\|original\|reduced` | The text of black-and-white and mixed pages: black (default), in the [colors](#colored-text-and-posterizing) it has on the page, or in a few of them |
+| `--text-colors N` | How many colors `--text-color=reduced` leaves, black one of them: 2 to 16 (default 6) |
+| `--posterize LEVELS` | [Posterize](#colored-text-and-posterizing) color and grayscale pages, and text in its colors: steps a channel, 2 to 255 (4 is usual) |
+| `--posterize-normalize`, `--posterize-keep-grays` | With `--posterize`: stretch the colors to the full range first; keep grayish colors instead of making them black or white |
 | `--content-padding <mm>` | Add this much around every content box, within the page, and keep what lies there (accents and descenders that a tight box would cut) |
 | `--pdf <file>` | After writing, put the output files of all pages in this PDF, in the order of the book; pages without an output file are left out with a warning (with `--project ... --only-changed`, a PDF of a book written earlier) |
 | `--pdf-bilevel-compression jbig2\|g4` | How black-and-white pages go in the PDF, both lossless (default [JBIG2](#lossless-jbig2)) |
@@ -458,7 +462,8 @@ earlier versions refuse to open, as they would drop these settings; one with
 `[{"filter": "knn", "coef": 0.5, "size": 7}, ...]`) as version 5; one that
 [dewarps](#dewarping) pages (`options.output.dewarping` and `depth_perception`, or `dewarping` on
 a page) as version 6; one with picture zones, or another `options.output.picture_shape` or
-`higher_picture_sensitivity`, as version 7. `options.content.padding`
+`higher_picture_sensitivity`, as version 7; one with colored text or posterizing
+(`options.output.text_color`, `text_colors`, `posterize`) as version 8. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
@@ -824,8 +829,9 @@ fork's conversion wraps around (a light pixel on a darker surround came out dark
 leaves pages of fewer than 256 pixels alone instead of dividing by zero, and Smooth fits its
 polynomials with positions centered on the window, which gives the same kernel with less
 rounding error. The fork's automatic RIS undefect, which sharpens a page whose output resolution
-differs from the scan's, is not applied: every filter is off unless asked for. Its options for
-colored text (K-means) and the morphology of black-and-white pages are not ported.
+differs from the scan's, is not applied: every filter is off unless asked for. Its morphology of
+black-and-white pages is not ported; for its colored text see
+[Colored text and posterizing](#colored-text-and-posterizing).
 
 On a magazine page in color at 600 DPI (35 megapixels), which takes 3.7 s to write, each filter
 adds at most 1.3 s (KNN; deBlur5 0.9 s, SubtractBG 0.5 s, most less).
@@ -894,6 +900,35 @@ pictures adds about 0.5 s to a page at 600 DPI; a page with pictures is rendered
 and white and in color. The modes of ScanTailor Advanced that find pictures with a sensitivity
 setting for their boxes, and the layers of its zones (foreground and background), are not
 ported.
+
+### Colored text and posterizing
+
+The text of black-and-white pages can keep its colors (`--text-color` on the command line,
+`text_color` in the MCP server, Text in the GUI's output panel), as in ScanTailor Advanced and
+ScanTailor OCR. The page is binarized as usual, and its text, the black of the result, takes the
+colors it has on the color page (with its illumination evened out), on white:
+
+- `original`, Advanced's color segmentation: the text is cut into segments of one color (black,
+  yellow, magenta, cyan, red, green and blue: the channels that are dark under their Otsu
+  thresholds), small segments are taken as noise, what they leave goes to the nearest segments,
+  and each segment is painted in its average color. A gray page gives each letter its gray.
+- `reduced`, the k-means of ScanTailor OCR: the colors of the text are grouped in CIE Lab into
+  `--text-colors` colors, pure black one of them; each letter (a connected area of up to a quarter
+  inch squared) takes the color of each of its segments, larger areas keep their shading.
+
+It applies to pages in the black-and-white mode, not to the ones the automatic mode makes black
+and white (they have no colors), and to the text of mixed pages. Posterizing (`--posterize`,
+`posterize` in the MCP server) puts the colors of color and grayscale pages, and of text in its
+`original` colors, in groups of a few steps a channel, each group in the color of its most
+frequent member, and makes grayish colors black or white (as in Advanced; normalization, which
+stretches the colors first, is off by default).
+
+Text in a few colors goes in a PDF as a stencil mask for each color, in JBIG2: two pages of the
+Telebrasil magazine at 600 DPI with blue headings and rules take 273 KB with `reduced` (4 colors)
+and 309 KB with `original` and `--posterize 4`, against 253 KB in black and white; Ghostscript
+renders them pixel for pixel. A page of up to 4096 flat colors, half of it white at least, as text in its `original` colors
+without posterizing, goes in Flate when that is smaller than JPEG (2.4 MB instead of 9.1 MB for
+the same pages). The colors take 3 to 6 s more a page at 600 DPI.
 
 ### PDF and multi-page TIFF input
 

@@ -1200,6 +1200,18 @@ msgid "Rectangular"
 msgstr ""
 
 #: panels.rs
+msgid "Black"
+msgstr ""
+
+#: panels.rs
+msgid "Its colors"
+msgstr ""
+
+#: panels.rs
+msgid "A few colors"
+msgstr ""
+
+#: panels.rs
 msgid "black and white"
 msgstr ""
 
@@ -1369,6 +1381,42 @@ msgstr ""
 
 #: panels.rs
 msgid "Mixed pages: find pictures with fainter tones too."
+msgstr ""
+
+#: panels.rs
+msgid "Text:"
+msgstr ""
+
+#: panels.rs
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr ""
+
+#: panels.rs
+msgid "How many colors, black one of them."
+msgstr ""
+
+#: panels.rs
+msgid "Posterize:"
+msgstr ""
+
+#: panels.rs
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr ""
+
+#: panels.rs
+msgid "Steps a channel."
+msgstr ""
+
+#: panels.rs
+msgid "Stretch"
+msgstr ""
+
+#: panels.rs
+msgid "Stretch the colors to the full range first."
+msgstr ""
+
+#: panels.rs
+msgid "Grays to black or white"
 msgstr ""
 
 #: panels.rs

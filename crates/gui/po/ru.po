@@ -1209,3 +1209,39 @@ msgstr "Текст чёрно-белый, изображения цветные 
 
 msgid "The pictures that mixed pages keep in color or gray: their outline as found, the box around each, or none (only the areas drawn on a page)."
 msgstr "Изображения, которые смешанные страницы оставляют цветными или серыми: их контур, как он найден, прямоугольник вокруг каждого или никаких (только области, нарисованные на странице)."
+
+msgid "Black"
+msgstr "Чёрный"
+
+msgid "Its colors"
+msgstr "Его цвета"
+
+msgid "A few colors"
+msgstr "Несколько цветов"
+
+msgid "Text:"
+msgstr "Текст:"
+
+msgid "The text of black-and-white and mixed pages: black, in the colors it has on the page (each letter in one), or in a few of them, black among them."
+msgstr "Текст чёрно-белых и смешанных страниц: чёрный, в цветах, которые он имеет на странице (каждая буква в одном), или в нескольких из них, включая чёрный."
+
+msgid "How many colors, black one of them."
+msgstr "Сколько цветов, один из них чёрный."
+
+msgid "Posterize:"
+msgstr "Постеризация:"
+
+msgid "Color and grayscale pages, and text in its colors, in fewer colors: a few steps a channel."
+msgstr "Цветные и серые страницы, а также текст в его цветах — меньшим числом цветов: несколько ступеней на канал."
+
+msgid "Steps a channel."
+msgstr "Ступеней на канал."
+
+msgid "Stretch"
+msgstr "Растянуть"
+
+msgid "Stretch the colors to the full range first."
+msgstr "Сначала растянуть цвета на весь диапазон."
+
+msgid "Grays to black or white"
+msgstr "Серое в чёрное или белое"

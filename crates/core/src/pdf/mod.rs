@@ -247,6 +247,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A page of text in a few colors goes in as a mask for each, and reads back as it was.
+    #[test]
+    fn pages_of_a_few_colors_go_in_as_masks() {
+        let dir = std::env::temp_dir().join(format!("st-pdf-masks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (900u32, 1200u32);
+        let text = crate::io::tests::busy_bilevel(w, h, 3);
+        let rgb = RgbImage::from_raw(
+            w,
+            h,
+            text.to_bytes()
+                .iter()
+                .enumerate()
+                .flat_map(|(i, &b)| match (b, i as u32 / w) {
+                    (0, _) => [255; 3],
+                    (_, y) if y < 300 => [30, 40, 170],
+                    (_, y) if y < 600 => [200, 30, 30],
+                    _ => [0; 3],
+                })
+                .collect(),
+        );
+        let p = dir.join("0.png");
+        save_image(
+            &OutputImage::Rgb(rgb.clone()),
+            &p,
+            OutputFormat::Png,
+            Dpi::square(300),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        let sources = [PdfSource {
+            page: PageId {
+                image: 0,
+                sub: SubPage::Single,
+            },
+            file: p,
+            warning: None,
+        }];
+        let pdf = dir.join("masks.pdf");
+        let report = write_pdf(
+            &sources,
+            &pdf,
+            &PdfOptions::default(),
+            Dpi::square(300),
+            1,
+            None,
+            &mut |_, _, _| true,
+        )
+        .unwrap();
+        assert_eq!(report.pages[0].encoding, "jbig2_colors");
+        let Pixels::Rgb(back) = load_page(&pdf, 1).unwrap().pixels else {
+            panic!("a page of two images is rendered in RGB")
+        };
+        let bad: Vec<_> = (0..w * h)
+            .filter(|&i| back.get(i % w, i / w) != rgb.get(i % w, i / w))
+            .map(|i| (i % w, i / w, back.get(i % w, i / w), rgb.get(i % w, i / w)))
+            .collect();
+        // hayro smears the edges of an image by a pixel (Ghostscript does not): here the
+        // boxes of the colors, which meet at rows 300 and 600.
+        assert!(
+            bad.iter().all(|b| [299, 300, 599, 600].contains(&b.1)),
+            "{:?}",
+            bad.iter().find(|b| ![299, 300, 599, 600].contains(&b.1))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Reads a line of two words on each page, from the top left corner of the image down to
     /// a third of its height; the text of `c.png` cannot be read, and that of `b.tif` was kept.
     struct FakeOcr;
