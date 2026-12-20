@@ -7,6 +7,13 @@
 //! PDF, and other files are only decoded and encoded once. The file is written page by page, so
 //! a book of any length takes little memory.
 //!
+//! A mixed page (text in pure black and white, pictures in other tones, as the mixed color mode
+//! writes them) goes in as two layers when they take less room than the page as one image: the
+//! pictures, cut to the box around them, as a color or grayscale image, and over them the black
+//! of the text as a mask, in JBIG2 or G4 ("mixed raster content"). The text stays sharp, and the
+//! paper around the pictures costs nothing. With Flate the two layers give back the pixels of
+//! the file.
+//!
 //! With [`PdfOptions::ocr`], the text of the pages is read first ([`crate::ocr`]), and each
 //! page gets it invisible over its image ([`super::text`]): the PDF can be searched, and its
 //! text selected and copied.
@@ -18,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
-use scantailor_imageproc::{BinaryImage, GrayImage};
+use scantailor_imageproc::BinaryImage;
 use serde::{Deserialize, Serialize};
 
 use super::jbig2;
@@ -116,7 +123,8 @@ pub struct PdfSource {
 pub struct PdfPageRecord {
     pub page: PageId,
     pub file: PathBuf,
-    /// `jbig2`, `ccitt_g4`, `jpeg` or `flate`.
+    /// `jbig2`, `ccitt_g4`, `jpeg` or `flate`; for a mixed page in two layers, the two joined
+    /// with `+`, the pictures first: `jpeg+jbig2`.
     pub encoding: &'static str,
     pub width: u32,
     pub height: u32,
@@ -308,11 +316,11 @@ pub fn write_pdf(
                         pages.push(PdfPageRecord {
                             page: s.page,
                             file: s.file.clone(),
-                            encoding: image.encoding.name(),
+                            encoding: image.encoding_name(),
                             width: image.width,
                             height: image.height,
                             dpi: image.dpi,
-                            bytes: image.data.len() as u64,
+                            bytes: image.layers.iter().map(|l| l.data.len() as u64).sum(),
                             warning: s.warning.clone(),
                             ocr,
                         });
@@ -446,27 +454,88 @@ impl Encoding {
     }
 }
 
-/// An output file, encoded for a PDF.
+/// An output file, encoded for a PDF: one image, or the two layers of a mixed page.
 struct PageImage {
     width: u32,
     height: u32,
     dpi: Dpi,
+    /// Painted in their order.
+    layers: Vec<Layer>,
+}
+
+/// An image on a page of a PDF.
+struct Layer {
+    /// Where it is on the page, pixels from the top left corner.
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
     /// 1 (gray or black and white) or 3 (RGB).
     colors: u8,
     encoding: Encoding,
     data: Vec<u8>,
+    /// A stencil mask (`/ImageMask`): its black pixels painted black, the others left as they
+    /// are.
+    mask: bool,
 }
 
 impl PageImage {
+    /// The page as one image covering it.
+    fn whole(
+        width: u32,
+        height: u32,
+        dpi: Dpi,
+        colors: u8,
+        encoding: Encoding,
+        data: Vec<u8>,
+    ) -> Self {
+        let layer = Layer {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            colors,
+            encoding,
+            data,
+            mask: false,
+        };
+        Self {
+            width,
+            height,
+            dpi,
+            layers: vec![layer],
+        }
+    }
+
+    fn encoding_name(&self) -> &'static str {
+        match self.layers.as_slice() {
+            [one] => one.encoding.name(),
+            [pictures, text] => match (pictures.encoding, text.encoding) {
+                (Encoding::Jpeg, Encoding::Jbig2) => "jpeg+jbig2",
+                (Encoding::Jpeg, _) => "jpeg+ccitt_g4",
+                (_, Encoding::Jbig2) => "flate+jbig2",
+                _ => "flate+ccitt_g4",
+            },
+            _ => "mixed",
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        self.layers.iter().map(|l| l.data.len()).sum()
+    }
+}
+
+impl Layer {
     fn xobject_dict(&self) -> String {
         let (w, h) = (self.width, self.height);
-        let space = if self.colors == 3 {
-            "/DeviceRGB"
+        let space = if self.mask {
+            "/ImageMask true".to_string()
+        } else if self.colors == 3 {
+            "/ColorSpace /DeviceRGB".to_string()
         } else {
-            "/DeviceGray"
+            "/ColorSpace /DeviceGray".to_string()
         };
-        let head =
-            format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {space}");
+        let head = format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} {space}");
         match self.encoding {
             Encoding::G4 { black_is_1 } => format!(
                 "{head} /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 \
@@ -487,40 +556,19 @@ impl PageImage {
 /// Reads an output file and encodes it for a PDF.
 fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<PageImage> {
     let dpi = file_dpi(path, fallback_dpi);
-    let bilevel = |img: &BinaryImage| -> Result<PageImage> {
-        let (width, height) = img.size();
-        let (encoding, data) = match options.bilevel_compression {
-            PdfBilevelCompression::CcittG4 if width <= G4_MAX_WIDTH => {
-                (Encoding::G4 { black_is_1: false }, io::encode_g4(img)?)
-            }
-            _ => (Encoding::Jbig2, jbig2::encode(img)),
-        };
-        Ok(PageImage {
-            width,
-            height,
-            dpi,
-            colors: 1,
-            encoding,
-            data,
-        })
-    };
     if let Some((data, (width, height), black_is_1)) = tiff_g4_strip(path) {
         // The G4 data of the file as it is, or its pixels in JBIG2.
         let pixels = match options.bilevel_compression {
             PdfBilevelCompression::Jbig2 => jbig2::decode_g4(&data, width, height, black_is_1),
             PdfBilevelCompression::CcittG4 => None,
         };
-        return match pixels {
-            Some(img) => bilevel(&img),
-            None => Ok(PageImage {
-                width,
-                height,
-                dpi,
-                colors: 1,
-                encoding: Encoding::G4 { black_is_1 },
-                data,
-            }),
-        };
+        return Ok(match pixels {
+            Some(img) => {
+                let (encoding, data) = encode_bilevel(&img, options)?;
+                PageImage::whole(width, height, dpi, 1, encoding, data)
+            }
+            None => PageImage::whole(width, height, dpi, 1, Encoding::G4 { black_is_1 }, data),
+        });
     }
     let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
     reader.no_limits();
@@ -536,12 +584,86 @@ fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<P
         | image::DynamicImage::ImageLumaA16(_) => (img.to_luma8().into_raw(), 1),
         other => (other.to_rgb8().into_raw(), 3),
     };
+    let tones = Tones::of(&samples, colors as usize);
     // Black-and-white files: only black and white in them.
-    if colors == 1 && samples.iter().all(|&v| v == 0 || v == 255) {
-        let gray = GrayImage::from_raw(width, height, samples);
-        return bilevel(&BinaryImage::from_gray(&gray, 128));
+    if tones.pure == tones.pixels {
+        let bytes: Vec<u8> = (0..tones.pixels)
+            .map(|i| u8::from(samples[i * colors as usize] == 0))
+            .collect();
+        let img = BinaryImage::from_bytes(width, height, &bytes);
+        let (encoding, data) = encode_bilevel(&img, options)?;
+        return Ok(PageImage::whole(width, height, dpi, 1, encoding, data));
     }
-    let data = match options.image_compression {
+    let (encoding, data) = encode_tones(&samples, width, height, colors, options)?;
+    let whole = PageImage::whole(width, height, dpi, colors, encoding, data);
+    // A mixed page: in two layers, if they are smaller.
+    if tones.is_mixed() {
+        let layers = mixed_layers(&samples, width, height, colors, options)?;
+        let split = PageImage {
+            width,
+            height,
+            dpi,
+            layers,
+        };
+        if split.bytes() < whole.bytes() {
+            return Ok(split);
+        }
+    }
+    Ok(whole)
+}
+
+/// How many pixels of an image are pure black or white.
+struct Tones {
+    pixels: usize,
+    /// Black or white in every channel.
+    pure: usize,
+    black: usize,
+}
+
+impl Tones {
+    fn of(samples: &[u8], colors: usize) -> Self {
+        let (mut pure, mut black) = (0, 0);
+        for px in samples.chunks_exact(colors) {
+            if px.iter().all(|&v| v == 0) {
+                pure += 1;
+                black += 1;
+            } else if px.iter().all(|&v| v == 255) {
+                pure += 1;
+            }
+        }
+        Self {
+            pixels: samples.len() / colors,
+            pure,
+            black,
+        }
+    }
+
+    /// Text in black and white with pictures, as the mixed mode writes it: a quarter of the
+    /// page or more pure black or white, and some black (1 in 2000 pixels).
+    fn is_mixed(&self) -> bool {
+        self.pure * 4 >= self.pixels && self.black * 2000 >= self.pixels
+    }
+}
+
+/// A black-and-white image for a PDF, as `options` want it.
+fn encode_bilevel(img: &BinaryImage, options: &PdfOptions) -> Result<(Encoding, Vec<u8>)> {
+    Ok(match options.bilevel_compression {
+        PdfBilevelCompression::CcittG4 if img.width() <= G4_MAX_WIDTH => {
+            (Encoding::G4 { black_is_1: false }, io::encode_g4(img)?)
+        }
+        _ => (Encoding::Jbig2, jbig2::encode(img)),
+    })
+}
+
+/// A color or grayscale image for a PDF, as `options` want it.
+fn encode_tones(
+    samples: &[u8],
+    width: u32,
+    height: u32,
+    colors: u8,
+    options: &PdfOptions,
+) -> Result<(Encoding, Vec<u8>)> {
+    Ok(match options.image_compression {
         PdfImageCompression::Jpeg => {
             use image::ImageEncoder;
             let mut buf = Vec::new();
@@ -552,28 +674,83 @@ fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<P
                 image::ExtendedColorType::L8
             };
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality)
-                .write_image(&samples, width, height, color)?;
-            buf
+                .write_image(samples, width, height, color)?;
+            (Encoding::Jpeg, buf)
         }
         PdfImageCompression::Flate => {
-            let filtered = paeth_rows(&samples, width as usize * colors as usize, colors as usize);
+            let filtered = paeth_rows(samples, width as usize * colors as usize, colors as usize);
             let mut enc =
                 flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
             enc.write_all(&filtered)?;
-            enc.finish()?
+            (Encoding::Flate, enc.finish()?)
         }
-    };
-    Ok(PageImage {
+    })
+}
+
+/// The two layers of a mixed page: its pictures (the pixels neither pure black nor white),
+/// cut to the box around them, with the black in that box made white; then the black of the
+/// page as a mask. No pictures, no first layer.
+fn mixed_layers(
+    samples: &[u8],
+    width: u32,
+    height: u32,
+    colors: u8,
+    options: &PdfOptions,
+) -> Result<Vec<Layer>> {
+    let c = colors as usize;
+    let (w, h) = (width as usize, height as usize);
+    let mut black = vec![0u8; w * h];
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (i, px) in samples.chunks_exact(c).enumerate() {
+        if px.iter().all(|&v| v == 0) {
+            black[i] = 1;
+        } else if !px.iter().all(|&v| v == 255) {
+            let (x, y) = (i % w, i / w);
+            x0 = x0.min(x);
+            x1 = x1.max(x + 1);
+            y0 = y0.min(y);
+            y1 = y1.max(y + 1);
+        }
+    }
+    let mut layers = Vec::with_capacity(2);
+    if x0 < x1 {
+        let (bw, bh) = (x1 - x0, y1 - y0);
+        let mut cut = Vec::with_capacity(bw * bh * c);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = y * w + x;
+                if black[i] == 1 {
+                    cut.extend(std::iter::repeat_n(255, c));
+                } else {
+                    cut.extend_from_slice(&samples[i * c..(i + 1) * c]);
+                }
+            }
+        }
+        let (encoding, data) = encode_tones(&cut, bw as u32, bh as u32, colors, options)?;
+        layers.push(Layer {
+            x: x0 as u32,
+            y: y0 as u32,
+            width: bw as u32,
+            height: bh as u32,
+            colors,
+            encoding,
+            data,
+            mask: false,
+        });
+    }
+    let mask = BinaryImage::from_bytes(width, height, &black);
+    let (encoding, data) = encode_bilevel(&mask, options)?;
+    layers.push(Layer {
+        x: 0,
+        y: 0,
         width,
         height,
-        dpi,
-        colors,
-        encoding: match options.image_compression {
-            PdfImageCompression::Jpeg => Encoding::Jpeg,
-            PdfImageCompression::Flate => Encoding::Flate,
-        },
+        colors: 1,
+        encoding,
         data,
-    })
+        mask: true,
+    });
+    Ok(layers)
 }
 
 /// The rows of `samples` (`row` bytes each, `bpp` bytes per pixel), each after the PNG filter
@@ -788,11 +965,29 @@ impl<W: Write> PdfWriter<W> {
         } else {
             Some(self.ocr_font()?)
         };
-        let (page, contents, xobject) = (self.alloc(), self.alloc(), self.alloc());
-        self.stream(xobject, &image.xobject_dict(), &image.data)?;
-        let w = num(image.width as f64 * 72.0 / image.dpi.x.max(1) as f64);
-        let h = num(image.height as f64 * 72.0 / image.dpi.y.max(1) as f64);
-        let draw = format!("q {w} 0 0 {h} 0 0 cm /Im0 Do Q");
+        let (page, contents) = (self.alloc(), self.alloc());
+        let (sx, sy) = (
+            72.0 / image.dpi.x.max(1) as f64,
+            72.0 / image.dpi.y.max(1) as f64,
+        );
+        let mut draws = Vec::with_capacity(image.layers.len());
+        let mut xobjects = Vec::with_capacity(image.layers.len());
+        for (n, l) in image.layers.iter().enumerate() {
+            let id = self.alloc();
+            self.stream(id, &l.xobject_dict(), &l.data)?;
+            xobjects.push(format!("/Im{n} {id} 0 R"));
+            // PDF pages go up from the bottom.
+            let (lw, lh) = (num(l.width as f64 * sx), num(l.height as f64 * sy));
+            let (lx, ly) = (
+                num(l.x as f64 * sx),
+                num((image.height - l.y - l.height) as f64 * sy),
+            );
+            let paint = if l.mask { "0 g " } else { "" };
+            draws.push(format!("q {paint}{lw} 0 0 {lh} {lx} {ly} cm /Im{n} Do Q"));
+        }
+        let w = num(image.width as f64 * sx);
+        let h = num(image.height as f64 * sy);
+        let draw = draws.join("\n");
         let fonts = match font {
             Some(f) => {
                 let all = format!("{draw}\n{text}");
@@ -808,7 +1003,8 @@ impl<W: Write> PdfWriter<W> {
             page,
             &format!(
                 "/Type /Page /Parent {PAGES} 0 R /MediaBox [0 0 {w} {h}] /Resources << /XObject \
-                 << /Im0 {xobject} 0 R >>{fonts} >> /Contents {contents} 0 R"
+                 << {} >>{fonts} >> /Contents {contents} 0 R",
+                xobjects.join(" ")
             ),
         )?;
         Ok(page)
@@ -848,7 +1044,7 @@ mod tests {
     use super::*;
     use crate::io::{OutputFormat, OutputImage, TiffCompression, save_image};
     use crate::stages::split::SubPage;
-    use scantailor_imageproc::RgbImage;
+    use scantailor_imageproc::{GrayImage, RgbImage};
 
     fn page(image: usize) -> PageId {
         PageId {

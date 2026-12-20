@@ -601,15 +601,20 @@ fn render(page: &Page<'_>, dpi: u32) -> PdfPage {
     let (w, h) = page.render_dimensions();
     let longest = w.max(h).max(1.0) as f64;
     let dpi = dpi.min((MAX_RENDER_SIDE * 72.0 / longest).floor().max(1.0) as u32);
-    let scale = dpi as f32 / 72.0;
+    // The size in pixels rounded, not cut by the error of f32: 216 pt at 300 DPI is 900 pixels,
+    // not 899.
+    let scale = |side: f32| {
+        let pixels = (side as f64 * dpi as f64 / 72.0).round().max(1.0);
+        ((pixels + 0.01) / side.max(1e-3) as f64) as f32
+    };
     let pixmap = hayro::render(
         page,
         &RenderCache::new(),
         &settings(),
         &RenderSettings::default(),
         &PixmapSettings {
-            x_scale: scale,
-            y_scale: scale,
+            x_scale: scale(w),
+            y_scale: scale(h),
             bg_color: WHITE,
         },
     );

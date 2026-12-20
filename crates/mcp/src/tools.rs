@@ -855,7 +855,7 @@ fn options_schema() -> Value {
                 "description": "The PDF of export_pdf.",
                 "properties": {
                     "bilevel_compression": {"enum": ["jbig2", "ccitt_g4"], "description": "Black-and-white pages, both lossless: jbig2 (default), about a third smaller, or ccitt_g4, for the oldest readers."},
-                    "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate."},
+                    "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate. A mixed page (text in black and white, pictures) goes in as its pictures in this, under its text in bilevel_compression, when that is smaller."},
                     "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 85."},
                     "ocr": {"type": "boolean", "description": "Read the text of the pages with Tesseract and put it in the PDF, invisible: a searchable PDF (default false)."},
                     "ocr_languages": {"type": "string", "description": "Tesseract's names of the languages of the text, joined with + (default eng)."}

@@ -888,7 +888,8 @@ the fill zones, with Ctrl and a drag, after choosing what a drag adds in the out
 (`reserveBlackAndWhite`), so that the pure black and white of the page are its text and paper.
 
 Unlike ScanTailor, a mixed page on which no picture is found is written in black and white, as a
-bilevel file, which is smaller and goes in a PDF as [JBIG2](#lossless-jbig2). Finding the
+bilevel file, which is smaller and goes in a PDF as [JBIG2](#lossless-jbig2); one with pictures
+goes in a PDF in [two layers](#lossless-jbig2), its text in JBIG2 over its pictures. Finding the
 pictures adds about 0.5 s to a page at 600 DPI; a page with pictures is rendered twice, in black
 and white and in color. The modes of ScanTailor Advanced that find pictures with a sensitivity
 setting for their boxes, and the layers of its zones (foreground and background), are not
@@ -952,6 +953,16 @@ matching of shapes can put one letter in the place of a similar one.
 The G4 data of a TIFF is copied, while JBIG2 decodes and codes each page: the export of the 132
 pages of the Dragon 32 takes 5.9 s instead of 2.7 s on 16 threads. JBIG2 is part of PDF 1.4,
 which every current reader opens; `g4` is for the oldest ones.
+
+A [mixed page](#mixed-pages-and-picture-zones) (its text pure black and white, its pictures in
+other tones) goes in the PDF as two layers when they are smaller than the page as one image
+("mixed raster content", as in DjVu): its pictures, cut to the box around them, in JPEG (or
+Flate), and over them the black of its text as a stencil mask in JBIG2 (or G4). The text stays
+sharp instead of going through JPEG, and the paper costs nothing. A page of the Telebrasil
+magazine at 600 DPI with two photographs takes 1.0 MB instead of 5.0 MB as one JPEG; Ghostscript
+renders it within a level of its file, its text exactly. With Flate the two layers give back the
+pixels of the file. The `encoding` of such a page in the report is `jpeg+jbig2` (or
+`flate+jbig2`, `jpeg+ccitt_g4`, ...).
 
 ### Searchable PDFs (OCR)
 

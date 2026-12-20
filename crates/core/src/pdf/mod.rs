@@ -95,6 +95,158 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A mixed page (text in pure black and white, a picture in other tones) goes in as two
+    /// layers, the picture cut to its box and the text as a mask: with Flate it reads back as
+    /// it was; with JPEG it is smaller than as one image, and its text stays pure black.
+    #[test]
+    fn mixed_pages_go_in_as_two_layers() {
+        let dir = std::env::temp_dir().join(format!("st-pdf-mrc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (900u32, 1200u32);
+        let text = crate::io::tests::busy_bilevel(w, h, 7);
+        let mut gray = GrayImage::from_raw(
+            w,
+            h,
+            text.to_bytes()
+                .iter()
+                .map(|&b| if b == 1 { 0 } else { 255 })
+                .collect(),
+        );
+        let picture = (500..850, 100..400);
+        for y in picture.1.clone() {
+            for x in picture.0.clone() {
+                gray.set(x, y, (1 + (x * 3 + y * 5) % 253) as u8);
+            }
+        }
+        let rgb = RgbImage::from_raw(
+            w,
+            h,
+            gray.data()
+                .iter()
+                .enumerate()
+                .flat_map(|(i, &v)| {
+                    let (x, y) = (i as u32 % w, i as u32 / w);
+                    if picture.0.contains(&x) && picture.1.contains(&y) {
+                        [v, v / 2 + 1, 255 - v]
+                    } else {
+                        [v; 3]
+                    }
+                })
+                .collect(),
+        );
+        let mut sources = Vec::new();
+        for (i, img) in [
+            OutputImage::Gray(gray.clone()),
+            OutputImage::Rgb(rgb.clone()),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let p = dir.join(format!("{i}.png"));
+            save_image(
+                img,
+                &p,
+                OutputFormat::Png,
+                Dpi::square(300),
+                TiffCompression::Lzw,
+            )
+            .unwrap();
+            sources.push(PdfSource {
+                page: PageId {
+                    image: i,
+                    sub: SubPage::Single,
+                },
+                file: p,
+                warning: None,
+            });
+        }
+        let export = |compression, name: &str| {
+            let pdf = dir.join(name);
+            let options = PdfOptions {
+                image_compression: compression,
+                ..Default::default()
+            };
+            let r = write_pdf(
+                &sources,
+                &pdf,
+                &options,
+                Dpi::square(300),
+                1,
+                None,
+                &mut |_, _, _| true,
+            )
+            .unwrap();
+            (pdf, r)
+        };
+        let (pdf, report) = export(PdfImageCompression::Flate, "flate.pdf");
+        let encodings: Vec<&str> = report.pages.iter().map(|p| p.encoding).collect();
+        assert_eq!(encodings, ["flate+jbig2", "flate+jbig2"]);
+        // A page of two images is rendered, in RGB.
+        let rgb_of = |pdf: &std::path::Path, n| match load_page(pdf, n).unwrap() {
+            p if p.dpi != Dpi::square(300) => panic!("{:?}", p.dpi),
+            p => match p.pixels {
+                Pixels::Rgb(c) => c,
+                Pixels::Gray(g) => RgbImage::from_raw(
+                    g.width(),
+                    g.height(),
+                    g.data().iter().flat_map(|&v| [v; 3]).collect(),
+                ),
+            },
+        };
+        let differ = |a: &RgbImage, b: &RgbImage| {
+            a.data()
+                .iter()
+                .zip(b.data())
+                .filter(|(x, y)| x != y)
+                .count()
+        };
+        let back = rgb_of(&pdf, 1);
+        let g = back.to_gray();
+        let bad: Vec<(u32, u32, u8, u8)> = (0..w * h)
+            .filter(|&i| g.data()[i as usize] != gray.data()[i as usize])
+            .map(|i| (i % w, i / w, g.data()[i as usize], gray.data()[i as usize]))
+            .collect();
+        // The renderer smears the edges of an image by a pixel; the rest is as it was.
+        let edge = |&(x, y, _, _): &(u32, u32, u8, u8)| {
+            [499, 500, 849, 850].contains(&x) || [99, 100, 399, 400].contains(&y)
+        };
+        assert!(bad.iter().all(edge), "{:?}", bad.iter().find(|b| !edge(b)));
+        let back = rgb_of(&pdf, 2);
+        assert!(
+            differ(&back, &rgb) <= 3 * bad.len(),
+            "{}",
+            differ(&back, &rgb)
+        );
+
+        let (pdf, report) = export(PdfImageCompression::Jpeg, "jpeg.pdf");
+        assert_eq!(report.pages[0].encoding, "jpeg+jbig2");
+        let mut one = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut one, 85)
+            .encode(gray.data(), w, h, image::ExtendedColorType::L8)
+            .unwrap();
+        assert!(
+            report.pages[0].bytes * 2 < one.len() as u64,
+            "{} {}",
+            report.pages[0].bytes,
+            one.len()
+        );
+        // The text is pure black where it was, and the paper outside the picture pure white.
+        let g = rgb_of(&pdf, 1).to_gray();
+        let outside = |i: usize| {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            !(498..852).contains(&x) || !(98..402).contains(&y)
+        };
+        assert!(
+            gray.data()
+                .iter()
+                .zip(g.data())
+                .enumerate()
+                .all(|(i, (&a, &b))| { (a != 0 || b == 0) && (!outside(i) || a == b) })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Reads a line of two words on each page, from the top left corner of the image down to
     /// a third of its height; the text of `c.png` cannot be read, and that of `b.tif` was kept.
     struct FakeOcr;
