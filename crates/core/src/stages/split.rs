@@ -18,7 +18,7 @@ use scantailor_imageproc::span::{ContentSpanFinder, Span};
 use scantailor_imageproc::{BWColor, BinaryImage, Connectivity, GrayImage, PointF, Rect};
 use serde::{Deserialize, Serialize};
 
-use crate::params::{LayoutDirection, LayoutType};
+use crate::params::{LayoutDirection, LayoutType, SplitDetection};
 
 /// A cutter line, given by its x positions at the top and at the bottom of the oriented image,
 /// as fractions of the image width. Deserializes from `{"top": .., "bottom": ..}` or from one
@@ -206,9 +206,25 @@ pub fn advise_num_pages(w: f64, h: f64) -> usize {
 /// Detects the page layout of `gray300`, the oriented image at about 300 DPI
 /// (`PageLayoutEstimator::cutAtWhitespace`). `threshold` is the global binarization threshold.
 pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType) -> SplitLayout {
+    detect_split_by(gray300, threshold, layout_type, SplitDetection::Whitespace)
+}
+
+/// [`detect_split`] by the method `detection`: with [`SplitDetection::Lines`], at the vertical
+/// lines of the image first, as ScanTailor does (`tryCutAtFoldingLine`).
+pub fn detect_split_by(
+    gray300: &GrayImage,
+    threshold: u8,
+    layout_type: LayoutType,
+    detection: SplitDetection,
+) -> SplitLayout {
     let (w, h) = gray300.size();
     if layout_type == LayoutType::SinglePageUncut || w < 8 || h < 8 {
         return SplitLayout::SinglePageUncut;
+    }
+    if detection == SplitDetection::Lines
+        && let Some(cut) = super::vertlines::cut_at_folding_line(gray300, layout_type)
+    {
+        return cut;
     }
     if matches!(layout_type, LayoutType::Auto | LayoutType::PagePlusOffcut)
         && let Some(cut) = paper_between_dark_bands(gray300, threshold)

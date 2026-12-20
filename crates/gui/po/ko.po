@@ -1327,3 +1327,18 @@ msgstr "상자 민감도:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "사각형 그림: 100 % 미만이면 각 상자를 그림이 이 비율보다 많은 첫 행·열과 마지막 행·열까지 줄여, 붙어 있는 글자 조각이나 점을 뺍니다. 높을수록 더 많이 자릅니다."
+
+msgid "Find the cut:"
+msgstr "자를 곳 찾기:"
+
+msgid "In the whitespace"
+msgstr "여백에서"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "페이지 사이의 가장 넓은 여백, 그다음 스캔에 접힌 선이 보이는 곳."
+
+msgid "At lines"
+msgstr "선에서"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "ScanTailor처럼 먼저 세로선(접힌 선, 종이 가장자리), 그다음 여백."

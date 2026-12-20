@@ -1352,3 +1352,18 @@ msgstr "Sensibilité des cadres :"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Images rectangulaires : en dessous de 100 %, chaque cadre est réduit à ses premières et dernières lignes et colonnes qui contiennent plus que cela d'image, laissant de côté les bouts de texte ou les points qui y sont collés. Plus haut coupe davantage."
+
+msgid "Find the cut:"
+msgstr "Trouver la coupe :"
+
+msgid "In the whitespace"
+msgstr "Dans le blanc"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Le plus large blanc entre les pages, puis le pli là où le scan le montre."
+
+msgid "At lines"
+msgstr "Sur des lignes"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Comme ScanTailor : d'abord les lignes verticales (le pli, les bords du papier), puis le blanc."

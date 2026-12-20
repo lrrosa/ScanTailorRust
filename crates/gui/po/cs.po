@@ -1370,3 +1370,18 @@ msgstr "Citlivost rámečků:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Obdélníkové obrázky: pod 100 % se každý rámeček zmenší na své první a poslední řádky a sloupce, které obsahují víc obrázku než tolik; přilepené kousky textu nebo tečky zůstanou venku. Výš ořízne víc."
+
+msgid "Find the cut:"
+msgstr "Najít řez:"
+
+msgid "In the whitespace"
+msgstr "V mezeře"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Nejširší prázdná mezera mezi stránkami, pak přehyb, kde ho sken ukazuje."
+
+msgid "At lines"
+msgstr "Na čarách"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Jako ScanTailor: nejdřív svislé čáry (přehyb, okraje papíru), pak prázdná mezera."

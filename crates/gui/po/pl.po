@@ -1370,3 +1370,18 @@ msgstr "Czułość ramek:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Prostokątne obrazy: poniżej 100 % każda ramka jest przycinana do pierwszych i ostatnich wierszy i kolumn, w których obrazu jest więcej niż tyle, z pominięciem przyklejonych kawałków tekstu lub kropek. Wyżej przycina więcej."
+
+msgid "Find the cut:"
+msgstr "Znajdź cięcie:"
+
+msgid "In the whitespace"
+msgstr "W pustym miejscu"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Najszersze puste miejsce między stronami, potem zgięcie, gdzie skan je pokazuje."
+
+msgid "At lines"
+msgstr "Na liniach"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Jak ScanTailor: najpierw pionowe linie (zgięcie, krawędzie papieru), potem puste miejsce."

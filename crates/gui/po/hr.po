@@ -1370,3 +1370,18 @@ msgstr "Osjetljivost okvira:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Pravokutne slike: ispod 100 % svaki se okvir smanjuje na prve i zadnje retke i stupce koji imaju više slike od toga, a prilijepljeni komadići teksta ili točkice ostaju izvan. Više reže više."
+
+msgid "Find the cut:"
+msgstr "Pronađi rez:"
+
+msgid "In the whitespace"
+msgstr "U praznini"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Najšira praznina između stranica, zatim pregib gdje ga sken pokazuje."
+
+msgid "At lines"
+msgstr "Na linijama"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Kao ScanTailor: najprije okomite linije (pregib, rubovi papira), zatim praznina."

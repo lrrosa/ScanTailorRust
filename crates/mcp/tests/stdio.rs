@@ -189,7 +189,10 @@ fn session() {
     // Again from the content: the deskew stays, the image is analyzed again.
     let again = s.call_json("analyze", json!({"from_stage": "select_content"}));
     assert_eq!(again["analyzed"], 1);
-    assert_eq!(again["images"][0]["pages"][0]["rotation"], pages[0]["rotation"]);
+    assert_eq!(
+        again["images"][0]["pages"][0]["rotation"],
+        pages[0]["rotation"]
+    );
     let (_, is_error) = s.call("analyze", json!({"from_stage": "output"}));
     assert!(is_error, "the output is not a stage of the analysis");
 

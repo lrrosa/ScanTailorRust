@@ -5,7 +5,8 @@ use scantailor_core::{
     ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, DewarpMode, Dpi, Filter, FilterSetting,
     HAlign, LayoutDirection, LayoutType, Margins, Orientation, OrientationSource, OutputFormat,
     OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression, PdfOptions,
-    PictureShape, Posterize, SplitLayout, TextColor, ThresholdMethod, TiffCompression, VAlign,
+    PictureShape, Posterize, SplitDetection, SplitLayout, TextColor, ThresholdMethod,
+    TiffCompression, VAlign,
 };
 
 use std::sync::{Arc, Mutex};
@@ -281,6 +282,24 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
         ui.radio_value(&mut dir, LayoutDirection::Rl, tr!("Right to left"));
     });
     doc.set_options(|o| o.layout_direction = dir);
+    let mut detection = doc.project.options.split_detection;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr!("Find the cut:"));
+        ui.radio_value(
+            &mut detection,
+            SplitDetection::Whitespace,
+            tr!("In the whitespace"),
+        )
+        .on_hover_text(tr!(
+            "The widest whitespace between the pages, then the fold where the scan shows one."
+        ));
+        ui.radio_value(&mut detection, SplitDetection::Lines, tr!("At lines"))
+            .on_hover_text(tr!(
+                "As ScanTailor does: vertical lines first (the fold, the edges of the paper), \
+                 then the whitespace."
+            ));
+    });
+    doc.set_options(|o| o.split_detection = detection);
 }
 
 // ---- stage 3 ---------------------------------------------------------------------------------

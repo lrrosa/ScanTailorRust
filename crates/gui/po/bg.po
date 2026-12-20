@@ -1353,3 +1353,18 @@ msgstr "Чувствителност на рамките:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Правоъгълни изображения: под 100 % всяка рамка се изрязва до първите и последните редове и колони, в които изображението е повече от толкова; залепени парчета текст или точици остават извън. По-високо изрязва повече."
+
+msgid "Find the cut:"
+msgstr "Къде да се реже:"
+
+msgid "In the whitespace"
+msgstr "В празното място"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Най-широкото празно място между страниците, после гънката, където сканът я показва."
+
+msgid "At lines"
+msgstr "По линии"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Както в ScanTailor: първо вертикалните линии (гънката, ръбовете на хартията), после празното място."

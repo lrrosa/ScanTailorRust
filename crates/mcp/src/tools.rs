@@ -822,6 +822,10 @@ fn options_schema() -> Value {
                 "description": "Stage 2: page layout of the scans (auto detects one or two pages)."
             },
             "layout_direction": {"enum": ["lr", "rl"], "description": "Page order of spreads (rl for right-to-left books)."},
+            "split_detection": {
+                "enum": ["whitespace", "lines"],
+                "description": "Stage 2: how the cut is found. whitespace (default): the widest whitespace between the pages, then the fold where the scan shows one. lines: ScanTailor's, vertical lines first (the fold, the edges of the paper), then the whitespace."
+            },
             "deskew": {
                 "type": "object",
                 "description": "Stage 3.",

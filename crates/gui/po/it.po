@@ -1351,3 +1351,18 @@ msgstr "Sensibilità dei riquadri:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Immagini rettangolari: sotto il 100 %, ogni riquadro viene ridotto alle sue prime e ultime righe e colonne che contengono più di tanto di immagine, lasciando fuori pezzi di testo o puntini attaccati. Più alto taglia di più."
+
+msgid "Find the cut:"
+msgstr "Trova il taglio:"
+
+msgid "In the whitespace"
+msgstr "Nello spazio bianco"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Lo spazio bianco più largo tra le pagine, poi la piega dove la scansione la mostra."
+
+msgid "At lines"
+msgstr "Sulle linee"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Come fa ScanTailor: prima le linee verticali (la piega, i bordi della carta), poi lo spazio bianco."

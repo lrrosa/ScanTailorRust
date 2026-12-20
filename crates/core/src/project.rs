@@ -52,10 +52,11 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// with the curves of a page ([`PageOverrides::dewarp_curves`]), and evening out the widths of
 /// the letters ([`crate::params::OutputOptions::even_letter_widths`]). 11: the morphology of
 /// the text ([`crate::params::OutputOptions::morphology`]). 12: the sensitivity of the boxes of
-/// pictures ([`crate::params::OutputOptions::picture_box_sensitivity`]). A project is
+/// pictures ([`crate::params::OutputOptions::picture_box_sensitivity`]). 13: the split at
+/// vertical lines ([`crate::params::ProcessingOptions::split_detection`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 12;
+pub const PROJECT_VERSION: u32 = 13;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -970,7 +971,9 @@ impl Project {
                     .values()
                     .any(|o| o.dewarping.is_some_and(new_mode) || o.dewarp_curves.is_some())
             });
-        if output.picture_box_sensitivity < FULL_BOX_SENSITIVITY {
+        if !self.options.split_detection.is_whitespace() {
+            13
+        } else if output.picture_box_sensitivity < FULL_BOX_SENSITIVITY {
             12
         } else if output.morphology.is_some() {
             11
@@ -1468,7 +1471,7 @@ impl Project {
             None => match kept(PipelineStage::SplitPages) {
                 Some(a) => (a.split, a.split_detected),
                 None => (
-                    split::detect_split(&gray, threshold, layout_type),
+                    split::detect_split_by(&gray, threshold, layout_type, opts.split_detection),
                     layout_type != LayoutType::SinglePageUncut,
                 ),
             },
@@ -2582,6 +2585,11 @@ mod tests {
         old.options.output.picture_box_sensitivity = 80;
         assert_eq!(old.file_version(), 12);
         old.options.output.picture_box_sensitivity = FULL_BOX_SENSITIVITY;
+        assert_eq!(old.file_version(), 7);
+        // And with the split at vertical lines.
+        old.options.split_detection = crate::params::SplitDetection::Lines;
+        assert_eq!(old.file_version(), 13);
+        old.options.split_detection = crate::params::SplitDetection::Whitespace;
         assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();

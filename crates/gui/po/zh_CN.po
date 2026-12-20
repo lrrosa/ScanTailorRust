@@ -1327,3 +1327,18 @@ msgstr "框的灵敏度："
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "矩形图片：低于 100 % 时，每个框会缩到图片占比超过该值的第一行/列和最后一行/列，去掉粘连的文字碎片或斑点。数值越高裁得越多。"
+
+msgid "Find the cut:"
+msgstr "查找切线："
+
+msgid "In the whitespace"
+msgstr "在空白处"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "页面之间最宽的空白，然后是扫描中可见的折痕。"
+
+msgid "At lines"
+msgstr "在线上"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "与 ScanTailor 相同：先找竖线（折痕、纸张边缘），再找空白。"

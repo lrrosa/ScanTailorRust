@@ -1506,6 +1506,9 @@ fn options_value(o: &ProcessingOptions) -> Value {
 /// filters when there are none, the dewarping when it is off and its depth, the shape and the
 /// sensitivity of the pictures.
 fn with_defaults(v: &mut Value) {
+    if v.get("split_detection").is_none() {
+        v["split_detection"] = json!("whitespace");
+    }
     if v["page_layout"].get("auto_margins").is_none() {
         v["page_layout"]["auto_margins"] = json!(false);
     }
@@ -1776,6 +1779,16 @@ mod tests {
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"morphology": 1.5}})).is_err());
         assert!(patch_options(&o, &json!({"output": {"picture_box_sensitivity": 101}})).is_err());
+        // The split at vertical lines.
+        assert_eq!(options_value(&o)["split_detection"], "whitespace");
+        let lines = patch_options(&o, &json!({"split_detection": "lines"})).unwrap();
+        assert_eq!(
+            lines.split_detection,
+            scantailor_core::SplitDetection::Lines
+        );
+        let back = patch_options(&lines, &json!({"split_detection": null})).unwrap();
+        assert_eq!(back, o);
+        assert!(patch_options(&o, &json!({"split_detection": "middle"})).is_err());
         // Colored text and posterizing; a partial posterize object takes the defaults.
         let colored = patch_options(
             &o,

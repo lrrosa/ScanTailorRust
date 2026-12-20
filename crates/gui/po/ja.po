@@ -1327,3 +1327,18 @@ msgstr "枠の感度："
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "長方形の画像：100 % 未満では、各枠をこの割合より多く画像を含む最初と最後の行と列まで縮め、くっついた文字の断片や点を外します。高いほど多く削ります。"
+
+msgid "Find the cut:"
+msgstr "切れ目の探し方："
+
+msgid "In the whitespace"
+msgstr "余白で"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "ページ間の最も広い余白、次にスキャンに折り目が見える場所。"
+
+msgid "At lines"
+msgstr "線で"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "ScanTailor と同じく、まず縦線（折り目、紙の端）、次に余白。"

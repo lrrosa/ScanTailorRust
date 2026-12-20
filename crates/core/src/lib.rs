@@ -22,8 +22,8 @@ pub use params::{
     AccelMode, ColorMode, ContentOptions, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
     DEPTH_PERCEPTION_RANGE, DeskewOptions, DewarpCurves, DewarpMode, FULL_BOX_SENSITIVITY, HAlign,
     LayoutDirection, LayoutOptions, LayoutType, Margins, Mode, Orientation, OutputOptions,
-    PictureShape, PictureZoneKind, Posterize, ProcessingOptions, TextColor, ThresholdSettings,
-    VAlign,
+    PictureShape, PictureZoneKind, Posterize, ProcessingOptions, SplitDetection, TextColor,
+    ThresholdSettings, VAlign,
 };
 pub use pdf::write::{PdfBilevelCompression, PdfImageCompression, PdfOptions, PdfReport, PdfStep};
 pub use project::{

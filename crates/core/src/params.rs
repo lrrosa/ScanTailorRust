@@ -66,6 +66,33 @@ impl LayoutType {
     }
 }
 
+/// How the split stage finds where to cut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitDetection {
+    /// This port's: the widest whitespace between the pages, then the fold where the scan shows
+    /// one ([`crate::stages::spine`]).
+    #[default]
+    Whitespace,
+    /// ScanTailor's: vertical lines first (`VertLineFinder`, [`crate::stages::vertlines`]), the
+    /// whitespace when none fits.
+    Lines,
+}
+
+impl SplitDetection {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "whitespace" => Some(Self::Whitespace),
+            "lines" => Some(Self::Lines),
+            _ => None,
+        }
+    }
+
+    pub fn is_whitespace(&self) -> bool {
+        *self == Self::Whitespace
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LayoutDirection {
@@ -644,6 +671,9 @@ pub struct ProcessingOptions {
     pub detect_orientation: bool,
     pub layout: LayoutType,
     pub layout_direction: LayoutDirection,
+    /// How the split stage finds where to cut; this port's whitespace by default.
+    #[serde(skip_serializing_if = "SplitDetection::is_whitespace")]
+    pub split_detection: SplitDetection,
     pub deskew: DeskewOptions,
     pub content: ContentOptions,
     pub page_layout: LayoutOptions,
@@ -661,6 +691,7 @@ impl Default for ProcessingOptions {
             detect_orientation: true,
             layout: LayoutType::default(),
             layout_direction: LayoutDirection::default(),
+            split_detection: SplitDetection::default(),
             deskew: DeskewOptions::default(),
             content: ContentOptions::default(),
             page_layout: LayoutOptions::default(),
@@ -692,6 +723,7 @@ impl ProcessingOptions {
             || self.detect_orientation != other.detect_orientation
             || self.layout != other.layout
             || self.layout_direction != other.layout_direction
+            || self.split_detection != other.split_detection
             || self.deskew != other.deskew
             || self.content.for_analysis() != other.content.for_analysis()
     }

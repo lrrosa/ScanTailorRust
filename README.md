@@ -418,6 +418,7 @@ others). Additions:
 | `--detect-orientation true\|false` | Turn the images whose text shows they lie on their side or upside down (default true); `--orientation` applies to the others |
 | `--json` | Machine-readable results |
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
+| `--split-detection whitespace\|lines` | How the split stage finds the cut: in the widest whitespace, then at the fold (default), or at vertical lines first, as upstream does (see [The fold of a spread](#the-fold-of-a-spread)) |
 | `--start-filter <1-6>` | Run the stages again from this one (1 fix orientation, 2 split pages, 3 deskew, 4 select content, 5 margins, 6 output): the stages before it keep what the analysis of the `--project` found, even when their options changed; images not analyzed yet are analyzed whole. The MCP server's `analyze` has it as `from_stage` |
 | `--end-filter <1-6>` | Stop after this stage (default 6): below 6 nothing is written, as with `--analyze-only` (the analysis runs stages 1 to 4 together; the margins are worked out from it) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
@@ -661,8 +662,6 @@ make the GPU pay off more.
 Not ported yet:
 
 - in the GUI: the per-stage options that the core lacks too (below);
-- the detection of the folding line (`VertLineFinder`) in the split stage: this port has its
-  own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text.
 
@@ -750,6 +749,22 @@ whitespace had cut through a table or a picture, or near an edge of the image. T
 kept the whitespace cut, two of them with a crease too faint to be taken. In the four books of
 the tests, no fold was taken. The CLI log (`RUST_LOG=scantailor_core=debug`) shows the line the
 detector found in each spread, how long it is dark and how much content it crosses.
+
+Upstream looks for the fold first (`VertLineFinder` and `tryCutAtFoldingLine`): at 100 DPI, thin
+vertical lines darker than their sides vote in a Hough transform over lines up to 7° from the
+vertical, and the strongest line of each group decides the cut, the whitespace only when none
+fits. It is ported, to compare, as the split detection `lines` (`--split-detection lines`,
+`split_detection` in the MCP server and in a project, "Find the cut: At lines" in the GUI's split
+stage; projects that use it are saved as version 13); `whitespace`, this port's, stays the default.
+On 1518 images of 13 folders (the scans above and the books of the tests), with the layout found
+automatically, `lines` gave the same cut as `whitespace` on 128. It split 639 single pages
+scanned on a dark background in two, the page and the black beside it, where `whitespace` cuts the
+paper out of the black; left 544 pages uncut that `whitespace` cut at the edge of their paper; and
+cut 23 of 32 spreads of booklets and brochures elsewhere, at the edge of a sheet beside the staple
+or at another fold of a brochure of three panels. With one page and offcut (`--layout 1.5`) on two
+books of pages on a dark background (289 pages), it found the edges of the paper within 2 mm of
+`whitespace` on 164 pages, and on 23 took a line of the page for one (the rule of a table, the
+grid of a cover), cutting the page.
 
 ### Automatic color mode
 

@@ -60,6 +60,12 @@ struct Cli {
     #[arg(long, value_parser = parse_with(parse_direction))]
     layout_direction: Option<LayoutDirection>,
 
+    /// whitespace (the default: the widest whitespace between the pages, then the fold where
+    /// the scan shows one) | lines (ScanTailor's: vertical lines first, such as the fold or the
+    /// edges of the paper, then the whitespace)
+    #[arg(long, value_parser = parse_with(SplitDetection::parse))]
+    split_detection: Option<SplitDetection>,
+
     // ---- Stage 3: deskew
     /// auto | manual
     #[arg(long, value_parser = parse_with(parse_mode))]
@@ -521,6 +527,9 @@ impl Cli {
         }
         if let Some(v) = self.layout {
             o.layout = v;
+        }
+        if let Some(v) = self.split_detection {
+            o.split_detection = v;
         }
         if let Some(v) = self.layout_direction {
             o.layout_direction = v;

@@ -11,3 +11,4 @@ pub mod orientation;
 pub mod output;
 pub(crate) mod spine;
 pub mod split;
+pub mod vertlines;

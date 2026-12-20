@@ -1351,3 +1351,18 @@ msgstr "Empfindlichkeit der Rahmen:"
 
 msgid "Rectangular pictures: below 100 %, each box is cut down to its first and last rows and columns that are more than this much picture, leaving out bits of text or specks joined to it. Higher cuts more."
 msgstr "Rechteckige Bilder: unter 100 % wird jeder Rahmen auf seine ersten und letzten Zeilen und Spalten verkleinert, die mehr als so viel Bild enthalten; daran hängende Textstücke oder Flecken bleiben draußen. Höher schneidet mehr ab."
+
+msgid "Find the cut:"
+msgstr "Schnitt finden:"
+
+msgid "In the whitespace"
+msgstr "Im Leerraum"
+
+msgid "The widest whitespace between the pages, then the fold where the scan shows one."
+msgstr "Der breiteste Leerraum zwischen den Seiten, dann der Falz, wo der Scan ihn zeigt."
+
+msgid "At lines"
+msgstr "An Linien"
+
+msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
+msgstr "Wie ScanTailor: zuerst senkrechte Linien (der Falz, die Papierkanten), dann der Leerraum."
