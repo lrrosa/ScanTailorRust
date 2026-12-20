@@ -1287,3 +1287,28 @@ msgstr "白で塗りつぶす"
 
 msgid "Click the page to pick the fill color (Esc cancels)"
 msgstr "ページをクリックして塗りつぶしの色を取ります（Esc で取り消し）"
+
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] "画像{n}枚をプロジェクトに追加しました"
+
+msgid "Add Folders…"
+msgstr "フォルダーを追加…"
+
+msgid "Add images to the project, after its others"
+msgstr "画像をプロジェクトの最後に追加します"
+
+msgid "Add the images of folders to the project, after its others"
+msgstr "フォルダーの画像をプロジェクトの最後に追加します"
+
+msgid "Add these images to the project?"
+msgstr "これらの画像をプロジェクトに追加しますか？"
+
+msgid "Add to the Project"
+msgstr "プロジェクトに追加"
+
+msgid "The project has these images already."
+msgstr "これらの画像はすでにプロジェクトにあります。"
+
+msgid "They go after the images it has."
+msgstr "既存の画像の後ろに追加されます。"

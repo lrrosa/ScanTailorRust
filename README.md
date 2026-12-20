@@ -261,6 +261,10 @@ The window has the stages on the left, each with the options of the current page
 pages; the page in the middle; the pages (or, in the first two stages, the images) on the right;
 the progress and the GPU in use at the bottom.
 
+- **Adding images.** File > Add Images… and Add Folders… put more images in the open project,
+  after its others (those it has already are left out); images dropped on the window are added
+  to it too, or make a new project, as asked. They are analyzed as the others are; undo does not
+  take them away.
 - **Editing in the view.** Split Pages: drag a cutter line or one of its ends. Deskew: turn the
   page with the round handles, against a grid. Select Content: drag the edges, the corners or
   the inside of the box; in the panel, Whole page makes the whole page the content of this page
@@ -650,8 +654,7 @@ make the GPU pay off more.
 
 Not ported yet:
 
-- in the GUI: adding images to an open project, and the per-stage options that the core
-  lacks too (below);
+- in the GUI: the per-stage options that the core lacks too (below);
 - the detection of the folding line (`VertLineFinder`) in the split stage: this port has its
   own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):

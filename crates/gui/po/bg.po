@@ -1312,3 +1312,29 @@ msgstr "Запълване с бяло"
 
 msgid "Click the page to pick the fill color (Esc cancels)"
 msgstr "Щракнете върху страницата, за да вземете цвета на запълване (Esc отказва)"
+
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] "Добавено е {n} изображение към проекта"
+msgstr[1] "Добавени са {n} изображения към проекта"
+
+msgid "Add Folders…"
+msgstr "Добавяне на папки…"
+
+msgid "Add images to the project, after its others"
+msgstr "Добавя изображения към проекта, след другите"
+
+msgid "Add the images of folders to the project, after its others"
+msgstr "Добавя изображенията от папки към проекта, след другите"
+
+msgid "Add these images to the project?"
+msgstr "Да се добавят ли тези изображения към проекта?"
+
+msgid "Add to the Project"
+msgstr "Добавяне към проекта"
+
+msgid "The project has these images already."
+msgstr "Проектът вече има тези изображения."
+
+msgid "They go after the images it has."
+msgstr "Те идват след изображенията, които има."

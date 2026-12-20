@@ -1328,3 +1328,30 @@ msgstr "Ispuni bijelom"
 
 msgid "Click the page to pick the fill color (Esc cancels)"
 msgstr "Kliknite stranicu da uzmete boju ispune (Esc odustaje)"
+
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] "Dodana {n} slika u projekt"
+msgstr[1] "Dodane {n} slike u projekt"
+msgstr[2] "Dodano {n} slika u projekt"
+
+msgid "Add Folders…"
+msgstr "Dodaj mape…"
+
+msgid "Add images to the project, after its others"
+msgstr "Dodaje slike u projekt, iza ostalih"
+
+msgid "Add the images of folders to the project, after its others"
+msgstr "Dodaje slike iz mapa u projekt, iza ostalih"
+
+msgid "Add these images to the project?"
+msgstr "Dodati ove slike u projekt?"
+
+msgid "Add to the Project"
+msgstr "Dodaj u projekt"
+
+msgid "The project has these images already."
+msgstr "Projekt već ima ove slike."
+
+msgid "They go after the images it has."
+msgstr "Dolaze iza slika koje ima."

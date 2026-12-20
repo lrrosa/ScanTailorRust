@@ -220,6 +220,8 @@ struct SettingsDraft {
 
 enum Dialog {
     NewProject(NewProject),
+    /// Images dropped on an open project: added to it, or a new project.
+    Dropped(Vec<PathBuf>),
     Unsaved(Next),
     Settings(SettingsDraft),
     About,
@@ -824,12 +826,13 @@ impl App {
                 .collect()
         });
         if !dropped.is_empty() && self.dialog.is_none() {
-            let next = if dropped.len() == 1 && is_project_file(&dropped[0]) {
-                Next::Open(Some(dropped[0].clone()))
+            if dropped.len() == 1 && is_project_file(&dropped[0]) {
+                self.request(ctx, Next::Open(Some(dropped[0].clone())));
+            } else if self.doc.as_ref().is_some_and(|d| d.batch.is_none()) {
+                self.dialog = Some(Dialog::Dropped(dropped));
             } else {
-                Next::Inputs(dropped)
-            };
-            self.request(ctx, next);
+                self.request(ctx, Next::Inputs(dropped));
+            }
         }
 
         // Output files may have been deleted or changed while another program had the focus.
@@ -1043,6 +1046,39 @@ impl App {
                             }
                         });
                     });
+                    ui.separator();
+                    if ui
+                        .add_enabled(idle, item(tr!("Add Images…"), None))
+                        .on_hover_text(tr!("Add images to the project, after its others"))
+                        .clicked()
+                        && let Some(files) = self
+                            .file_dialog()
+                            .set_title(tr!("Add Images"))
+                            .add_filter(tr!("Images"), INPUT_EXTENSIONS)
+                            .pick_files()
+                    {
+                        if let Some(dir) = files.first().and_then(|f| f.parent()) {
+                            self.settings.last_dir = Some(dir.to_path_buf());
+                        }
+                        self.add_to_project(&files);
+                    }
+                    if ui
+                        .add_enabled(idle, item(tr!("Add Folders…"), None))
+                        .on_hover_text(tr!(
+                            "Add the images of folders to the project, after its others"
+                        ))
+                        .clicked()
+                        && let Some(dirs) = self
+                            .file_dialog()
+                            .set_title(tr!("Add Folders"))
+                            .pick_folders()
+                    {
+                        if let Some(d) = dirs.first() {
+                            self.settings.last_dir =
+                                d.parent().map(Path::to_path_buf).or(Some(d.clone()));
+                        }
+                        self.add_to_project(&dirs);
+                    }
                     ui.separator();
                     if ui
                         .add_enabled(has_doc, item(tr!("Save"), Some(shortcut(Key::S))))
@@ -1422,6 +1458,7 @@ impl App {
         let keep = match dialog {
             Dialog::NewProject(np) => self.new_project_dialog(ctx, np),
             Dialog::Unsaved(next) => self.unsaved_dialog(ctx, next),
+            Dialog::Dropped(paths) => self.dropped_dialog(ctx, paths),
             Dialog::Settings(draft) => self.settings_dialog(ctx, draft),
             Dialog::About => self.about_dialog(ctx),
             Dialog::CheckingUpdates => self.checking_dialog(ctx),
@@ -1440,6 +1477,68 @@ impl App {
         // A dialog may have opened another one.
         if keep.is_some() {
             self.dialog = keep;
+        }
+    }
+
+    /// Images dropped on an open project: added to it, or made a new project.
+    fn dropped_dialog(&mut self, ctx: &Context, paths: Vec<PathBuf>) -> Option<Dialog> {
+        let mut choice = None;
+        let r = egui::Modal::new(egui::Id::unique("dropped")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(tr!("Add these images to the project?"));
+            ui.label(tr!("They go after the images it has."));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Add to the Project")).clicked() {
+                    choice = Some(0);
+                }
+                if ui.button(tr!("New Project…")).clicked() {
+                    choice = Some(1);
+                }
+                if ui.button(tr!("Cancel")).clicked() {
+                    choice = Some(2);
+                }
+            });
+        });
+        if choice.is_none() && r.should_close() {
+            choice = Some(2);
+        }
+        match choice {
+            Some(0) => {
+                self.add_to_project(&paths);
+                None
+            }
+            Some(1) => {
+                // The dialog it opens stays.
+                self.request(ctx, Next::Inputs(paths));
+                None
+            }
+            Some(_) => None,
+            None => Some(Dialog::Dropped(paths)),
+        }
+    }
+
+    /// Adds the images of `paths` (files and folders) to the open project.
+    fn add_to_project(&mut self, paths: &[PathBuf]) {
+        let inputs = match collect_inputs(paths) {
+            Ok(i) => i,
+            Err(e) => {
+                self.error(format!("{e:#}"));
+                return;
+            }
+        };
+        let Some(doc) = &mut self.doc else {
+            return;
+        };
+        let added = doc.add_images(&inputs);
+        if added == 0 {
+            self.message(tr!("The project has these images already."));
+        } else {
+            self.message(trn!(
+                "Added {n} image to the project",
+                "Added {n} images to the project",
+                added
+            ));
         }
     }
 

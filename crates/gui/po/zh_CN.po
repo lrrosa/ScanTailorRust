@@ -1287,3 +1287,28 @@ msgstr "填充白色"
 
 msgid "Click the page to pick the fill color (Esc cancels)"
 msgstr "点击页面以吸取填充颜色（Esc 取消）"
+
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] "已向项目添加 {n} 张图像"
+
+msgid "Add Folders…"
+msgstr "添加文件夹…"
+
+msgid "Add images to the project, after its others"
+msgstr "将图像添加到项目中其他图像之后"
+
+msgid "Add the images of folders to the project, after its others"
+msgstr "将文件夹中的图像添加到项目中其他图像之后"
+
+msgid "Add these images to the project?"
+msgstr "将这些图像添加到项目中？"
+
+msgid "Add to the Project"
+msgstr "添加到项目"
+
+msgid "The project has these images already."
+msgstr "项目中已有这些图像。"
+
+msgid "They go after the images it has."
+msgstr "它们排在项目已有的图像之后。"

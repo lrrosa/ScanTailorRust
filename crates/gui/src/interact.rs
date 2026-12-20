@@ -1651,6 +1651,41 @@ mod tests {
     }
 
     #[test]
+    fn images_are_added_to_an_open_project() {
+        let mut f = fixture("add");
+        let first = f.doc.project.images[0].path.clone();
+        let copy = first.with_file_name("added.png");
+        std::fs::copy(&first, &copy).unwrap();
+        // An edit before, which undo takes back without taking the image away.
+        let id = f.doc.current;
+        f.doc.update_page(id, |o| o.rotation = Some(1.0));
+        f.doc.skip_frames(2);
+        let added = f.doc.add_images(&[
+            scantailor_core::InputImage::new(first, None),
+            scantailor_core::InputImage::new(copy, None),
+        ]);
+        assert_eq!(added, 1);
+        assert_eq!(f.doc.project.images.len(), 2);
+        assert_eq!(f.doc.images.len(), 2);
+        assert_eq!(f.doc.current.image, 1);
+        assert!(f.doc.dirty);
+        // It is analyzed as the others.
+        let started = std::time::Instant::now();
+        while f.doc.project.images[1].analysis.is_none() {
+            assert!(started.elapsed().as_secs() < 60, "not analyzed");
+            f.doc.schedule(&f.workers, Stage::Deskew, false, 512);
+            for r in f.workers.poll() {
+                assert!(f.doc.on_reply(r).is_none());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(f.doc.entries.iter().any(|e| e.image == 1));
+        f.doc.undo();
+        assert_eq!(f.doc.project.page_overrides(id).rotation, None);
+        assert_eq!(f.doc.project.images.len(), 2);
+    }
+
+    #[test]
     fn the_pictures_found_become_zones() {
         let mut f = fixture("found");
         let id = f.doc.current;

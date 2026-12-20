@@ -1308,3 +1308,29 @@ msgstr "Preencher de branco"
 
 msgid "Click the page to pick the fill color (Esc cancels)"
 msgstr "Clique na página para pegar a cor de preenchimento (Esc cancela)"
+
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] "Adicionada {n} imagem ao projeto"
+msgstr[1] "Adicionadas {n} imagens ao projeto"
+
+msgid "Add Folders…"
+msgstr "Adicionar pastas…"
+
+msgid "Add images to the project, after its others"
+msgstr "Adiciona imagens ao projeto, depois das outras"
+
+msgid "Add the images of folders to the project, after its others"
+msgstr "Adiciona as imagens de pastas ao projeto, depois das outras"
+
+msgid "Add these images to the project?"
+msgstr "Adicionar estas imagens ao projeto?"
+
+msgid "Add to the Project"
+msgstr "Adicionar ao projeto"
+
+msgid "The project has these images already."
+msgstr "O projeto já tem estas imagens."
+
+msgid "They go after the images it has."
+msgstr "Elas vêm depois das imagens que ele tem."

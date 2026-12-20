@@ -14,8 +14,8 @@ use scantailor_core::stages::color::PageColors;
 use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
     AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
-    OrientationSource, OutputImage, OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan,
-    PdfReport, PictureShape, ProcessingOptions, Project, SplitLayout, SubPage,
+    InputImage, OrientationSource, OutputImage, OutputStatus, PageAnalysis, PageId, PageOverrides,
+    PagePlan, PdfReport, PictureShape, ProcessingOptions, Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -342,6 +342,36 @@ impl Doc {
         st.error = None;
     }
 
+    /// Adds the images of `inputs` after the others, leaving out those the project has already
+    /// ([`Project::add_images`]); they are analyzed as the others are. Returns how many it added,
+    /// and makes the first of them the current page.
+    pub fn add_images(&mut self, inputs: &[InputImage]) -> usize {
+        let before = self.project.images.len();
+        let added = self.project.add_images(inputs);
+        if added == 0 {
+            return 0;
+        }
+        // The workers keep the generations they were given: the old ones still count for them.
+        self.gens = Arc::new(
+            self.gens
+                .iter()
+                .map(|g| AtomicU64::new(g.load(Ordering::SeqCst)))
+                .chain((0..added).map(|_| AtomicU64::new(0)))
+                .collect(),
+        );
+        self.images
+            .extend((0..added).map(|_| ImageState::default()));
+        self.rebuild_entries();
+        self.current = PageId {
+            image: before,
+            sub: SubPage::Single,
+        };
+        self.selection.clear();
+        self.scroll_to_current = true;
+        self.changed();
+        added
+    }
+
     fn changed(&mut self) {
         self.changes += 1;
         self.settings_changes += 1;
@@ -438,8 +468,10 @@ impl Doc {
         }
     }
 
+    /// Brings back the settings `s`. The images added since keep theirs: undo does not take
+    /// them away.
     fn restore(&mut self, s: Settings) {
-        if s.images.len() != self.project.images.len() {
+        if s.images.len() > self.project.images.len() {
             return;
         }
         self.restoring = true;

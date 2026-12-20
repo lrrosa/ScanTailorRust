@@ -1287,3 +1287,28 @@ msgstr "흰색으로 채우기"
 
 msgid "Click the page to pick the fill color (Esc cancels)"
 msgstr "페이지를 클릭해 채우기 색을 가져옵니다 (Esc로 취소)"
+
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] "프로젝트에 이미지 {n}개를 추가했습니다"
+
+msgid "Add Folders…"
+msgstr "폴더 추가…"
+
+msgid "Add images to the project, after its others"
+msgstr "프로젝트의 다른 이미지 뒤에 이미지를 추가합니다"
+
+msgid "Add the images of folders to the project, after its others"
+msgstr "프로젝트의 다른 이미지 뒤에 폴더의 이미지를 추가합니다"
+
+msgid "Add these images to the project?"
+msgstr "이 이미지들을 프로젝트에 추가할까요?"
+
+msgid "Add to the Project"
+msgstr "프로젝트에 추가"
+
+msgid "The project has these images already."
+msgstr "프로젝트에 이미 이 이미지들이 있습니다."
+
+msgid "They go after the images it has."
+msgstr "기존 이미지 뒤에 추가됩니다."

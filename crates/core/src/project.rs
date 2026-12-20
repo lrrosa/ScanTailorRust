@@ -869,6 +869,23 @@ impl Project {
         }
     }
 
+    /// Adds the images of `inputs` (as [`Project::new`] takes them) after the others, leaving out
+    /// those it has already; returns how many it added. They are analyzed as the others are.
+    pub fn add_images<I: Clone + Into<InputImage>>(&mut self, inputs: &[I]) -> usize {
+        let mut have: HashSet<(PathBuf, Option<u32>)> = self
+            .images
+            .iter()
+            .map(|i| (i.path.clone(), i.page))
+            .collect();
+        let before = self.images.len();
+        for img in ProjectImage::from_inputs(inputs) {
+            if have.insert((img.path.clone(), img.page)) {
+                self.images.push(img);
+            }
+        }
+        self.images.len() - before
+    }
+
     /// The version a project file of this project is written with: the lowest that holds what
     /// it has, so that older programs read it when they lose nothing ([`PROJECT_VERSION`]).
     pub fn file_version(&self) -> u32 {
@@ -2537,6 +2554,40 @@ mod tests {
         let b = io::load_image(&tmp.join("out").join("book_page0002_1L.tif")).unwrap();
         assert_eq!(a.gray, b.gray);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn images_are_added_after_the_others_once() {
+        let dir = std::env::temp_dir();
+        let mut p = Project::new(
+            &[dir.join("a.png"), dir.join("b.png")],
+            &dir,
+            ProcessingOptions::default(),
+        );
+        p.images[0].overrides.dpi = Some(Dpi::square(200));
+        let added = p.add_images(&[
+            InputImage::new(dir.join("b.png"), None),
+            InputImage::new(dir.join("c.tif"), Some(0)),
+            InputImage::new(dir.join("c.tif"), Some(1)),
+            InputImage::new(dir.join("c.tif"), Some(0)),
+        ]);
+        assert_eq!(added, 2);
+        let names: Vec<(String, Option<u32>)> = p
+            .images
+            .iter()
+            .map(|i| (i.path.file_name().unwrap().to_string_lossy().into(), i.page))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("a.png".into(), None),
+                ("b.png".into(), None),
+                ("c.tif".into(), Some(0)),
+                ("c.tif".into(), Some(1)),
+            ]
+        );
+        assert_eq!(p.images[0].overrides.dpi, Some(Dpi::square(200)));
+        assert!(p.images[3].analysis.is_none());
     }
 
     /// Paths inside the project folder are saved relative to it, so the folder can move.

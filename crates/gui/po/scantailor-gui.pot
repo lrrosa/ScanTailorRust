@@ -139,6 +139,34 @@ msgid "Clear List"
 msgstr ""
 
 #: app.rs
+msgid "Add Images…"
+msgstr ""
+
+#: app.rs
+msgid "Add images to the project, after its others"
+msgstr ""
+
+#: app.rs
+msgid "Add Images"
+msgstr ""
+
+#: app.rs
+msgid "Images"
+msgstr ""
+
+#: app.rs
+msgid "Add Folders…"
+msgstr ""
+
+#: app.rs
+msgid "Add the images of folders to the project, after its others"
+msgstr ""
+
+#: app.rs
+msgid "Add Folders"
+msgstr ""
+
+#: app.rs
 msgid "Save"
 msgstr ""
 
@@ -301,6 +329,28 @@ msgid "Recent projects"
 msgstr ""
 
 #: app.rs
+msgid "Add these images to the project?"
+msgstr ""
+
+#: app.rs
+msgid "They go after the images it has."
+msgstr ""
+
+#: app.rs
+msgid "Add to the Project"
+msgstr ""
+
+#: app.rs
+msgid "The project has these images already."
+msgstr ""
+
+#: app.rs
+msgid "Added {n} image to the project"
+msgid_plural "Added {n} images to the project"
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
 msgid "Save the changes to “{name}”?"
 msgstr ""
 
@@ -345,10 +395,6 @@ msgid "Add Folder…"
 msgstr ""
 
 #: app.rs
-msgid "Add Images…"
-msgstr ""
-
-#: app.rs
 msgid "{n} image"
 msgid_plural "{n} images"
 msgstr[0] ""
@@ -368,18 +414,6 @@ msgstr ""
 
 #: app.rs
 msgid "Create"
-msgstr ""
-
-#: app.rs
-msgid "Add Folders"
-msgstr ""
-
-#: app.rs
-msgid "Add Images"
-msgstr ""
-
-#: app.rs
-msgid "Images"
 msgstr ""
 
 #: app.rs
