@@ -24,8 +24,9 @@ use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
-    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpMode, LayoutType, Margins,
-    Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions, TextColor,
+    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpMode, HAlign, LayoutType,
+    Margins, Mode, Orientation, OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions,
+    TextColor, VAlign,
 };
 use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
 use crate::stages::color::PageColors;
@@ -46,10 +47,11 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// ([`crate::params::OutputOptions::dewarping`], [`PageOverrides::dewarping`]). 7: picture zones
 /// ([`PageOverrides::picture_zones`]) and the options of the pictures of mixed pages. 8: colored
 /// text and posterizing ([`crate::params::OutputOptions::text_color`],
-/// [`crate::params::OutputOptions::posterize`]). A project is
+/// [`crate::params::OutputOptions::posterize`]). 9: the automatic alignments and margins
+/// ([`crate::params::LayoutOptions::auto_margins`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 8;
+pub const PROJECT_VERSION: u32 = 9;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -874,8 +876,13 @@ impl Project {
                 .images
                 .iter()
                 .any(|i| i.pages.values().any(|o| o.dewarping.is_some()));
+        let lo = &self.options.page_layout;
+        let auto_layout =
+            lo.auto_margins || lo.vertical == VAlign::Auto || lo.horizontal == HAlign::Auto;
         let colors = !output.text_color.is_black() || output.posterize.is_some();
-        if colors {
+        if auto_layout {
+            9
+        } else if colors {
             8
         } else if pictures {
             7
@@ -1428,7 +1435,7 @@ impl Project {
             let Some(a) = &img.analysis else { continue };
             for p in &a.pages {
                 let po = img.pages.get(&p.sub);
-                let margins = po.and_then(|o| o.margins).unwrap_or(lo.margins);
+                let own = po.and_then(|o| o.margins);
                 let matched = po.and_then(|o| o.match_layout).unwrap_or(lo.match_layout);
                 let size = (p.page_size[0], p.page_size[1]);
                 let has_content = p.content_box.is_some_and(|r| !r.is_empty());
@@ -1438,13 +1445,21 @@ impl Project {
                     content =
                         layout::pad_content(&content, self.options.content.padding, size, dpi);
                 }
+                let paper = p.paper_box.unwrap_or(RectF::new(0.0, 0.0, size.0, size.1));
+                let margins = match own {
+                    Some(m) => m,
+                    None if lo.auto_margins && has_content => {
+                        layout::paper_margins(&content, &paper, dpi)
+                    }
+                    None => lo.margins,
+                };
                 items.push(Item {
                     id: PageId {
                         image: i,
                         sub: p.sub,
                     },
                     content,
-                    paper: p.paper_box.unwrap_or(RectF::new(0.0, 0.0, size.0, size.1)),
+                    paper,
                     has_content,
                     margins,
                     matched,
@@ -2292,6 +2307,14 @@ mod tests {
         old.options.output.posterize = Some(Default::default());
         assert_eq!(old.file_version(), 8);
         old.options.output.posterize = None;
+        assert_eq!(old.file_version(), 7);
+        // And with the automatic alignment or margins.
+        old.options.page_layout.horizontal = HAlign::Auto;
+        assert_eq!(old.file_version(), 9);
+        old.options.page_layout.horizontal = HAlign::Center;
+        old.options.page_layout.auto_margins = true;
+        assert_eq!(old.file_version(), 9);
+        old.options.page_layout.auto_margins = false;
         assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();

@@ -960,18 +960,6 @@ msgstr "Clique com o botão direito para remover esta área"
 msgid "Remove this area"
 msgstr "Remover esta área"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Manter a posição horizontal no papel"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "A largura extra fica à esquerda e à direita do conteúdo na proporção do papel à esquerda e à direita dele no scan"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Manter a posição vertical no papel"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "A altura extra fica acima e abaixo do conteúdo na proporção do papel acima e abaixo dele no scan"
-
 msgid "written, before the last changes"
 msgstr "gravada, antes das últimas alterações"
 
@@ -1224,3 +1212,27 @@ msgstr "Esticar antes as cores para toda a faixa."
 
 msgid "Grays to black or white"
 msgstr "Cinzas para preto ou branco"
+
+msgid "Margins from the paper"
+msgstr "Margens tiradas do papel"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "As margens de cada página são o papel em volta do seu conteúdo: a página é o papel onde o scan mostra as bordas dele, senão o scan inteiro. Uma página com margens próprias fica com elas."
+
+msgid "As chosen above"
+msgstr "Como escolhido acima"
+
+msgid "As on the paper"
+msgstr "Como no papel"
+
+msgid "Nearest side or center"
+msgstr "Lado mais próximo ou centro"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Como no papel: o espaço a mais vai para cada lado do conteúdo na proporção do papel ali no scan. Lado mais próximo ou centro: o conteúdo vai para o lado do papel de que está perto, se o papel do outro lado for mais de três vezes maior; senão, para o centro."
+
+msgid "Horizontally:"
+msgstr "Na horizontal:"
+
+msgid "Vertically:"
+msgstr "Na vertical:"

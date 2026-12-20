@@ -867,18 +867,6 @@ msgstr "讓所有頁面與最大的頁面大小相同"
 msgid "Alignment of the content on larger pages:"
 msgstr "內容在較大頁面上的對齊方式："
 
-msgid "Keep the horizontal position on the paper"
-msgstr "維持在紙上的水平位置"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "多出的寬度會依掃描影像中內容左右兩側紙張的比例，分配到內容的左右兩側"
-
-msgid "Keep the vertical position on the paper"
-msgstr "維持在紙上的垂直位置"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "多出的高度會依掃描影像中內容上下兩側紙張的比例，分配到內容的上下兩側"
-
 msgid "Black and white"
 msgstr "黑白"
 
@@ -1203,3 +1191,27 @@ msgstr "先將顏色拉伸到整個範圍。"
 
 msgid "Grays to black or white"
 msgstr "灰色變為黑色或白色"
+
+msgid "Margins from the paper"
+msgstr "由紙張定邊界"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "每頁的邊界就是其內容周圍的紙張：掃描中顯示紙張邊緣時，頁面就是這張紙，否則是整個掃描影像。有自己邊界的頁面保留它們。"
+
+msgid "As chosen above"
+msgstr "依上面的選擇"
+
+msgid "As on the paper"
+msgstr "與紙上相同"
+
+msgid "Nearest side or center"
+msgstr "最近的一邊或置中"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "與紙上相同：多餘的空間按掃描中紙張的比例分到內容的各邊。最近的一邊或置中：如果另一邊的紙大於三倍，內容靠近它所在的那邊，否則置中。"
+
+msgid "Horizontally:"
+msgstr "水平："
+
+msgid "Vertically:"
+msgstr "垂直："

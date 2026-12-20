@@ -908,18 +908,6 @@ msgstr "Svim stranicama daj veličinu najveće"
 msgid "Alignment of the content on larger pages:"
 msgstr "Poravnanje sadržaja na većim stranicama:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Zadrži vodoravni položaj na papiru"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Dodatna širina raspoređuje se lijevo i desno od sadržaja u omjeru papira lijevo i desno od njega na skenu"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Zadrži okomiti položaj na papiru"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Dodatna visina raspoređuje se iznad i ispod sadržaja u omjeru papira iznad i ispod njega na skenu"
-
 msgid "Black and white"
 msgstr "Crno-bijelo"
 
@@ -1244,3 +1232,27 @@ msgstr "Najprije rastegni boje na cijeli raspon."
 
 msgid "Grays to black or white"
 msgstr "Sivo u crno ili bijelo"
+
+msgid "Margins from the paper"
+msgstr "Margine od papira"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Margine svake stranice su papir oko njezina sadržaja: stranica je papir gdje sken pokazuje njegove rubove, inače cijeli sken. Stranica s vlastitim marginama zadržava ih."
+
+msgid "As chosen above"
+msgstr "Kako je odabrano gore"
+
+msgid "As on the paper"
+msgstr "Kao na papiru"
+
+msgid "Nearest side or center"
+msgstr "Najbliža strana ili sredina"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Kao na papiru: dodatni prostor ide sa svake strane sadržaja u omjeru papira tamo na skenu. Najbliža strana ili sredina: sadržaj ide na stranu papira kojoj je blizu, ako je papir s druge strane više od tri puta veći, inače u sredinu."
+
+msgid "Horizontally:"
+msgstr "Vodoravno:"
+
+msgid "Vertically:"
+msgstr "Okomito:"

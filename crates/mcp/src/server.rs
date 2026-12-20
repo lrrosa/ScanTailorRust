@@ -1453,6 +1453,9 @@ fn options_value(o: &ProcessingOptions) -> Value {
 /// filters when there are none, the dewarping when it is off and its depth, the shape and the
 /// sensitivity of the pictures.
 fn with_defaults(v: &mut Value) {
+    if v["page_layout"].get("auto_margins").is_none() {
+        v["page_layout"]["auto_margins"] = json!(false);
+    }
     let out = &mut v["output"];
     if out.get("filters").is_none() {
         out["filters"] = json!([]);

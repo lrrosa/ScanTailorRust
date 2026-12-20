@@ -839,18 +839,6 @@ msgstr "Nadaj wszystkim stronom rozmiar największej"
 msgid "Alignment of the content on larger pages:"
 msgstr "Wyrównanie zawartości na większych stronach:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Zachowaj położenie poziome na papierze"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Dodatkowa szerokość trafia na lewo i na prawo od zawartości w proporcji papieru na lewo i na prawo od niej na skanie"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Zachowaj położenie pionowe na papierze"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Dodatkowa wysokość trafia nad i pod zawartość w proporcji papieru nad nią i pod nią na skanie"
-
 msgid "Black and white"
 msgstr "Czarno-biały"
 
@@ -1244,3 +1232,27 @@ msgstr "Najpierw rozciągnij kolory na pełny zakres."
 
 msgid "Grays to black or white"
 msgstr "Szarości na czarny lub biały"
+
+msgid "Margins from the paper"
+msgstr "Marginesy z papieru"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Marginesy każdej strony to papier wokół jej treści: strona jest papierem tam, gdzie skan pokazuje jego krawędzie, w przeciwnym razie całym skanem. Strona z własnymi marginesami je zachowuje."
+
+msgid "As chosen above"
+msgstr "Jak wybrano wyżej"
+
+msgid "As on the paper"
+msgstr "Jak na papierze"
+
+msgid "Nearest side or center"
+msgstr "Najbliższy bok lub środek"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Jak na papierze: dodatkowe miejsce idzie po każdej stronie treści w proporcji papieru tam na skanie. Najbliższy bok lub środek: treść idzie do boku papieru, przy którym jest, jeśli papier po drugiej stronie jest ponad trzy razy większy, w przeciwnym razie na środek."
+
+msgid "Horizontally:"
+msgstr "Poziomo:"
+
+msgid "Vertically:"
+msgstr "Pionowo:"

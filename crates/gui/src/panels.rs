@@ -684,6 +684,13 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
     section(ui, tr!("All pages"));
     let lo = doc.project.options.page_layout;
     let (mut v, mut h, mut matched) = (lo.vertical, lo.horizontal, lo.match_layout);
+    let mut auto_margins = lo.auto_margins;
+    ui.checkbox(&mut auto_margins, tr!("Margins from the paper"))
+        .on_hover_text(tr!(
+            "The margins of each page are the paper around its content: the page is the paper \
+             where the scan shows its edges, else the whole scan. A page with its own margins \
+             keeps them."
+        ));
     ui.checkbox(
         &mut matched,
         tr!("Give all pages the size of the largest one"),
@@ -693,8 +700,8 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
         Grid::new("alignment").show(ui, |ui| {
             for va in [VAlign::Top, VAlign::Center, VAlign::Bottom] {
                 for ha in [HAlign::Left, HAlign::Center, HAlign::Right] {
-                    let on =
-                        (v == va || v == VAlign::Original) && (h == ha || h == HAlign::Original);
+                    let on = (v == va || matches!(v, VAlign::Original | VAlign::Auto))
+                        && (h == ha || matches!(h, HAlign::Original | HAlign::Auto));
                     if align_cell(ui, on).clicked() {
                         v = va;
                         h = ha;
@@ -703,47 +710,70 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
                 ui.end_row();
             }
         });
-        let mut original_h = h == HAlign::Original;
-        if ui
-            .checkbox(
-                &mut original_h,
-                tr!("Keep the horizontal position on the paper"),
-            )
-            .on_hover_text(tr!(
-                "The extra width goes left and right of the content in the proportion of the \
-                 paper left and right of it in the scan"
-            ))
-            .changed()
-        {
-            h = if original_h {
-                HAlign::Original
-            } else {
-                HAlign::Center
-            };
+        // How each axis is placed: as in the grid, as on the paper, or automatically.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Place {
+            Grid,
+            Paper,
+            Auto,
         }
-        let mut original_v = v == VAlign::Original;
-        if ui
-            .checkbox(
-                &mut original_v,
-                tr!("Keep the vertical position on the paper"),
-            )
-            .on_hover_text(tr!(
-                "The extra height goes above and below the content in the proportion of the \
-                 paper above and below it in the scan"
-            ))
-            .changed()
-        {
-            v = if original_v {
-                VAlign::Original
-            } else {
-                VAlign::Top
-            };
-        }
+        let place_name = |p: Place| match p {
+            Place::Grid => tr!("As chosen above"),
+            Place::Paper => tr!("As on the paper"),
+            Place::Auto => tr!("Nearest side or center"),
+        };
+        let place_hint = tr!(
+            "As on the paper: the extra space goes on each side of the content in the proportion \
+             of the paper there in the scan. Nearest side or center: the content goes to the side \
+             of the paper it is near, if the paper on the other is more than three times as \
+             large, else to the center."
+        );
+        let mut hp = match h {
+            HAlign::Original => Place::Paper,
+            HAlign::Auto => Place::Auto,
+            _ => Place::Grid,
+        };
+        let mut vp = match v {
+            VAlign::Original => Place::Paper,
+            VAlign::Auto => Place::Auto,
+            _ => Place::Grid,
+        };
+        Grid::new("alignment places").show(ui, |ui| {
+            for (label, place, salt) in [
+                (tr!("Horizontally:"), &mut hp, "h place"),
+                (tr!("Vertically:"), &mut vp, "v place"),
+            ] {
+                ui.label(label);
+                ComboBox::from_id_salt(salt)
+                    .selected_text(place_name(*place))
+                    .show_ui(ui, |ui| {
+                        for p in [Place::Grid, Place::Paper, Place::Auto] {
+                            ui.selectable_value(place, p, place_name(p));
+                        }
+                    })
+                    .response
+                    .on_hover_text(place_hint);
+                ui.end_row();
+            }
+        });
+        h = match hp {
+            Place::Paper => HAlign::Original,
+            Place::Auto => HAlign::Auto,
+            Place::Grid if matches!(h, HAlign::Original | HAlign::Auto) => HAlign::Center,
+            Place::Grid => h,
+        };
+        v = match vp {
+            Place::Paper => VAlign::Original,
+            Place::Auto => VAlign::Auto,
+            Place::Grid if matches!(v, VAlign::Original | VAlign::Auto) => VAlign::Top,
+            Place::Grid => v,
+        };
     });
     doc.set_options(|o| {
         o.page_layout.vertical = v;
         o.page_layout.horizontal = h;
         o.page_layout.match_layout = matched;
+        o.page_layout.auto_margins = auto_margins;
     });
 }
 

@@ -840,18 +840,6 @@ msgstr "Сделать все страницы размером с самую б
 msgid "Alignment of the content on larger pages:"
 msgstr "Выравнивание контента на больших страницах:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Сохранять положение на бумаге по горизонтали"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Лишняя ширина распределяется слева и справа от контента в той же пропорции, что и бумага слева и справа от него на скане"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Сохранять положение на бумаге по вертикали"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Лишняя высота распределяется сверху и снизу от контента в той же пропорции, что и бумага над ним и под ним на скане"
-
 msgid "Black and white"
 msgstr "Чёрно-белый"
 
@@ -1245,3 +1233,27 @@ msgstr "Сначала растянуть цвета на весь диапаз�
 
 msgid "Grays to black or white"
 msgstr "Серое в чёрное или белое"
+
+msgid "Margins from the paper"
+msgstr "Поля по бумаге"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Поля каждой страницы — это бумага вокруг её содержимого: страница — это бумага там, где на скане видны её края, иначе весь скан. Страница со своими полями сохраняет их."
+
+msgid "As chosen above"
+msgstr "Как выбрано выше"
+
+msgid "As on the paper"
+msgstr "Как на бумаге"
+
+msgid "Nearest side or center"
+msgstr "Ближайшая сторона или центр"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Как на бумаге: дополнительное место распределяется по сторонам содержимого в пропорции бумаги на скане. Ближайшая сторона или центр: содержимое прижимается к стороне бумаги, у которой находится, если бумага с другой стороны больше чем втрое шире, иначе — к центру."
+
+msgid "Horizontally:"
+msgstr "По горизонтали:"
+
+msgid "Vertically:"
+msgstr "По вертикали:"

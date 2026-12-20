@@ -828,18 +828,6 @@ msgstr "Donner à toutes les pages la taille de la plus grande"
 msgid "Alignment of the content on larger pages:"
 msgstr "Alignement du contenu sur les pages plus grandes :"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Garder la position horizontale sur le papier"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "La largeur en plus va à gauche et à droite du contenu, dans la proportion du papier à sa gauche et à sa droite sur la numérisation"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Garder la position verticale sur le papier"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "La hauteur en plus va au-dessus et au-dessous du contenu, dans la proportion du papier au-dessus et au-dessous de lui sur la numérisation"
-
 msgid "Black and white"
 msgstr "Noir et blanc"
 
@@ -1227,3 +1215,27 @@ msgstr "Étirer d'abord les couleurs sur toute la plage."
 
 msgid "Grays to black or white"
 msgstr "Gris en noir ou blanc"
+
+msgid "Margins from the paper"
+msgstr "Marges du papier"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Les marges de chaque page sont le papier autour de son contenu : la page est le papier là où le scan montre ses bords, sinon tout le scan. Une page qui a ses propres marges les garde."
+
+msgid "As chosen above"
+msgstr "Comme choisi ci-dessus"
+
+msgid "As on the paper"
+msgstr "Comme sur le papier"
+
+msgid "Nearest side or center"
+msgstr "Bord le plus proche ou centre"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Comme sur le papier : l'espace en plus va de chaque côté du contenu dans la proportion du papier là dans le scan. Bord le plus proche ou centre : le contenu va du côté du papier dont il est proche, si le papier de l'autre côté est plus de trois fois plus grand, sinon au centre."
+
+msgid "Horizontally:"
+msgstr "Horizontalement :"
+
+msgid "Vertically:"
+msgstr "Verticalement :"

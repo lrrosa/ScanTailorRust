@@ -908,18 +908,6 @@ msgstr "Dát všem stranám velikost té největší"
 msgid "Alignment of the content on larger pages:"
 msgstr "Zarovnání obsahu na větších stranách:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Zachovat vodorovnou polohu na papíře"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Přidaná šířka se rozdělí vlevo a vpravo od obsahu v poměru papíru vlevo a vpravo od něj na skenu"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Zachovat svislou polohu na papíře"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Přidaná výška se rozdělí nad obsah a pod něj v poměru papíru nad ním a pod ním na skenu"
-
 msgid "Black and white"
 msgstr "Černobílý"
 
@@ -1244,3 +1232,27 @@ msgstr "Nejprve roztáhne barvy na celý rozsah."
 
 msgid "Grays to black or white"
 msgstr "Šedé na černou nebo bílou"
+
+msgid "Margins from the paper"
+msgstr "Okraje podle papíru"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Okraje každé strany jsou papír kolem jejího obsahu: strana je papír, kde sken ukazuje jeho okraje, jinak celý sken. Strana s vlastními okraji si je ponechá."
+
+msgid "As chosen above"
+msgstr "Jak je zvoleno výše"
+
+msgid "As on the paper"
+msgstr "Jako na papíře"
+
+msgid "Nearest side or center"
+msgstr "Nejbližší strana nebo střed"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Jako na papíře: místo navíc jde na každou stranu obsahu v poměru papíru na skenu. Nejbližší strana nebo střed: obsah jde ke straně papíru, u které je, pokud je papír na druhé straně více než třikrát větší, jinak doprostřed."
+
+msgid "Horizontally:"
+msgstr "Vodorovně:"
+
+msgid "Vertically:"
+msgstr "Svisle:"

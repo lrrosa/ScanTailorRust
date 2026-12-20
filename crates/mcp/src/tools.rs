@@ -811,8 +811,9 @@ fn options_schema() -> Value {
                 "description": "Stage 5, margins.",
                 "properties": {
                     "margins": margins_schema("Margins added around the content, millimeters (default 0)."),
-                    "vertical": {"enum": ["top", "center", "bottom", "original"], "description": "Content position when a page is taller than its content needs (default top). original: where it is on the paper, the extra height above and below it in the proportion of the paper above and below it (the paper is paper_box where the scan shows dark borders around it, otherwise the page)."},
-                    "horizontal": {"enum": ["left", "center", "right", "original"], "description": "Content position when a page is wider than its content needs (default center). original: where it is on the paper, as for vertical."},
+                    "vertical": {"enum": ["top", "center", "bottom", "original", "auto"], "description": "Content position when a page is taller than its content needs (default top). original: where it is on the paper, the extra height above and below it in the proportion of the paper above and below it (the paper is paper_box where the scan shows dark borders around it, otherwise the page). auto: at the top or bottom if it is near it on the paper (the paper on the other side more than three times as high), else centered."},
+                    "horizontal": {"enum": ["left", "center", "right", "original", "auto"], "description": "Content position when a page is wider than its content needs (default center). original and auto: as for vertical."},
+                    "auto_margins": {"type": "boolean", "description": "The margins of each page are the paper around its content, so that the page is the paper (paper_box, or the whole page where the scan shows no edges); margins then apply only to pages that have their own (default false)."},
                     "match_layout": {"type": "boolean", "description": "Give every page the size of the largest one (default true). set_page match_layout=false leaves out one page, such as a sheet of another size."}
                 }
             },

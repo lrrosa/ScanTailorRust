@@ -1139,6 +1139,14 @@ msgid "Page: {width} × {height} mm, {columns} × {rows} pixels"
 msgstr ""
 
 #: panels.rs
+msgid "Margins from the paper"
+msgstr ""
+
+#: panels.rs
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr ""
+
+#: panels.rs
 msgid "Give all pages the size of the largest one"
 msgstr ""
 
@@ -1147,19 +1155,27 @@ msgid "Alignment of the content on larger pages:"
 msgstr ""
 
 #: panels.rs
-msgid "Keep the horizontal position on the paper"
+msgid "As chosen above"
 msgstr ""
 
 #: panels.rs
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
+msgid "As on the paper"
 msgstr ""
 
 #: panels.rs
-msgid "Keep the vertical position on the paper"
+msgid "Nearest side or center"
 msgstr ""
 
 #: panels.rs
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr ""
+
+#: panels.rs
+msgid "Horizontally:"
+msgstr ""
+
+#: panels.rs
+msgid "Vertically:"
 msgstr ""
 
 #: panels.rs

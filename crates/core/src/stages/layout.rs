@@ -41,9 +41,34 @@ pub fn hard_size_mm(content: &RectF, margins: &Margins, dpi: f64) -> (f64, f64) 
     )
 }
 
+/// The margins of `content` on `paper` (pixels at `dpi`), in millimeters: the automatic margins.
+pub fn paper_margins(content: &RectF, paper: &RectF, dpi: f64) -> Margins {
+    let mm = |px: f64| px_to_mm(px.max(0.0), dpi);
+    Margins {
+        left: mm(content.x - paper.x),
+        top: mm(content.y - paper.y),
+        right: mm(paper.right() - content.right()),
+        bottom: mm(paper.bottom() - content.bottom()),
+    }
+}
+
+/// Where the content goes with the automatic alignment, from its share `f` of the extra space
+/// before it on the paper (ScanTailor Advanced): before (0) if the paper after it is more than three
+/// times what is before, after (1) the other way, else the middle.
+fn snap(f: f64) -> f64 {
+    let (before, after) = (f, 1.0 - f);
+    if 3.0 * before < after {
+        0.0
+    } else if 3.0 * after < before {
+        1.0
+    } else {
+        0.5
+    }
+}
+
 /// `Utils::calcSoftMarginsMM`. `content` and `paper` (in the same units) are used by the
-/// original alignments: the extra space is shared out in the proportion of the paper around the
-/// content.
+/// original and automatic alignments: the extra space is shared out in the proportion of the
+/// paper around the content, or so that the content goes to the side it is nearest.
 pub fn soft_margins_mm(
     hard: (f64, f64),
     aggregate: (f64, f64),
@@ -69,12 +94,15 @@ pub fn soft_margins_mm(
                 m.right = 0.5 * dw;
             }
             HAlign::Right => m.left = dw,
-            HAlign::Original => {
-                let f = share(
+            HAlign::Original | HAlign::Auto => {
+                let mut f = share(
                     content.x - paper.x,
                     paper.right() - content.right(),
                     paper.w,
                 );
+                if h == HAlign::Auto {
+                    f = snap(f);
+                }
                 m.left = dw * f;
                 m.right = dw - m.left;
             }
@@ -89,12 +117,15 @@ pub fn soft_margins_mm(
                 m.bottom = 0.5 * dh;
             }
             VAlign::Bottom => m.top = dh,
-            VAlign::Original => {
-                let f = share(
+            VAlign::Original | VAlign::Auto => {
+                let mut f = share(
                     content.y - paper.y,
                     paper.bottom() - content.bottom(),
                     paper.h,
                 );
+                if v == VAlign::Auto {
+                    f = snap(f);
+                }
                 m.top = dh * f;
                 m.bottom = dh - m.top;
             }
@@ -149,6 +180,45 @@ mod tests {
             &paper,
         );
         assert!(m.left < 1.0 && m.right > 39.0, "{m:?}");
+    }
+
+    #[test]
+    fn automatic_alignment_goes_to_the_nearest_side() {
+        let paper = RectF::new(0.0, 0.0, 1000.0, 2000.0);
+        let place = |content: RectF| {
+            soft_margins_mm(
+                (100.0, 200.0),
+                (140.0, 240.0),
+                HAlign::Auto,
+                VAlign::Auto,
+                &content,
+                &paper,
+            )
+        };
+        // Near the left and the bottom: all the extra space on the other side.
+        let m = place(RectF::new(50.0, 1200.0, 600.0, 700.0));
+        assert_eq!((m.left, m.right, m.top, m.bottom), (0.0, 40.0, 40.0, 0.0));
+        // A little off the middle: centered.
+        let m = place(RectF::new(150.0, 300.0, 600.0, 1600.0));
+        assert_eq!((m.left, m.right, m.top, m.bottom), (20.0, 20.0, 20.0, 20.0));
+    }
+
+    #[test]
+    fn automatic_margins_are_the_paper_around_the_content() {
+        let paper = RectF::new(100.0, 50.0, 2000.0, 3000.0);
+        let content = RectF::new(400.0, 350.0, 1000.0, 2000.0);
+        let m = paper_margins(&content, &paper, 254.0);
+        assert!(
+            (m.left - 30.0).abs() < 1e-9 && (m.top - 30.0).abs() < 1e-9,
+            "{m:?}"
+        );
+        assert!(
+            (m.right - 70.0).abs() < 1e-9 && (m.bottom - 70.0).abs() < 1e-9,
+            "{m:?}"
+        );
+        // Content beyond the paper has no margin there.
+        let wide = RectF::new(0.0, 350.0, 1000.0, 2000.0);
+        assert_eq!(paper_margins(&wide, &paper, 254.0).left, 0.0);
     }
 
     #[test]

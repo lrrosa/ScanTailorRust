@@ -867,18 +867,6 @@ msgstr "すべてのページを最も大きいページのサイズに揃える
 msgid "Alignment of the content on larger pages:"
 msgstr "大きいページでの版面の配置："
 
-msgid "Keep the horizontal position on the paper"
-msgstr "紙の上での横の位置を保つ"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "増えた幅を、スキャンでの版面の左右の紙の比率に合わせて、版面の左右に振り分けます"
-
-msgid "Keep the vertical position on the paper"
-msgstr "紙の上での縦の位置を保つ"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "増えた高さを、スキャンでの版面の上下の紙の比率に合わせて、版面の上下に振り分けます"
-
 msgid "Black and white"
 msgstr "白黒"
 
@@ -1203,3 +1191,27 @@ msgstr "まず色を全範囲に伸張します。"
 
 msgid "Grays to black or white"
 msgstr "グレーを黒か白に"
+
+msgid "Margins from the paper"
+msgstr "紙から余白"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "各ページの余白は内容の周りの紙です：スキャンに紙の端が写っていればページはその紙、なければスキャン全体です。独自の余白を持つページはそれを保ちます。"
+
+msgid "As chosen above"
+msgstr "上で選んだとおり"
+
+msgid "As on the paper"
+msgstr "紙の上と同じ"
+
+msgid "Nearest side or center"
+msgstr "近い側または中央"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "紙の上と同じ：余分な空きは、スキャンでの紙の比率で内容の各側に配分されます。近い側または中央：反対側の紙が3倍を超えて大きければ内容は近い側へ、そうでなければ中央へ。"
+
+msgid "Horizontally:"
+msgstr "横方向："
+
+msgid "Vertically:"
+msgstr "縦方向："

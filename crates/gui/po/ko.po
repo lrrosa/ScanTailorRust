@@ -867,18 +867,6 @@ msgstr "모든 페이지를 가장 큰 페이지 크기에 맞춤"
 msgid "Alignment of the content on larger pages:"
 msgstr "더 큰 페이지에서 콘텐츠 정렬:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "종이에서의 가로 위치 유지"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "늘어난 너비를 스캔에서 콘텐츠 왼쪽과 오른쪽에 있던 종이의 비율대로 콘텐츠 양옆에 나눕니다"
-
-msgid "Keep the vertical position on the paper"
-msgstr "종이에서의 세로 위치 유지"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "늘어난 높이를 스캔에서 콘텐츠 위와 아래에 있던 종이의 비율대로 콘텐츠 위아래에 나눕니다"
-
 msgid "Black and white"
 msgstr "흑백"
 
@@ -1203,3 +1191,27 @@ msgstr "먼저 색을 전체 범위로 늘입니다."
 
 msgid "Grays to black or white"
 msgstr "회색을 검정 또는 흰색으로"
+
+msgid "Margins from the paper"
+msgstr "종이에서 여백"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "각 페이지의 여백은 내용 주위의 종이입니다: 스캔에 종이 가장자리가 보이면 페이지는 그 종이, 아니면 스캔 전체입니다. 자체 여백이 있는 페이지는 그것을 유지합니다."
+
+msgid "As chosen above"
+msgstr "위에서 고른 대로"
+
+msgid "As on the paper"
+msgstr "종이에서처럼"
+
+msgid "Nearest side or center"
+msgstr "가까운 쪽 또는 가운데"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "종이에서처럼: 추가 공간이 스캔의 종이 비율대로 내용의 각 쪽에 갑니다. 가까운 쪽 또는 가운데: 반대쪽 종이가 세 배보다 크면 내용은 가까운 쪽으로, 아니면 가운데로 갑니다."
+
+msgid "Horizontally:"
+msgstr "가로:"
+
+msgid "Vertically:"
+msgstr "세로:"

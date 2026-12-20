@@ -827,18 +827,6 @@ msgstr "Allen Seiten die Größe der größten geben"
 msgid "Alignment of the content on larger pages:"
 msgstr "Position des Inhalts auf größeren Seiten:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Horizontale Position auf dem Papier beibehalten"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Die zusätzliche Breite kommt links und rechts vom Inhalt hinzu, im Verhältnis des Papiers links und rechts davon im Scan"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Vertikale Position auf dem Papier beibehalten"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Die zusätzliche Höhe kommt über und unter dem Inhalt hinzu, im Verhältnis des Papiers darüber und darunter im Scan"
-
 msgid "Black and white"
 msgstr "Schwarzweiß"
 
@@ -1226,3 +1214,27 @@ msgstr "Die Farben zuerst auf den vollen Bereich strecken."
 
 msgid "Grays to black or white"
 msgstr "Grau zu Schwarz oder Weiß"
+
+msgid "Margins from the paper"
+msgstr "Ränder vom Papier"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Die Ränder jeder Seite sind das Papier um ihren Inhalt: Die Seite ist das Papier, wo der Scan seine Kanten zeigt, sonst der ganze Scan. Eine Seite mit eigenen Rändern behält sie."
+
+msgid "As chosen above"
+msgstr "Wie oben gewählt"
+
+msgid "As on the paper"
+msgstr "Wie auf dem Papier"
+
+msgid "Nearest side or center"
+msgstr "Nächste Seite oder Mitte"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Wie auf dem Papier: Der zusätzliche Platz geht auf jede Seite des Inhalts im Verhältnis des Papiers dort im Scan. Nächste Seite oder Mitte: Der Inhalt geht an die Seite des Papiers, der er nahe ist, wenn das Papier auf der anderen mehr als dreimal so groß ist, sonst in die Mitte."
+
+msgid "Horizontally:"
+msgstr "Waagerecht:"
+
+msgid "Vertically:"
+msgstr "Senkrecht:"

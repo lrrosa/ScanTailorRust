@@ -81,7 +81,13 @@ The stages are the ones of ScanTailor:
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
    (`--match-layout`), which a page of another size can be left out of. Besides top, center,
    bottom, left and right, the content can keep its position on the paper (`original`): the
-   extra space goes on each side in the proportion of the paper there.
+   extra space goes on each side in the proportion of the paper there; or go to the side of the
+   paper it is near, if the paper on the other side is more than three times as large, else to
+   the center (`auto`, ScanTailor Advanced's `HAUTO` and `VAUTO`). With `--auto-margins` (Margins
+   from the paper in the GUI, `page_layout.auto_margins` in the MCP server) the margins of a page
+   are the paper around its content, as Advanced's automatic margins: the page becomes the paper
+   where the scan shows its edges (a page of 6 × 9 in on a scanner bed of 8.5 × 11 in comes out
+   6 × 9 in), the whole scan elsewhere.
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
@@ -404,6 +410,8 @@ others). Additions:
 | `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
 | `--picture-shape free\|rectangular\|off` | The pictures of [mixed pages](#mixed-pages-and-picture-zones): their outline (default), the box around each, or none found (only the picture zones of a project) |
 | `--higher-picture-sensitivity` | Mixed pages: find pictures with fainter tones too |
+| `--alignment-vertical auto`, `--alignment-horizontal auto` | The content to the side of the paper it is near, else centered (ScanTailor Advanced's `VAUTO`, `HAUTO`) |
+| `--auto-margins` | The margins of each page are the paper around its content: the page becomes the paper |
 | `--text-color black\|original\|reduced` | The text of black-and-white and mixed pages: black (default), in the [colors](#colored-text-and-posterizing) it has on the page, or in a few of them |
 | `--text-colors N` | How many colors `--text-color=reduced` leaves, black one of them: 2 to 16 (default 6) |
 | `--posterize LEVELS` | [Posterize](#colored-text-and-posterizing) color and grayscale pages, and text in its colors: steps a channel, 2 to 255 (4 is usual) |
@@ -463,7 +471,8 @@ earlier versions refuse to open, as they would drop these settings; one with
 [dewarps](#dewarping) pages (`options.output.dewarping` and `depth_perception`, or `dewarping` on
 a page) as version 6; one with picture zones, or another `options.output.picture_shape` or
 `higher_picture_sensitivity`, as version 7; one with colored text or posterizing
-(`options.output.text_color`, `text_colors`, `posterize`) as version 8. `options.content.padding`
+(`options.output.text_color`, `text_colors`, `posterize`) as version 8; one with an `auto`
+alignment or `options.page_layout.auto_margins` as version 9. `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
@@ -630,8 +639,6 @@ Not ported yet:
   own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text;
-- the automatic alignment (`HAUTO`, `VAUTO`), and the page detection that limits the content to
-  the paper and makes the page the size of the paper;
 - manual and marginal [dewarping](#dewarping);
 - fill zones and picture zones drawn as polygons in the GUI (it draws rectangles; polygons come
   from the project file or the MCP server), the automatic picture zones shown in the GUI to be

@@ -103,17 +103,24 @@ struct Cli {
     #[arg(long, value_name = "MM")]
     margins_bottom: Option<f64>,
 
-    /// top | center | bottom | original (where the content is on the paper)
+    /// top | center | bottom | original (where the content is on the paper) | auto (the side it
+    /// is nearest on the paper, or the center)
     #[arg(long, value_parser = parse_with(parse_valign))]
     alignment_vertical: Option<VAlign>,
 
-    /// left | center | right | original (where the content is on the paper)
+    /// left | center | right | original (where the content is on the paper) | auto (the side it
+    /// is nearest on the paper, or the center)
     #[arg(long, value_parser = parse_with(parse_halign))]
     alignment_horizontal: Option<HAlign>,
 
     /// Give all pages the size of the largest one: true | false
     #[arg(long, value_parser = parse_with(parse_bool))]
     match_layout: Option<bool>,
+
+    /// The margins of each page are the paper around its content: the page becomes the paper
+    /// where the scan shows its edges (the --margins-* options then do nothing)
+    #[arg(long)]
+    auto_margins: bool,
 
     // ---- Stage 6: output
     /// Input resolution for files that store none, or one below 150 (default 600). When an
@@ -347,6 +354,7 @@ fn parse_valign(s: &str) -> Option<VAlign> {
         "center" | "vcenter" => Some(VAlign::Center),
         "bottom" => Some(VAlign::Bottom),
         "original" | "voriginal" => Some(VAlign::Original),
+        "auto" | "vauto" => Some(VAlign::Auto),
         _ => None,
     }
 }
@@ -357,6 +365,7 @@ fn parse_halign(s: &str) -> Option<HAlign> {
         "center" | "hcenter" => Some(HAlign::Center),
         "right" => Some(HAlign::Right),
         "original" | "horiginal" => Some(HAlign::Original),
+        "auto" | "hauto" => Some(HAlign::Auto),
         _ => None,
     }
 }
@@ -515,6 +524,9 @@ impl Cli {
         }
         if let Some(v) = self.match_layout {
             o.page_layout.match_layout = v;
+        }
+        if self.auto_margins {
+            o.page_layout.auto_margins = true;
         }
         if let Some(v) = self.dpi {
             o.default_input_dpi = Dpi::square(v);

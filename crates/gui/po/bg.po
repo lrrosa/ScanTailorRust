@@ -892,18 +892,6 @@ msgstr "Привеждане на всички страници към разм�
 msgid "Alignment of the content on larger pages:"
 msgstr "Подравняване на съдържанието в по-големите страници:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Запазване на хоризонталното положение върху хартията"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Допълнителната ширина се разпределя отляво и отдясно на съдържанието в съотношението на хартията отляво и отдясно на него при сканирането"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Запазване на вертикалното положение върху хартията"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Допълнителната височина се разпределя над и под съдържанието в съотношението на хартията над и под него при сканирането"
-
 msgid "Black and white"
 msgstr "Черно-бяло"
 
@@ -1228,3 +1216,27 @@ msgstr "Първо разтяга цветовете до пълния обхв�
 
 msgid "Grays to black or white"
 msgstr "Сивото в черно или бяло"
+
+msgid "Margins from the paper"
+msgstr "Полета от хартията"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Полетата на всяка страница са хартията около съдържанието ѝ: страницата е хартията, където сканираното показва краищата ѝ, иначе цялото сканирано изображение. Страница със собствени полета ги запазва."
+
+msgid "As chosen above"
+msgstr "Както е избрано горе"
+
+msgid "As on the paper"
+msgstr "Както е на хартията"
+
+msgid "Nearest side or center"
+msgstr "Най-близката страна или центъра"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Както е на хартията: допълнителното място отива от всяка страна на съдържанието в пропорцията на хартията там в сканираното. Най-близката страна или центъра: съдържанието отива към страната на хартията, до която е близо, ако хартията от другата страна е над три пъти по-голяма, иначе в центъра."
+
+msgid "Horizontally:"
+msgstr "Хоризонтално:"
+
+msgid "Vertically:"
+msgstr "Вертикално:"

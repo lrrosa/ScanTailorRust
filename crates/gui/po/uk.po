@@ -909,18 +909,6 @@ msgstr "Зробити всі сторінки розміром найбільш
 msgid "Alignment of the content on larger pages:"
 msgstr "Вирівнювання вмісту на більших сторінках:"
 
-msgid "Keep the horizontal position on the paper"
-msgstr "Зберігати положення на папері по горизонталі"
-
-msgid "The extra width goes left and right of the content in the proportion of the paper left and right of it in the scan"
-msgstr "Додаткова ширина розподіляється ліворуч і праворуч від вмісту в тій пропорції, в якій папір лежить ліворуч і праворуч від нього на скані"
-
-msgid "Keep the vertical position on the paper"
-msgstr "Зберігати положення на папері по вертикалі"
-
-msgid "The extra height goes above and below the content in the proportion of the paper above and below it in the scan"
-msgstr "Додаткова висота розподіляється над вмістом і під ним у тій пропорції, в якій папір лежить над ним і під ним на скані"
-
 msgid "Black and white"
 msgstr "Чорно-білий"
 
@@ -1245,3 +1233,27 @@ msgstr "Спочатку розтягнути кольори на весь ді�
 
 msgid "Grays to black or white"
 msgstr "Сіре в чорне або біле"
+
+msgid "Margins from the paper"
+msgstr "Поля за папером"
+
+msgid "The margins of each page are the paper around its content: the page is the paper where the scan shows its edges, else the whole scan. A page with its own margins keeps them."
+msgstr "Поля кожної сторінки — це папір навколо її вмісту: сторінка — це папір там, де на скані видно його краї, інакше весь скан. Сторінка з власними полями зберігає їх."
+
+msgid "As chosen above"
+msgstr "Як вибрано вище"
+
+msgid "As on the paper"
+msgstr "Як на папері"
+
+msgid "Nearest side or center"
+msgstr "Найближчий бік або центр"
+
+msgid "As on the paper: the extra space goes on each side of the content in the proportion of the paper there in the scan. Nearest side or center: the content goes to the side of the paper it is near, if the paper on the other is more than three times as large, else to the center."
+msgstr "Як на папері: додаткове місце розподіляється по боках вмісту в пропорції паперу на скані. Найближчий бік або центр: вміст іде до боку паперу, біля якого він є, якщо папір з іншого боку більш ніж утричі більший, інакше — до центру."
+
+msgid "Horizontally:"
+msgstr "По горизонталі:"
+
+msgid "Vertically:"
+msgstr "По вертикалі:"

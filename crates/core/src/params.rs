@@ -203,6 +203,9 @@ pub enum VAlign {
     /// Where the content is on the paper: the extra height goes above and below it in the
     /// proportion of the paper above and below it (`VORIGINAL`).
     Original,
+    /// The side the content is nearest on the paper, if the paper on the other is more than three
+    /// times as high, else the center (`VAUTO` of ScanTailor Advanced).
+    Auto,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +218,9 @@ pub enum HAlign {
     /// Where the content is on the paper: the extra width goes left and right of it in the
     /// proportion of the paper left and right of it (`HORIGINAL`).
     Original,
+    /// The side the content is nearest on the paper, if the paper on the other is more than three
+    /// times as wide, else the center (`HAUTO` of ScanTailor Advanced).
+    Auto,
 }
 
 /// Stage 5, "Margins" (page layout).
@@ -226,6 +232,11 @@ pub struct LayoutOptions {
     pub horizontal: HAlign,
     /// `--match-layout`: all pages get the size of the largest one.
     pub match_layout: bool,
+    /// The margins of a page are the paper around its content (ScanTailor Advanced's automatic
+    /// margins): the page is the paper where the scan shows its edges, else the whole page. A
+    /// page's own margins win.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_margins: bool,
 }
 
 impl Default for LayoutOptions {
@@ -235,6 +246,7 @@ impl Default for LayoutOptions {
             vertical: VAlign::Top,
             horizontal: HAlign::Center,
             match_layout: true,
+            auto_margins: false,
         }
     }
 }
