@@ -899,7 +899,7 @@ fn smooth(gray: &GrayImage, r: u32) -> Option<GrayImage> {
 /// `savGolFilter()` with the same window and degree both ways: the image is convolved with the
 /// one-dimensional kernels of the least-squares fit of a polynomial of `degree` to `window`
 /// pixels, first along the rows, then along the columns, the image mirrored at its edges.
-fn sav_gol(gray: &GrayImage, window: usize, degree: usize) -> Option<GrayImage> {
+pub(crate) fn sav_gol(gray: &GrayImage, window: usize, degree: usize) -> Option<GrayImage> {
     let (w, h) = (gray.width() as usize, gray.height() as usize);
     if window == 0 || degree + 1 > window || window > w || window > h {
         return None;

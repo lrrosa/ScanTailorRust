@@ -1312,3 +1312,12 @@ msgstr "项目中已有这些图像。"
 
 msgid "They go after the images it has."
 msgstr "它们排在项目已有的图像之后。"
+
+msgid "Morphology:"
+msgstr "形态学："
+
+msgid "Strength, from 0 to 1"
+msgstr "强度，0 到 1"
+
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr "对黑白和混合页面的文字应用 scantailor-experimental 的形态学处理：平滑字母边缘，去除比强度更细的斑点和缺口。"

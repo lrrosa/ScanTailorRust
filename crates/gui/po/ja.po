@@ -1312,3 +1312,12 @@ msgstr "これらの画像はすでにプロジェクトにあります。"
 
 msgid "They go after the images it has."
 msgstr "既存の画像の後ろに追加されます。"
+
+msgid "Morphology:"
+msgstr "モルフォロジー："
+
+msgid "Strength, from 0 to 1"
+msgstr "強さ（0〜1）"
+
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr "白黒とミックスのページの文字に scantailor-experimental のモルフォロジーをかけます。文字の輪郭をなめらかにし、強さより細かい点や切れ込みを取り除きます。"

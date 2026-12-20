@@ -1312,3 +1312,12 @@ msgstr "프로젝트에 이미 이 이미지들이 있습니다."
 
 msgid "They go after the images it has."
 msgstr "기존 이미지 뒤에 추가됩니다."
+
+msgid "Morphology:"
+msgstr "모폴로지:"
+
+msgid "Strength, from 0 to 1"
+msgstr "강도, 0에서 1까지"
+
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr "흑백 및 혼합 페이지의 글자에 scantailor-experimental의 모폴로지를 적용합니다. 글자 가장자리를 매끄럽게 하고, 강도보다 작은 점과 홈을 없앱니다."

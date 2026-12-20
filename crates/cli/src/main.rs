@@ -182,6 +182,12 @@ struct Cli {
     #[arg(long, value_parser = parse_with(parse_despeckle))]
     despeckle: Option<DespeckleArg>,
 
+    /// The morphology of scantailor-experimental on the text of black-and-white and mixed
+    /// pages, with its strength from 0 to 1 (1 is usual): the edges of the letters smoothed,
+    /// specks and notches finer than the strength taken away; off for none (the default)
+    #[arg(long, value_parser = parse_with(parse_morphology), value_name = "STRENGTH")]
+    morphology: Option<MorphologyArg>,
+
     /// A filter of scantailor-experimental, run on the gray of every page before the rest of the
     /// output stage: NAME:COEF[:SIZE], the coefficient from -1 to 1 (0 removes the filter), the
     /// size from 1 to 99 (the filter's default without it). Repeat it for more filters; they run
@@ -386,6 +392,18 @@ fn parse_bool(s: &str) -> Option<bool> {
     }
 }
 
+/// `--morphology`: a strength from 0 to 1, or off.
+#[derive(Clone, Copy, Debug)]
+struct MorphologyArg(Option<f64>);
+
+fn parse_morphology(s: &str) -> Option<MorphologyArg> {
+    if s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("none") {
+        return Some(MorphologyArg(None));
+    }
+    let v: f64 = s.parse().ok()?;
+    (0.0..=1.0).contains(&v).then_some(MorphologyArg(Some(v)))
+}
+
 fn parse_despeckle(s: &str) -> Option<DespeckleArg> {
     if s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("none") {
         Some(DespeckleArg(None))
@@ -582,6 +600,9 @@ impl Cli {
         }
         if let Some(v) = self.despeckle {
             out.despeckle = v.0;
+        }
+        if let Some(v) = self.morphology {
+            out.morphology = v.0;
         }
         for f in &self.filters {
             out.filters.retain(|g| g.filter != f.filter);

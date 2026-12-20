@@ -1338,3 +1338,12 @@ msgstr "Проектът вече има тези изображения."
 
 msgid "They go after the images it has."
 msgstr "Те идват след изображенията, които има."
+
+msgid "Morphology:"
+msgstr "Морфология:"
+
+msgid "Strength, from 0 to 1"
+msgstr "Сила, от 0 до 1"
+
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr "Морфологията на scantailor-experimental върху текста на черно-белите и смесените страници: ръбовете на буквите изгладени, точици и прорези, по-фини от силата, премахнати."

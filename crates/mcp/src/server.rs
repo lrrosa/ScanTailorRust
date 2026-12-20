@@ -1511,6 +1511,9 @@ fn with_defaults(v: &mut Value) {
     if out.get("even_letter_widths").is_none() {
         out["even_letter_widths"] = json!(false);
     }
+    if out.get("morphology").is_none() {
+        out["morphology"] = Value::Null;
+    }
 }
 
 /// Applies a partial options object to `current`: objects merge, other values replace, null

@@ -1334,3 +1334,12 @@ msgstr "O projeto já tem estas imagens."
 
 msgid "They go after the images it has."
 msgstr "Elas vêm depois das imagens que ele tem."
+
+msgid "Morphology:"
+msgstr "Morfologia:"
+
+msgid "Strength, from 0 to 1"
+msgstr "Intensidade, de 0 a 1"
+
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr "A morfologia do scantailor-experimental no texto das páginas preto e branco e mistas: as bordas das letras suavizadas, pontinhos e entalhes mais finos que a intensidade removidos."

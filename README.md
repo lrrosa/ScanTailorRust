@@ -420,6 +420,7 @@ others). Additions:
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
+| `--morphology <0-1>\|off` | The [morphology](#morphology) of scantailor-experimental on the text of black-and-white and mixed pages, with its strength (1 is usual; default off) |
 | `--dewarping off\|auto\|trapezoid\|marginal\|manual` | [Dewarping](#dewarping) of every page: `auto` straightens lines of text curved near the spine (pages whose lines are straight stay as they are), `trapezoid` the lines of a page photographed at an angle, `marginal` a page curling up near the spine on a dark background (from the edges of its paper), `manual` by the curves set by hand in a project (default off) |
 | `--even-letter-widths` | Dewarped pages: even out the widths of the letters where the depth was guessed wrong |
 | `--depth-perception <1-3>` | How deep the curve of a dewarped page is taken to be (default 2): more when pages come out too narrow in the middle |
@@ -492,7 +493,8 @@ a page) as version 6; one with picture zones, another `options.output.picture_sh
 `picture_shape` of its own on a page) or `higher_picture_sensitivity`, as version 7; one with colored text or posterizing
 (`options.output.text_color`, `text_colors`, `posterize`) as version 8; one with an `auto`
 alignment or `options.page_layout.auto_margins` as version 9; one with the `marginal` or
-`manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10.
+`manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10;
+one with the [morphology](#morphology) (`options.output.morphology`) as version 11.
 `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
@@ -852,12 +854,27 @@ fork's conversion wraps around (a light pixel on a darker surround came out dark
 leaves pages of fewer than 256 pixels alone instead of dividing by zero, and Smooth fits its
 polynomials with positions centered on the window, which gives the same kernel with less
 rounding error. The fork's automatic RIS undefect, which sharpens a page whose output resolution
-differs from the scan's, is not applied: every filter is off unless asked for. Its morphology of
-black-and-white pages is not ported; for its colored text see
+differs from the scan's, is not applied: every filter is off unless asked for. For its
+morphology of black-and-white pages see [below](#morphology), for its colored text
 [Colored text and posterizing](#colored-text-and-posterizing).
 
 On a magazine page in color at 600 DPI (35 megapixels), which takes 3.7 s to write, each filter
 adds at most 1.3 s (KNN; deBlur5 0.9 s, SubtractBG 0.5 s, most less).
+
+### Morphology
+
+The morphology of scantailor-experimental smooths the text of black-and-white and mixed pages
+(in the GUI, Morphology in the output panel; `--morphology <0..1>` on the command line;
+`output.morphology` in the MCP server). Its strength goes from 0 to 1, 1 being usual; it is off
+by default. The gray of the page is smoothed before its threshold (`smoothToGrayscale`, a
+Savitzky-Golay filter whose window and degree grow with the strength and the resolution), then
+the edges of the letters after it (`morphologicalSmoothInPlace`): the page is enlarged three
+times by the Scale3x rules, opened and closed with a square brick of 3 pixels, 2 more for each
+step of the strength times the resolution over 300 DPI, its stairs of pixels taken away by
+ScanTailor's hit-miss patterns in the four directions, and reduced again by a majority of each
+3 x 3 block. Specks and notches finer than the brick go, and the edges of the letters come out
+straighter. The fork guesses the resolution from the size of the page; here it is the page's. It
+adds about 0.6 s to a page at 300 DPI. Projects that use it are saved as version 11.
 
 ### Dewarping
 

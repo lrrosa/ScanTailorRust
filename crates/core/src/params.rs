@@ -511,6 +511,11 @@ pub struct OutputOptions {
     /// was guessed wrong (ScanTailor OCR); off by default.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub even_letter_widths: bool,
+    /// The morphology of scantailor-experimental on the text of black-and-white and mixed
+    /// pages, with its strength from 0 to 1: the gray smoothed before the threshold, the edges
+    /// of the letters after it ([`scantailor_imageproc::smooth`]); `None` (off) by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub morphology: Option<f64>,
 }
 
 impl Default for OutputOptions {
@@ -533,6 +538,7 @@ impl Default for OutputOptions {
             text_colors: DEFAULT_TEXT_COLORS,
             posterize: None,
             even_letter_widths: false,
+            morphology: None,
         }
     }
 }

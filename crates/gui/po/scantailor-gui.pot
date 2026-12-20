@@ -1498,6 +1498,18 @@ msgid "Despeckle:"
 msgstr ""
 
 #: panels.rs
+msgid "Morphology:"
+msgstr ""
+
+#: panels.rs
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr ""
+
+#: panels.rs
+msgid "Strength, from 0 to 1"
+msgstr ""
+
+#: panels.rs
 msgid "Depth:"
 msgstr ""
 

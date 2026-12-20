@@ -23,6 +23,7 @@ use scantailor_imageproc::filters::{self, FilterSetting};
 use scantailor_imageproc::pictures;
 use scantailor_imageproc::polynomial::PolynomialSurface;
 use scantailor_imageproc::rasterize::{fill_polygon, polygon_row_spans};
+use scantailor_imageproc::smooth;
 use scantailor_imageproc::speckles::remove_specks;
 use scantailor_imageproc::textcolor;
 use scantailor_imageproc::{
@@ -53,6 +54,8 @@ pub struct RenderJob {
     pub color_mode: ColorMode,
     pub binarize: BinarizeParams,
     pub despeckle: Option<DespeckleLevel>,
+    /// The strength of the morphology of the text, from 0 to 1, or none.
+    pub morphology: Option<f64>,
     pub white_margins: bool,
     pub normalize_illumination: bool,
     /// Areas filled with a color (output pixels, RGB).
@@ -529,7 +532,20 @@ fn bw_page(
     }
     let mut mask = BinaryImage::new(w, h);
     mask.fill_rect(content, BWColor::Black);
-    let mut bw = accel.binarize(&gray, &job.binarize, Some(&mask));
+    // The morphology binarizes a smoothed copy: the gray stays for the pictures.
+    let dpi = job.dpi.0.min(job.dpi.1);
+    let smoothed = job
+        .morphology
+        .map(|coef| smooth::smooth_gray(&gray, coef, dpi));
+    let mut bw = accel.binarize(
+        smoothed.as_ref().unwrap_or(&gray),
+        &job.binarize,
+        Some(&mask),
+    );
+    drop(smoothed);
+    if let Some(coef) = job.morphology {
+        smooth::smooth_edges(&mut bw, coef, dpi);
+    }
     if let Some(level) = job.despeckle {
         remove_specks(&mut bw, job.dpi, level);
     }
@@ -871,6 +887,7 @@ mod tests {
             color_mode,
             binarize: BinarizeParams::default(),
             despeckle: None,
+            morphology: None,
             white_margins: true,
             normalize_illumination: normalize,
             fill_zones: Vec::new(),
@@ -1158,6 +1175,56 @@ mod tests {
         };
         assert!(same_in(&g, &tone, Rect::new(430, 260, 80, 180)));
         assert!(matches!(g.get(350, 300), 0 | 255));
+    }
+
+    #[test]
+    fn the_morphology_smooths_the_letters_of_black_and_white_pages() {
+        // Strokes with jagged edges, and specks of one pixel.
+        let (w, h) = (300u32, 200u32);
+        let mut g = GrayImage::filled(w, h, 235);
+        for x0 in (40..260).step_by(20) {
+            for y in 40..160u32 {
+                let jag = (y / 2 % 2) * 2;
+                for x in x0 + jag..x0 + 8 {
+                    g.set(x, y, 20);
+                }
+            }
+        }
+        for (x, y) in [(20, 20), (280, 180)] {
+            g.set(x, y, 20);
+        }
+        let src = SourceImage {
+            gray: g,
+            ..mixed_page()
+        };
+        let accel = Accelerator::cpu();
+        let bw = |m: Option<f64>| {
+            let mut j = job(&src, ColorMode::BlackAndWhite, false);
+            j.morphology = m;
+            match render(&accel, &src, &j) {
+                OutputImage::Bilevel(b) => b,
+                other => panic!("expected a bilevel image, got {}", other.kind()),
+            }
+        };
+        let plain = bw(None);
+        let smooth = bw(Some(1.0));
+        assert!(plain.get(20, 20) && !smooth.get(20, 20), "the speck stays");
+        // The edges of the strokes are straight: the same number of black pixels in each row.
+        let rows = |b: &BinaryImage| -> Vec<u32> {
+            (60..140)
+                .map(|y| (0..w).filter(|&x| b.get(x, y)).count() as u32)
+                .collect()
+        };
+        let spread = |r: Vec<u32>| r.iter().max().unwrap() - r.iter().min().unwrap();
+        assert!(spread(rows(&plain)) > 10, "{:?}", rows(&plain));
+        assert!(
+            spread(rows(&smooth)) < spread(rows(&plain)) / 2,
+            "{:?}",
+            rows(&smooth)
+        );
+        // The page is otherwise the same.
+        let (a, b) = (plain.count_black() as f64, smooth.count_black() as f64);
+        assert!((a - b).abs() < a * 0.1, "{a} {b}");
     }
 
     #[test]

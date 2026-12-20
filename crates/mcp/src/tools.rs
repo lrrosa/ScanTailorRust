@@ -883,6 +883,14 @@ fn options_schema() -> Value {
                             is left as it is. Pages dewarped marginal or manual are deskewed \
                             again afterwards. set_page sets it for one page."
                     },
+                    "morphology": {
+                        "type": ["number", "null"], "minimum": 0, "maximum": 1,
+                        "description": "The morphology of scantailor-experimental on the text \
+                            of black_and_white and mixed pages, its strength from 0 to 1 (1 is \
+                            usual): the gray smoothed before the threshold, the edges of the \
+                            letters after it, specks and notches finer than the strength taken \
+                            away. null: off (the default)."
+                    },
                     "even_letter_widths": {
                         "type": "boolean",
                         "description": "Dewarped pages: even out the widths of the letters \

@@ -24,6 +24,7 @@ pub mod scale;
 pub mod sedm;
 pub mod seedfill;
 pub mod skew;
+pub mod smooth;
 pub mod span;
 pub mod speckles;
 pub mod textcolor;

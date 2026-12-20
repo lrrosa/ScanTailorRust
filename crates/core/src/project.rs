@@ -50,10 +50,11 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// [`crate::params::OutputOptions::posterize`]). 9: the automatic alignments and margins
 /// ([`crate::params::LayoutOptions::auto_margins`]). 10: the marginal and the manual dewarping,
 /// with the curves of a page ([`PageOverrides::dewarp_curves`]), and evening out the widths of
-/// the letters ([`crate::params::OutputOptions::even_letter_widths`]). A project is
+/// the letters ([`crate::params::OutputOptions::even_letter_widths`]). 11: the morphology of
+/// the text ([`crate::params::OutputOptions::morphology`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 10;
+pub const PROJECT_VERSION: u32 = 11;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -631,6 +632,7 @@ impl OutputFiles<'_> {
             text_colors: DEFAULT_TEXT_COLORS,
             posterize: None,
             even_letter_widths: false,
+            morphology: None,
             ..p.options.output.clone()
         };
         let text = format!(
@@ -647,6 +649,7 @@ impl OutputFiles<'_> {
         .replace(", dewarp: None", "")
         .replace(", spine_left: false, curves: None, even_widths: false", "")
         .replace(", even_letter_widths: false", "")
+        .replace(", morphology: None", "")
         .replace(", dewarping: Off, depth_perception: 2.0", "")
         .replace(", filters: []", "");
         Ok(format!("{:016x}", fnv1a(text.as_bytes())))
@@ -918,7 +921,9 @@ impl Project {
                     .values()
                     .any(|o| o.dewarping.is_some_and(new_mode) || o.dewarp_curves.is_some())
             });
-        if dewarps_more {
+        if output.morphology.is_some() {
+            11
+        } else if dewarps_more {
             10
         } else if auto_layout {
             9
@@ -1664,6 +1669,7 @@ impl Project {
             color_mode,
             binarize: threshold.to_params(),
             despeckle: oo.despeckle,
+            morphology: oo.morphology.map(|c| c.clamp(0.0, 1.0)),
             // Turned on for one page, the illumination needs white margins there.
             white_margins: oo.white_margins || po.normalize_illumination == Some(true),
             normalize_illumination: po
@@ -2423,6 +2429,11 @@ mod tests {
             .get_mut(&SubPage::Single)
             .unwrap()
             .dewarp_curves = None;
+        assert_eq!(old.file_version(), 7);
+        // And with the morphology.
+        old.options.output.morphology = Some(0.5);
+        assert_eq!(old.file_version(), 11);
+        old.options.output.morphology = None;
         assert_eq!(old.file_version(), 7);
         old.save(&file).unwrap();
         let again = Project::load(&file).unwrap();

@@ -1293,6 +1293,34 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                 }
             });
         ui.end_row();
+        ui.label(tr!("Morphology:"));
+        ui.horizontal(|ui| {
+            let mut on = o.morphology.is_some();
+            let hint = tr!(
+                "The morphology of scantailor-experimental on the text of black-and-white and \
+                 mixed pages: the edges of the letters smoothed, specks and notches finer than \
+                 the strength taken away."
+            );
+            if ui.checkbox(&mut on, "").on_hover_text(hint).changed() {
+                o.morphology = on.then_some(1.0);
+            }
+            let mut v = o.morphology.unwrap_or(1.0);
+            if ui
+                .add_enabled(
+                    on,
+                    DragValue::new(&mut v)
+                        .range(0.0..=1.0)
+                        .speed(0.01)
+                        .fixed_decimals(2)
+                        .custom_parser(i18n::parse_number),
+                )
+                .on_hover_text(tr!("Strength, from 0 to 1"))
+                .changed()
+            {
+                o.morphology = Some(v);
+            }
+        });
+        ui.end_row();
         ui.label(tr!("Dewarping:"));
         dewarp_combo(ui, "dewarping", &mut o.dewarping);
         ui.end_row();

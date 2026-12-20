@@ -1355,3 +1355,12 @@ msgstr "Projekt već ima ove slike."
 
 msgid "They go after the images it has."
 msgstr "Dolaze iza slika koje ima."
+
+msgid "Morphology:"
+msgstr "Morfologija:"
+
+msgid "Strength, from 0 to 1"
+msgstr "Jačina, od 0 do 1"
+
+msgid "The morphology of scantailor-experimental on the text of black-and-white and mixed pages: the edges of the letters smoothed, specks and notches finer than the strength taken away."
+msgstr "Morfologija scantailor-experimental na tekstu crno-bijelih i miješanih stranica: rubovi slova zaglađeni, točkice i zarezi finiji od jačine uklonjeni."
