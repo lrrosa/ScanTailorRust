@@ -16,7 +16,7 @@ use scantailor_core::{
     DEPTH_PERCEPTION_RANGE, DewarpCurves, FULL_BOX_SENSITIVITY, Filter, ImageOverrides,
     OrientationSource, OutputFiles, PageAnalysis, PageId, PageOverrides, PagePlan,
     PdfBilevelCompression, PdfImageCompression, PdfStep, PictureShape, PictureZoneKind,
-    ProcessingOptions, Project, SplitLayout, ocr, preview,
+    PipelineStage, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -256,13 +256,27 @@ impl Server {
         force: bool,
         ctx: &Ctx,
     ) -> Result<Vec<BatchError>> {
+        self.analyze_images_from(todo, force, None, ctx)
+    }
+
+    /// The analysis of the images `todo`, run again from the stage `from` when given.
+    fn analyze_images_from(
+        &mut self,
+        todo: &[usize],
+        force: bool,
+        from: Option<PipelineStage>,
+        ctx: &Ctx,
+    ) -> Result<Vec<BatchError>> {
         let jobs = self.jobs;
         let p = project_mut(&mut self.project)?;
         let mut errors = Vec::new();
         let mut done = 0;
         for chunk in todo.chunks(jobs) {
             ctx.check()?;
-            errors.extend(p.analyze(&self.accel, Some(chunk), force, jobs));
+            errors.extend(match from {
+                Some(s) => p.analyze_from(&self.accel, Some(chunk), s, jobs),
+                None => p.analyze(&self.accel, Some(chunk), force, jobs),
+            });
             done += chunk.len();
             ctx.progress(
                 done,
@@ -278,6 +292,17 @@ impl Server {
 
     fn analyze(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
         let force = a.get::<bool>("force")?.unwrap_or(false);
+        let from: Option<PipelineStage> = a.get("from_stage")?;
+        ensure!(
+            from.is_none_or(|s| s <= PipelineStage::SelectContent),
+            "from_stage is one of the stages of the analysis: fix_orientation, split_pages, \
+             deskew, select_content"
+        );
+        // From the orientation is the whole analysis.
+        let (force, from) = match from {
+            Some(PipelineStage::FixOrientation) => (true, None),
+            other => (force || other.is_some(), other),
+        };
         let images: Option<Vec<usize>> = a.get("images")?;
         let p = project(&self.project)?;
         let targets: Vec<usize> = match images {
@@ -295,7 +320,7 @@ impl Server {
             .filter(|&i| force || p.images[i].analysis.is_none())
             .collect();
         let started = Instant::now();
-        let errors = self.analyze_images(&todo, force, ctx)?;
+        let errors = self.analyze_images_from(&todo, force, from, ctx)?;
         let p = project(&self.project)?;
         let mut v = json!({
             "analyzed": todo.len() - errors.len(),

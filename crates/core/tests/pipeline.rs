@@ -932,3 +932,95 @@ fn pdf_of_the_written_pages() {
     );
     assert!(!none.exists());
 }
+
+#[test]
+fn analysis_again_from_a_stage_keeps_the_stages_before() {
+    let tmp = TempDir::new("start-filter");
+    let input = write_spread(&tmp.0, "spread.png", 150, 1.5, false);
+    let mut project = Project::new(&[input], &tmp.0.join("out"), ProcessingOptions::default());
+    let accel = Accelerator::cpu();
+    assert!(project.analyze(&accel, None, false, 1).is_empty());
+    let left = PageId {
+        image: 0,
+        sub: SubPage::Left,
+    };
+    let found = project.page_analysis(left).unwrap().clone();
+    assert!((found.rotation + 1.5).abs() < 0.2 && found.content_box.is_some());
+    // Results that differ from what the detection finds, to see which stages run again.
+    let tamper = |p: &mut Project| {
+        let a = p.images[0].analysis.as_mut().unwrap();
+        a.split_detected = false;
+        for page in &mut a.pages {
+            page.skew = Some(SkewInfo {
+                angle: 0.5,
+                confidence: 10.0,
+                reliable: true,
+            });
+            page.rotation = -0.5;
+            page.content_box = None;
+        }
+    };
+    let page = |p: &Project| p.page_analysis(left).unwrap().clone();
+
+    // From the margins on, nothing is analyzed again.
+    tamper(&mut project);
+    assert!(
+        project
+            .analyze_from(&accel, None, PipelineStage::Margins, 1)
+            .is_empty()
+    );
+    assert!(page(&project).content_box.is_none());
+    // From the content, the deskew and the split stay.
+    assert!(
+        project
+            .analyze_from(&accel, None, PipelineStage::SelectContent, 1)
+            .is_empty()
+    );
+    let p = page(&project);
+    assert!(p.content_box.is_some() && p.rotation == -0.5, "{p:?}");
+    assert!(!project.analysis(0).unwrap().split_detected);
+    // From the deskew, the split stays.
+    tamper(&mut project);
+    assert!(
+        project
+            .analyze_from(&accel, None, PipelineStage::Deskew, 1)
+            .is_empty()
+    );
+    let p = page(&project);
+    assert!(
+        (p.rotation + 1.5).abs() < 0.2 && p.content_box.is_some(),
+        "{p:?}"
+    );
+    assert!(!project.analysis(0).unwrap().split_detected);
+    // From the split, all of it again but the orientation.
+    tamper(&mut project);
+    assert!(
+        project
+            .analyze_from(&accel, None, PipelineStage::SplitPages, 1)
+            .is_empty()
+    );
+    assert!(project.analysis(0).unwrap().split_detected);
+    assert_eq!(page(&project), found);
+    // An analysis dropped for new options or settings is still what the stages keep.
+    tamper(&mut project);
+    project.invalidate(0);
+    assert!(project.analysis(0).is_err());
+    assert!(
+        project
+            .analyze_from(&accel, None, PipelineStage::Output, 1)
+            .is_empty()
+    );
+    assert!(page(&project).content_box.is_none());
+    project.invalidate(0);
+    assert!(
+        project
+            .analyze_from(&accel, None, PipelineStage::SelectContent, 1)
+            .is_empty()
+    );
+    let p = page(&project);
+    assert!(p.content_box.is_some() && p.rotation == -0.5, "{p:?}");
+    assert!(project.images[0].previous_analysis.is_none());
+    assert_eq!(PipelineStage::from_number(3), Some(PipelineStage::Deskew));
+    assert_eq!(PipelineStage::from_number(7), None);
+    assert_eq!(PipelineStage::Output.number(), 6);
+}

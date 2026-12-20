@@ -29,7 +29,7 @@ pub use pdf::write::{PdfBilevelCompression, PdfImageCompression, PdfOptions, Pdf
 pub use project::{
     AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, InkOutside,
     OrientationSource, OutputFiles, OutputRecord, OutputStatus, PageAnalysis, PageId,
-    PageOverrides, PagePlan, Project, ProjectImage, SkewInfo, aspect_outliers,
+    PageOverrides, PagePlan, PipelineStage, Project, ProjectImage, SkewInfo, aspect_outliers,
 };
 pub use stages::split::{CutLine, SplitLayout, SubPage};
 

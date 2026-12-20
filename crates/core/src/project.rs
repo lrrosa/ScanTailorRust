@@ -470,6 +470,10 @@ pub struct ProjectImage {
     /// depends on the image alone), so that the image keeps it until the next one.
     #[serde(skip)]
     pub detected_orientation: Option<Orientation>,
+    /// The last analysis, kept when it is dropped for new options or settings, until the next
+    /// one: [`Project::analyze_from`] takes the stages before its start from it.
+    #[serde(skip)]
+    pub previous_analysis: Option<ImageAnalysis>,
 }
 
 impl ProjectImage {
@@ -541,6 +545,7 @@ impl ProjectImage {
     pub fn drop_analysis(&mut self) {
         if let Some(a) = self.analysis.take() {
             self.detected_orientation = a.detected_orientation;
+            self.previous_analysis = Some(a);
         }
     }
 }
@@ -568,6 +573,39 @@ impl OutputStatus {
 }
 
 /// FNV-1a: a hash that stays the same across builds and platforms.
+/// The stages of the processing, numbered as ScanTailor's `--start-filter` and `--end-filter`
+/// number them, from 1. The analysis ([`Project::analyze`]) runs the first four.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStage {
+    FixOrientation = 1,
+    SplitPages = 2,
+    Deskew = 3,
+    SelectContent = 4,
+    Margins = 5,
+    Output = 6,
+}
+
+impl PipelineStage {
+    pub const ALL: [PipelineStage; 6] = [
+        PipelineStage::FixOrientation,
+        PipelineStage::SplitPages,
+        PipelineStage::Deskew,
+        PipelineStage::SelectContent,
+        PipelineStage::Margins,
+        PipelineStage::Output,
+    ];
+
+    /// The stage of number `n`, from 1 to 6.
+    pub fn from_number(n: u8) -> Option<Self> {
+        Self::ALL.get((n as usize).checked_sub(1)?).copied()
+    }
+
+    pub fn number(self) -> u8 {
+        self as u8
+    }
+}
+
 /// The sensitivity of the boxes of pictures of `shape` with the options `oo`: none (the whole
 /// box) unless the pictures are boxes and it is below 100, so that it changes no other stamp.
 fn box_sensitivity(shape: PictureShape, oo: &OutputOptions) -> Option<u8> {
@@ -1212,14 +1250,62 @@ impl Project {
         .into_iter()
         .filter(|&i| i < self.images.len() && (force || self.images[i].analysis.is_none()))
         .collect();
+        self.analyze_images(accel, &targets, PipelineStage::FixOrientation, jobs)
+    }
+
+    /// Runs the analysis stages again from `from` on the images of `which` (all when `None`),
+    /// as ScanTailor's `--start-filter` does: the stages before it keep what the last analysis
+    /// of an image found (also one dropped since for new options or settings), the others are
+    /// run again. From the margins on, the last analysis is kept whole. An image not analyzed
+    /// yet, or whose size, resolution or orientation changed since, is analyzed whole. Returns
+    /// the failures.
+    pub fn analyze_from(
+        &mut self,
+        accel: &Accelerator,
+        which: Option<&[usize]>,
+        from: PipelineStage,
+        jobs: usize,
+    ) -> Vec<BatchError> {
+        let which: Vec<usize> = match which {
+            Some(w) => w
+                .iter()
+                .copied()
+                .filter(|&i| i < self.images.len())
+                .collect(),
+            None => (0..self.images.len()).collect(),
+        };
+        if from > PipelineStage::SelectContent {
+            for &i in &which {
+                let img = &mut self.images[i];
+                if img.analysis.is_none() {
+                    img.analysis = img.previous_analysis.take();
+                }
+            }
+        }
+        let targets: Vec<usize> = which
+            .into_iter()
+            .filter(|&i| from <= PipelineStage::SelectContent || self.images[i].analysis.is_none())
+            .collect();
+        self.analyze_images(accel, &targets, from, jobs)
+    }
+
+    fn analyze_images(
+        &mut self,
+        accel: &Accelerator,
+        targets: &[usize],
+        from: PipelineStage,
+        jobs: usize,
+    ) -> Vec<BatchError> {
         let mut errors = Vec::new();
         for chunk in targets.chunks(jobs.max(1)) {
             let results: Vec<(usize, Result<ImageAnalysis>)> = chunk
                 .par_iter()
                 .map(|&i| {
-                    let r = self.images[i]
-                        .load()
-                        .and_then(|src| self.analyze_source(i, &src, accel));
+                    let img = &self.images[i];
+                    let prior = img.analysis.as_ref().or(img.previous_analysis.as_ref());
+                    let r = self.images[i].load().and_then(|src| {
+                        self.analyze_source_from(i, &src, accel, prior.map(|a| (a, from)))
+                    });
                     (i, r)
                 })
                 .collect();
@@ -1232,6 +1318,7 @@ impl Project {
                             a.pages.len()
                         );
                         self.images[i].analysis = Some(a);
+                        self.images[i].previous_analysis = None;
                     }
                     Err(e) => {
                         log::error!("{}: {e:#}", self.images[i].name());
@@ -1254,6 +1341,18 @@ impl Project {
         idx: usize,
         src: &SourceImage,
         accel: &Accelerator,
+    ) -> Result<ImageAnalysis> {
+        self.analyze_source_from(idx, src, accel, None)
+    }
+
+    /// [`Project::analyze_source`], with the results of the stages before `from` taken from
+    /// the analysis `prior` of the image when it has its size and resolution.
+    fn analyze_source_from(
+        &self,
+        idx: usize,
+        src: &SourceImage,
+        accel: &Accelerator,
+        keep: Option<(&ImageAnalysis, PipelineStage)>,
     ) -> Result<ImageAnalysis> {
         let pimg = self.image(idx)?;
         let opts = &self.options;
@@ -1298,29 +1397,41 @@ impl Project {
                 );
             }
         }
-        let detected_orientation =
-            if opts.detect_orientation && pimg.overrides.orientation.is_none() {
-                let found = orientation::detect_orientation(
-                    &src.gray,
-                    dpi.x.min(dpi.y),
-                    otsu_threshold_of(&src.gray),
+        // What the stages before `from` found, from an analysis of the same image.
+        let prior = keep
+            .filter(|(a, _)| a.dpi == dpi && a.width == src.width() && a.height == src.height());
+        let kept = |stage: PipelineStage| prior.filter(|&(_, from)| from > stage).map(|(a, _)| a);
+        let detected_orientation = if let Some(a) = kept(PipelineStage::FixOrientation) {
+            a.detected_orientation
+        } else if opts.detect_orientation && pimg.overrides.orientation.is_none() {
+            let found = orientation::detect_orientation(
+                &src.gray,
+                dpi.x.min(dpi.y),
+                otsu_threshold_of(&src.gray),
+            );
+            if let Some(o) = found.filter(|&o| o != opts.orientation) {
+                log::info!(
+                    "{}: the text shows the image needs the orientation {o:?}",
+                    pimg.name()
                 );
-                if let Some(o) = found.filter(|&o| o != opts.orientation) {
-                    log::info!(
-                        "{}: the text shows the image needs the orientation {o:?}",
-                        pimg.name()
-                    );
-                }
-                found
-            } else {
-                None
-            };
-        let (orientation, orientation_source) =
-            match (pimg.overrides.orientation, detected_orientation) {
-                (Some(o), _) => (o, OrientationSource::Override),
-                (None, Some(o)) => (o, OrientationSource::Detected),
-                (None, None) => (opts.orientation, OrientationSource::Settings),
-            };
+            }
+            found
+        } else {
+            None
+        };
+        let (orientation, orientation_source) = match (
+            pimg.overrides.orientation,
+            kept(PipelineStage::FixOrientation),
+            detected_orientation,
+        ) {
+            (Some(o), _, _) => (o, OrientationSource::Override),
+            (None, Some(a), _) => (a.orientation, a.orientation_source),
+            (None, None, Some(o)) => (o, OrientationSource::Detected),
+            (None, None, None) => (opts.orientation, OrientationSource::Settings),
+        };
+        // The split and the deskew of another orientation are of no use.
+        let prior = prior.filter(|(a, _)| a.orientation == orientation);
+        let kept = |stage: PipelineStage| prior.filter(|&(_, from)| from > stage).map(|(a, _)| a);
         let geom = ImageGeometry {
             orig_width: src.width(),
             orig_height: src.height(),
@@ -1354,18 +1465,28 @@ impl Project {
                     .map_err(|e| anyhow!("invalid manual split: {e}"))?;
                 (s, false)
             }
-            None => (
-                split::detect_split(&gray, threshold, layout_type),
-                layout_type != LayoutType::SinglePageUncut,
-            ),
+            None => match kept(PipelineStage::SplitPages) {
+                Some(a) => (a.split, a.split_detected),
+                None => (
+                    split::detect_split(&gray, threshold, layout_type),
+                    layout_type != LayoutType::SinglePageUncut,
+                ),
+            },
         };
 
         let darkest = gray.darkest();
         let mut pages = Vec::new();
         for (sub, outline) in split.pages(ww, wh, opts.layout_direction) {
             let po = pimg.pages.get(&sub).cloned().unwrap_or_default();
+            let kept_page = kept(PipelineStage::Deskew).and_then(|a| {
+                a.pages
+                    .iter()
+                    .find(|p| p.sub == sub && p.outline == outline)
+            });
             let (skew, rotation) = if let Some(r) = po.rotation {
                 (None, r)
+            } else if let Some(p) = kept_page {
+                (p.skew, p.skew.map_or(p.rotation, |s| s.rotation(!po.blank)))
             } else if opts.deskew.mode == Mode::Manual {
                 (None, opts.deskew.angle)
             } else {

@@ -310,6 +310,19 @@ struct Cli {
     #[arg(long)]
     analyze_only: bool,
 
+    /// Run the stages again from this one: 1 fix orientation, 2 split pages, 3 deskew, 4 select
+    /// content, 5 margins, 6 output. The stages before it keep what the analysis of the project
+    /// (--project) found, whatever their options say; images not analyzed yet are analyzed
+    /// whole.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=6), value_name = "1-6")]
+    start_filter: Option<u8>,
+
+    /// Stop after this stage (numbered as for --start-filter; default 6). Below 6 no output is
+    /// written, as with --analyze-only: the analysis runs stages 1 to 4 together, and the
+    /// margins are worked out from it when the pages are printed or written.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=6), value_name = "1-6")]
+    end_filter: Option<u8>,
+
     /// Write only the pages whose output files are not up to date: never written from the
     /// project, gone, or with settings, analysis, layout or input changed since (needs a
     /// --project saved after the last run, with --output-project).
@@ -752,8 +765,26 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         Project::new(&inputs, &output_dir, ProcessingOptions::default())
     };
+    let stage = |n: Option<u8>| n.and_then(PipelineStage::from_number);
+    let start = stage(cli.start_filter);
+    let end = stage(cli.end_filter).unwrap_or(PipelineStage::Output);
+    if let Some(s) = start
+        && s > end
+    {
+        bail!(
+            "--start-filter {} is after --end-filter {}",
+            s.number(),
+            end.number()
+        );
+    }
+    let analyze_only = cli.analyze_only || end < PipelineStage::Output;
+    if analyze_only && cli.pdf.is_some() {
+        bail!("--pdf needs the output stage: no --end-filter below 6");
+    }
     let mut options = project.options.clone();
     cli.apply(&mut options);
+    // New options of the analysis drop it; the stages before the start filter still take
+    // what it found.
     project.set_options(options);
     if let Some(t) = &cli.tesseract {
         ocr::tesseract::set_program(Some(t.clone()));
@@ -789,8 +820,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     );
 
     let started = Instant::now();
-    let code = if cli.analyze_only {
-        let errors = project.analyze(&accel, None, false, jobs);
+    let again = start.map(|s| project.analyze_from(&accel, None, s, jobs));
+    let code = if analyze_only {
+        let errors = match again {
+            Some(errors) => errors,
+            None => project.analyze(&accel, None, false, jobs),
+        };
         let plans = project.plan();
         let odd = warn_aspects(&project);
         if cli.json {

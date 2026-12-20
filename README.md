@@ -418,6 +418,8 @@ others). Additions:
 | `--detect-orientation true\|false` | Turn the images whose text shows they lie on their side or upside down (default true); `--orientation` applies to the others |
 | `--json` | Machine-readable results |
 | `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
+| `--start-filter <1-6>` | Run the stages again from this one (1 fix orientation, 2 split pages, 3 deskew, 4 select content, 5 margins, 6 output): the stages before it keep what the analysis of the `--project` found, even when their options changed; images not analyzed yet are analyzed whole. The MCP server's `analyze` has it as `from_stage` |
+| `--end-filter <1-6>` | Stop after this stage (default 6): below 6 nothing is written, as with `--analyze-only` (the analysis runs stages 1 to 4 together; the margins are worked out from it) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
 | `--morphology <0-1>\|off` | The [morphology](#morphology) of scantailor-experimental on the text of black-and-white and mixed pages, with its strength (1 is usual; default off) |
@@ -662,8 +664,7 @@ Not ported yet:
 - the detection of the folding line (`VertLineFinder`) in the split stage: this port has its
   own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
-  the blocks of content stand for the text;
-- `--start-filter` / `--end-filter`.
+  the blocks of content stand for the text.
 
 Differences:
 

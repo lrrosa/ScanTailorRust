@@ -186,6 +186,12 @@ fn session() {
     assert_eq!(pages.as_array().unwrap().len(), 2);
     assert!((pages[0]["rotation"].as_f64().unwrap() + 1.0).abs() < 0.2);
     assert_eq!(pages[0]["skew"]["applied"], true);
+    // Again from the content: the deskew stays, the image is analyzed again.
+    let again = s.call_json("analyze", json!({"from_stage": "select_content"}));
+    assert_eq!(again["analyzed"], 1);
+    assert_eq!(again["images"][0]["pages"][0]["rotation"], pages[0]["rotation"]);
+    let (_, is_error) = s.call("analyze", json!({"from_stage": "output"}));
+    assert!(is_error, "the output is not a stage of the analysis");
 
     let (content, is_error) = s.call("preview_page", json!({"page": "0R", "max_size": 300}));
     assert!(!is_error);

@@ -194,7 +194,16 @@ static TOOLS: &[Tool] = &[
                         "type": "array", "items": {"type": "integer", "minimum": 0},
                         "description": "0-based image indices (default: all)."
                     },
-                    "force": {"type": "boolean", "description": "Analyze again images already analyzed."}
+                    "force": {"type": "boolean", "description": "Analyze again images already analyzed."},
+                    "from_stage": {
+                        "enum": ["fix_orientation", "split_pages", "deskew", "select_content"],
+                        "description": "Analyze the images again from this stage (as \
+                            --start-filter of the command line): the stages before it keep \
+                            what the last analysis found, even when options of theirs changed \
+                            since; images not analyzed yet are analyzed whole. For example \
+                            select_content to find the content boxes again with other content \
+                            options without detecting the split and the skew again."
+                    }
                 }
             })
         },
