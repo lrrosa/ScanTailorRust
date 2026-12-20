@@ -1278,3 +1278,12 @@ msgstr "Ctrl を押しながらページ上をドラッグすると長方形を�
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "領域の角をドラッグして移動します。Ctrl を押して辺をクリックすると角を追加し、角を右クリックすると削除し、それ以外の場所では領域を削除します。"
+
+msgid "Pick the fill color from the page"
+msgstr "塗りつぶしの色をページから取る"
+
+msgid "Fill with white"
+msgstr "白で塗りつぶす"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "ページをクリックして塗りつぶしの色を取ります（Esc で取り消し）"

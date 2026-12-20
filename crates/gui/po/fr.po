@@ -1302,3 +1302,12 @@ msgstr "Maintenez Ctrl et faites glisser sur la page pour ajouter un rectangle, 
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Faites glisser les coins d'une zone pour les déplacer ; Ctrl et un clic sur un côté ajoute un coin, un clic droit sur un coin le supprime, ailleurs supprime la zone."
+
+msgid "Pick the fill color from the page"
+msgstr "Prélever la couleur de remplissage sur la page"
+
+msgid "Fill with white"
+msgstr "Remplir de blanc"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Cliquez sur la page pour prélever la couleur de remplissage (Échap annule)"

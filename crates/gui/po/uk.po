@@ -1320,3 +1320,12 @@ msgstr "Утримуючи Ctrl, перетягніть по сторінці, �
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Перетягуйте кути ділянки, щоб пересунути їх; Ctrl і клацання сторони додає кут, клацання правою кнопкою кута вилучає його, деінде вилучає ділянку."
+
+msgid "Pick the fill color from the page"
+msgstr "Узяти колір заливки зі сторінки"
+
+msgid "Fill with white"
+msgstr "Залити білим"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Клацніть сторінку, щоб узяти колір заливки (Esc — скасування)"

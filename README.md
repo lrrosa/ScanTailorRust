@@ -273,7 +273,8 @@ the progress and the GPU in use at the bottom.
   it adds an area filled with white (a stain, a hole, a stamp), Ctrl and clicks on its corners
   a polygon (closed by a click on its first corner or Enter, dropped with Esc); near the pointer
   the corners of an area show, to be dragged, removed with a right click, or added with Ctrl and
-  a click on a side; a right click elsewhere on an area removes it;
+  a click on a side; a right click elsewhere on an area removes it, or picks its fill color from
+  the page (with the next click, the color around it as written) or makes it white again;
   in the panel, Even out the illumination turns it on or off for this color page (off for a
   cover or a photograph). After writing, an orange mark in the list shows the pages with ink
   just outside their content box, which may cut text; a check mark the pages written, gray when
@@ -655,7 +656,6 @@ Not ported yet:
   own (see [The fold of a spread](#the-fold-of-a-spread));
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text;
-- fill colors picked from the page in the GUI;
 - `--start-filter` / `--end-filter`.
 
 Differences:

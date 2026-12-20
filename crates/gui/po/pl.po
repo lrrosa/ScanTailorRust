@@ -1319,3 +1319,12 @@ msgstr "Przytrzymaj Ctrl i przeciągnij po stronie, aby dodać prostokąt, lub k
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Przeciągnij narożniki obszaru, aby je przesunąć; Ctrl i kliknięcie boku dodaje narożnik, kliknięcie prawym przyciskiem narożnika go usuwa, gdzie indziej usuwa obszar."
+
+msgid "Pick the fill color from the page"
+msgstr "Pobierz kolor wypełnienia ze strony"
+
+msgid "Fill with white"
+msgstr "Wypełnij bielą"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Kliknij stronę, aby pobrać kolor wypełnienia (Esc anuluje)"

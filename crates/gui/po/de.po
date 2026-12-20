@@ -1301,3 +1301,12 @@ msgstr "Halten Sie Ctrl gedrückt und ziehen Sie auf der Seite, um ein Rechteck 
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Ziehen Sie die Ecken eines Bereichs, um sie zu verschieben; Ctrl und ein Klick auf eine Seite fügt eine Ecke hinzu, ein Rechtsklick auf eine Ecke entfernt sie, anderswo den Bereich."
+
+msgid "Pick the fill color from the page"
+msgstr "Füllfarbe von der Seite aufnehmen"
+
+msgid "Fill with white"
+msgstr "Mit Weiß füllen"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Klicken Sie auf die Seite, um die Füllfarbe aufzunehmen (Esc bricht ab)"

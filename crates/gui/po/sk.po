@@ -1320,3 +1320,12 @@ msgstr "Podržte Ctrl a ťahajte po strane na pridanie obdĺžnika, alebo klikaj
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Ťahajte rohy oblasti na ich presun; Ctrl a kliknutie na stranu pridá roh, pravé kliknutie na roh ho odstráni, inde odstráni oblasť."
+
+msgid "Pick the fill color from the page"
+msgstr "Nabrať farbu výplne zo strany"
+
+msgid "Fill with white"
+msgstr "Vyplniť bielou"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Kliknite na stranu na nabratie farby výplne (Esc zruší)"

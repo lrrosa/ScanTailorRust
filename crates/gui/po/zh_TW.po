@@ -1278,3 +1278,12 @@ msgstr "按住 Ctrl 在頁面上拖曳可新增矩形，或點選其各角新增
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "拖曳區域的角以移動它們；按住 Ctrl 點選邊可新增角，右鍵點選角可刪除它，在其他位置則刪除該區域。"
+
+msgid "Pick the fill color from the page"
+msgstr "從頁面擷取填色"
+
+msgid "Fill with white"
+msgstr "填滿白色"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "點選頁面以擷取填色（Esc 取消）"

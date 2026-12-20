@@ -14,8 +14,8 @@ use scantailor_core::stages::color::PageColors;
 use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
     AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
-    OrientationSource, OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, PdfReport,
-    PictureShape, ProcessingOptions, Project, SplitLayout, SubPage,
+    OrientationSource, OutputImage, OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan,
+    PdfReport, PictureShape, ProcessingOptions, Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +99,8 @@ pub struct Preview {
     /// Key of the shown texture (render job and source).
     key: u64,
     pub tex: Option<Tex>,
+    /// The pixels of the shown texture.
+    pub image: Option<Arc<OutputImage>>,
     /// Resolution of the shown texture.
     pub dpi: u32,
     /// Highest resolution asked for this page so far; zooming out does not lower it.
@@ -175,6 +177,8 @@ pub struct Live {
     pub zone_drag: Option<ZoneDrag>,
     /// A polygon being drawn with clicks: its page and its corners in deskewed page pixels.
     pub polygon: Option<(PageId, Vec<scantailor_core::imageproc::PointF>)>,
+    /// The fill zone of a page whose color the next click on the page picks.
+    pub eyedropper: Option<(PageId, usize)>,
     /// A zone being drawn: its corners in deskewed page pixels.
     pub fill: Option<(
         PageId,
@@ -446,6 +450,7 @@ impl Doc {
         self.live.fill = None;
         self.live.zone_drag = None;
         self.live.polygon = None;
+        self.live.eyedropper = None;
         self.live.curve_drag = None;
         let options = s.options;
         self.set_options(|o| *o = options);
@@ -960,6 +965,7 @@ impl Doc {
                 id,
                 key: 0,
                 tex: None,
+                image: None,
                 dpi: 0,
                 dpi_floor: 0,
                 pending: None,
@@ -1127,6 +1133,7 @@ impl Doc {
                         p.key = key;
                         p.dpi = p.dpi_floor;
                         p.tex = Some(rendered.tex);
+                        p.image = Some(rendered.image);
                         p.error = None;
                         p.colors = rendered.colors;
                         p.curves = rendered.curves;

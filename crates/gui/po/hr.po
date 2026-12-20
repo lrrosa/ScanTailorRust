@@ -1319,3 +1319,12 @@ msgstr "Držite Ctrl i povucite po stranici za dodavanje pravokutnika, ili klikn
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Povucite kutove područja da ih pomaknete; Ctrl i klik na stranicu dodaje kut, desni klik na kut ga uklanja, drugdje uklanja područje."
+
+msgid "Pick the fill color from the page"
+msgstr "Uzmi boju ispune sa stranice"
+
+msgid "Fill with white"
+msgstr "Ispuni bijelom"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Kliknite stranicu da uzmete boju ispune (Esc odustaje)"

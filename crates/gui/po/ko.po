@@ -1278,3 +1278,12 @@ msgstr "Ctrl을 누른 채 페이지 위를 드래그하면 사각형을, 모서
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "영역의 모서리를 드래그해 옮깁니다. Ctrl을 누르고 변을 클릭하면 모서리를 추가하고, 모서리를 오른쪽 클릭하면 지우며, 다른 곳은 영역을 지웁니다."
+
+msgid "Pick the fill color from the page"
+msgstr "페이지에서 채우기 색 가져오기"
+
+msgid "Fill with white"
+msgstr "흰색으로 채우기"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "페이지를 클릭해 채우기 색을 가져옵니다 (Esc로 취소)"

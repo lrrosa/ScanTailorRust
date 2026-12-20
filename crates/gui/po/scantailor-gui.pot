@@ -814,11 +814,23 @@ msgid "Rendering…"
 msgstr ""
 
 #: interact.rs
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr ""
+
+#: interact.rs
 msgid "Right click to remove this area"
 msgstr ""
 
 #: interact.rs
 msgid "Remove this area"
+msgstr ""
+
+#: interact.rs
+msgid "Pick the fill color from the page"
+msgstr ""
+
+#: interact.rs
+msgid "Fill with white"
 msgstr ""
 
 #: main.rs

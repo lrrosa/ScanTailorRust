@@ -10,7 +10,9 @@ use scantailor_core::imageproc::dewarp::model::Curve;
 use scantailor_core::imageproc::dewarp::surface::{CylindricalSurfaceDewarper, State};
 use scantailor_core::imageproc::{PointF, RectF};
 use scantailor_core::project::{FillZone, PictureZone};
-use scantailor_core::{CutLine, DewarpCurves, DewarpMode, PageId, PictureZoneKind, SplitLayout};
+use scantailor_core::{
+    CutLine, DewarpCurves, DewarpMode, OutputImage, PageId, PictureZoneKind, SplitLayout,
+};
 
 use crate::doc::{Doc, ZoneTool};
 use crate::i18n::{self, tr};
@@ -690,6 +692,83 @@ fn curves_editor(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene,
     }
 }
 
+/// Picks the fill color of fill zone `n` of the current page from the page shown in `shown`
+/// (the preview): where the next click is, or nothing with Esc.
+fn pick_fill_color(
+    ui: &Ui,
+    doc: &mut Doc,
+    n: usize,
+    painter: &egui::Painter,
+    shown: Rect,
+    viewport: Rect,
+) {
+    let id = doc.current;
+    badge(
+        painter,
+        viewport,
+        tr!("Click the page to pick the fill color (Esc cancels)"),
+    );
+    let (clicked, pos) = ui.input(|i| (i.pointer.primary_clicked(), i.pointer.interact_pos()));
+    if pos.is_some_and(|p| shown.contains(p)) {
+        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+    }
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        doc.live.eyedropper = None;
+        return;
+    }
+    let Some(pos) = pos.filter(|p| clicked && shown.contains(*p)) else {
+        return;
+    };
+    let Some((image, dpi)) = doc
+        .preview
+        .as_ref()
+        .filter(|p| p.id == id)
+        .and_then(|p| Some((p.image.clone()?, p.dpi)))
+    else {
+        return;
+    };
+    let (w, h) = image.size();
+    let uv = (pos - shown.min) / shown.size();
+    let x = ((uv.x * w as f32) as u32).min(w.saturating_sub(1));
+    let y = ((uv.y * h as f32) as u32).min(h.saturating_sub(1));
+    // Half a millimeter around.
+    let color = color_near(&image, x, y, (dpi / 50).max(1));
+    doc.live.eyedropper = None;
+    doc.update_page(id, |o| {
+        if let Some(z) = o.fill_zones.get_mut(n) {
+            z.color = color;
+        }
+    });
+}
+
+/// The color of `image` around `(x, y)`: the median of each channel within `radius` pixels, so
+/// that a speck or a letter's edge does not change it.
+fn color_near(image: &OutputImage, x: u32, y: u32, radius: u32) -> [u8; 3] {
+    let (w, h) = image.size();
+    if w == 0 || h == 0 {
+        return FillZone::WHITE;
+    }
+    let (x0, y0) = (x.saturating_sub(radius), y.saturating_sub(radius));
+    let (x1, y1) = ((x + radius).min(w - 1), (y + radius).min(h - 1));
+    let mut channels: [Vec<u8>; 3] = Default::default();
+    for yy in y0..=y1 {
+        for xx in x0..=x1 {
+            let c = match image {
+                OutputImage::Rgb(i) => i.get(xx, yy),
+                OutputImage::Gray(i) => [i.get(xx, yy); 3],
+                OutputImage::Bilevel(i) => [if i.get(xx, yy) { 0 } else { 255 }; 3],
+            };
+            for (v, ch) in c.into_iter().zip(&mut channels) {
+                ch.push(v);
+            }
+        }
+    }
+    channels.map(|mut ch| {
+        ch.sort_unstable();
+        ch[ch.len() / 2]
+    })
+}
+
 /// The distance from `p` to the segment from `a` to `b`, in screen points.
 fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let ab = b - a;
@@ -755,6 +834,22 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
     {
         z.2 = moved.clone();
     }
+    // The fill color of a zone picked from the page: the next click.
+    if let Some((page, n)) = doc.live.eyedropper {
+        if page == id {
+            for (_, _, polygon, color) in &all {
+                let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
+                painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, *color)));
+            }
+            let shown = Rect::from_two_pos(
+                to_screen(ox, oy),
+                to_screen(ox + plan.page_rect.w, oy + plan.page_rect.h),
+            );
+            pick_fill_color(ui, doc, n, painter, shown, viewport);
+            return;
+        }
+        doc.live.eyedropper = None;
+    }
     let (command, hover, origin) = ui.input(|i| {
         (
             i.modifiers.command,
@@ -763,6 +858,8 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
         )
     });
     let mut remove = None;
+    let mut pick = None;
+    let mut whiten = None;
     let mut changed: Option<(bool, usize, Vec<[f64; 2]>)> = None;
     let mut drag = None;
     let mut released = false;
@@ -785,6 +882,23 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             if ui.button(tr!("Remove this area")).clicked() {
                 remove = Some((fill, n));
                 ui.close();
+            }
+            if fill {
+                if ui
+                    .button(tr!("Pick the fill color from the page"))
+                    .clicked()
+                {
+                    pick = Some(n);
+                    ui.close();
+                }
+                let white = po
+                    .fill_zones
+                    .get(n)
+                    .is_none_or(|z| z.color == FillZone::WHITE);
+                if !white && ui.button(tr!("Fill with white")).clicked() {
+                    whiten = Some(n);
+                    ui.close();
+                }
             }
         });
         // Its corners, near the pointer or while one is dragged.
@@ -922,6 +1036,17 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
                     PictureZoneKind::Picture
                 },
             }),
+        });
+    }
+    if let Some(n) = pick {
+        doc.live.eyedropper = Some((id, n));
+        doc.live.polygon = None;
+    }
+    if let Some(n) = whiten {
+        doc.update_page(id, |o| {
+            if let Some(z) = o.fill_zones.get_mut(n) {
+                z.color = FillZone::WHITE;
+            }
         });
     }
     if let Some((fill, n)) = remove {
@@ -1433,6 +1558,96 @@ mod tests {
         );
         assert!(f.doc.live.polygon.is_none());
         assert_eq!(f.doc.project.page_overrides(id).fill_zones.len(), 1);
+    }
+
+    #[test]
+    fn the_color_near_a_point_leaves_out_specks() {
+        let mut img = scantailor_core::imageproc::RgbImage::filled(20, 20, [200, 180, 150]);
+        for (x, y) in [(10, 10), (11, 10), (10, 11)] {
+            let i = (y * 20 + x) * 3;
+            img.data_mut()[i..i + 3].copy_from_slice(&[0, 0, 0]);
+        }
+        let img = OutputImage::Rgb(img);
+        assert_eq!(color_near(&img, 10, 10, 2), [200, 180, 150]);
+        // At the edge of the image.
+        assert_eq!(color_near(&img, 0, 19, 3), [200, 180, 150]);
+    }
+
+    #[test]
+    fn the_fill_color_is_picked_from_the_page() {
+        let mut f = fixture("eyedropper");
+        let id = f.doc.current;
+        f.doc
+            .set_options(|o| o.output.color_mode = scantailor_core::ColorMode::ColorGrayscale);
+        let plan = f.doc.plan(id).expect("a plan");
+        let r = plan.page_rect;
+        f.doc.update_page(id, |o| {
+            o.fill_zones.push(FillZone::rect(
+                [r.x + r.w * 0.1, r.y + r.h * 0.1, r.w * 0.1, r.h * 0.1],
+                FillZone::WHITE,
+            ))
+        });
+        // The preview of the page.
+        let started = std::time::Instant::now();
+        loop {
+            f.frame(Stage::Output, vec![]);
+            for reply in f.workers.poll() {
+                assert!(f.doc.on_reply(reply).is_none());
+            }
+            if f.doc
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.image.is_some() && !p.is_pending())
+            {
+                break;
+            }
+            assert!(started.elapsed().as_secs() < 60, "no preview");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let (scene, xf) = f.shown(Stage::Output);
+        let shown = xf.rect(&scene.rect);
+        // Esc gives up.
+        f.doc.live.eyedropper = Some((id, 0));
+        f.frame(
+            Stage::Output,
+            vec![Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        assert!(f.doc.live.eyedropper.is_none());
+        // A click on a line of text, which is dark.
+        f.doc.live.eyedropper = Some((id, 0));
+        let image = f.doc.preview.as_ref().unwrap().image.clone().unwrap();
+        let (w, h) = image.size();
+        let gray = image.to_gray();
+        let (px, py) = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .min_by_key(|&(x, y)| {
+                // The darkest of the 5 x 5 boxes, not too near the edges.
+                if x < 5 || y < 5 || x + 5 > w || y + 5 > h {
+                    return u32::MAX;
+                }
+                (y - 2..=y + 2)
+                    .flat_map(|yy| (x - 2..=x + 2).map(move |xx| (xx, yy)))
+                    .map(|(xx, yy)| gray.get(xx, yy) as u32)
+                    .sum()
+            })
+            .unwrap();
+        let at = shown.min
+            + vec2(
+                (px as f32 + 0.5) / w as f32 * shown.width(),
+                (py as f32 + 0.5) / h as f32 * shown.height(),
+            );
+        click_with(&mut f, at, Modifiers::NONE);
+        assert!(f.doc.live.eyedropper.is_none());
+        let color = f.doc.project.page_overrides(id).fill_zones[0].color;
+        let dpi = f.doc.preview.as_ref().unwrap().dpi;
+        assert_eq!(color, color_near(&image, px, py, (dpi / 50).max(1)));
+        assert!(color.iter().all(|&c| c < 128), "{color:?}");
     }
 
     #[test]

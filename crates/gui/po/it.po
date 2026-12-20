@@ -1301,3 +1301,12 @@ msgstr "Tieni premuto Ctrl e trascina sulla pagina per aggiungere un rettangolo,
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Trascina gli angoli di un'area per spostarli; Ctrl e un clic su un lato aggiunge un angolo, un clic destro su un angolo lo rimuove, altrove rimuove l'area."
+
+msgid "Pick the fill color from the page"
+msgstr "Preleva il colore di riempimento dalla pagina"
+
+msgid "Fill with white"
+msgstr "Riempi di bianco"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Fai clic sulla pagina per prelevare il colore di riempimento (Esc annulla)"

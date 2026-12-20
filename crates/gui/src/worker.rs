@@ -565,6 +565,7 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             };
             RenderedPreview {
                 tex,
+                image: Arc::new(out),
                 colors: detection.map(|d| d.colors),
                 curves,
             }
@@ -581,6 +582,8 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
 /// A page rendered for the output stage.
 pub struct RenderedPreview {
     pub tex: Tex,
+    /// Its pixels, to pick colors from.
+    pub image: Arc<OutputImage>,
     /// In the automatic color mode, the colors found on the page.
     pub colors: Option<PageColors>,
     /// The curves of the dewarping, for a page rendered without it.

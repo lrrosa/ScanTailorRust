@@ -1299,3 +1299,12 @@ msgstr "Segure Ctrl e arraste sobre a página para adicionar um retângulo, ou c
 
 msgid "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, a right click on a corner removes it, elsewhere the area."
 msgstr "Arraste os cantos de uma área para movê-los; Ctrl e um clique num lado adiciona um canto, um clique com o botão direito num canto o remove, em outro lugar remove a área."
+
+msgid "Pick the fill color from the page"
+msgstr "Pegar a cor de preenchimento da página"
+
+msgid "Fill with white"
+msgstr "Preencher de branco"
+
+msgid "Click the page to pick the fill color (Esc cancels)"
+msgstr "Clique na página para pegar a cor de preenchimento (Esc cancela)"
