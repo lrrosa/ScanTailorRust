@@ -1283,3 +1283,18 @@ msgstr "Ripeti"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Annulla l'ultima modifica alle impostazioni delle pagine o alle opzioni"
+
+msgid "Find pictures by itself again"
+msgstr "Cerca di nuovo le immagini da solo"
+
+msgid "Finding the pictures…"
+msgstr "Ricerca delle immagini…"
+
+msgid "Make zones of the pictures found"
+msgstr "Crea aree dalle immagini trovate"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "Le immagini trovate in questa pagina diventano aree di immagine, da modificare o rimuovere, e la pagina smette di cercare immagini da sola."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Questa pagina cerca di nuovo le immagini, oltre alle sue aree, come dice l'opzione di tutte le pagine."

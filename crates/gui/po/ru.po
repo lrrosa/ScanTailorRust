@@ -1302,3 +1302,18 @@ msgstr "Повторить"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Отменяет последнее изменение настроек страниц или параметров"
+
+msgid "Find pictures by itself again"
+msgstr "Снова искать изображения автоматически"
+
+msgid "Finding the pictures…"
+msgstr "Поиск изображений…"
+
+msgid "Make zones of the pictures found"
+msgstr "Сделать области из найденных изображений"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "Найденные на этой странице изображения становятся областями изображений, которые можно изменить или удалить, и страница перестаёт сама искать изображения."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Эта страница снова ищет изображения, помимо своих областей, как указывает параметр всех страниц."

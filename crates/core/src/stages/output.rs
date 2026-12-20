@@ -189,6 +189,51 @@ pub fn render_with_colors(
     (image, detection)
 }
 
+/// The pictures the mixed mode finds on the page of `job` by itself, without its picture zones
+/// and its dewarping: boxes for [`PictureShape::Rectangular`], else their outlines, as polygons
+/// in output pixels. To make zones of them, which can be edited.
+pub fn found_pictures(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+    shape: PictureShape,
+    higher_sensitivity: bool,
+) -> Vec<Vec<PointF>> {
+    let (w, h) = (job.size.0.max(1), job.size.1.max(1));
+    let Some(content) = job
+        .content
+        .map(|r| r.intersect(&Rect::of_size(w, h)))
+        .filter(|r| !r.is_empty())
+    else {
+        return Vec::new();
+    };
+    let inv = job.orig_to_out.inverse().unwrap_or(Affine2::IDENTITY);
+    let (_, mut gray) = bw_page(accel, src, job, &inv, content, None);
+    whiten_outside_gray(&mut gray, Some(content));
+    let mut mask = pictures::picture_mask(&gray, job.dpi, higher_sensitivity);
+    drop(gray);
+    let mut inside = BinaryImage::new(w, h);
+    inside.fill_rect(content, BWColor::Black);
+    mask.and_assign(&inside);
+    match shape {
+        PictureShape::Rectangular => pictures::rect_areas(&mask)
+            .into_iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| {
+                let r = r.to_f();
+                vec![
+                    PointF::new(r.x, r.y),
+                    PointF::new(r.right(), r.y),
+                    PointF::new(r.right(), r.bottom()),
+                    PointF::new(r.x, r.bottom()),
+                ]
+            })
+            .collect(),
+        // Cells of about half a millimeter.
+        _ => pictures::outlines(&mask, (job.dpi.0.max(job.dpi.1) / 50).max(1)),
+    }
+}
+
 /// The curves the dewarping of `job` straightens (original image pixels), to set them by hand:
 /// those of the page in the manual mode, else points along those it finds, or the top and the
 /// bottom of the content box when it finds none. `None` without a dewarping or content.
@@ -1113,6 +1158,40 @@ mod tests {
         };
         assert!(same_in(&g, &tone, Rect::new(430, 260, 80, 180)));
         assert!(matches!(g.get(350, 300), 0 | 255));
+    }
+
+    #[test]
+    fn the_pictures_found_can_be_made_zones() {
+        let src = mixed_page();
+        let accel = Accelerator::cpu();
+        let j = job(&src, ColorMode::Mixed, false);
+        for shape in [PictureShape::Free, PictureShape::Rectangular] {
+            let found = found_pictures(&accel, &src, &j, shape, false);
+            assert_eq!(found.len(), 1, "{shape:?} {found:?}");
+            let b = scantailor_imageproc::RectF::bounding(&found[0]);
+            let p = PHOTO.to_f();
+            // Around the photograph, as the mask of the mixed mode has it.
+            let covers = b.x <= p.x + 8.0
+                && b.y <= p.y + 8.0
+                && b.right() >= p.right() - 8.0
+                && b.bottom() >= p.bottom() - 8.0;
+            assert!(
+                covers && b.w < p.w * 1.5 && b.h < p.h * 1.5,
+                "{shape:?} {b:?} {p:?}"
+            );
+        }
+        // Made zones with the detection off, the page comes out as with the detection.
+        let found = found_pictures(&accel, &src, &j, PictureShape::Rectangular, false);
+        let mut zoned = j.clone();
+        zoned.pictures = Some(PictureJob {
+            shape: PictureShape::Off,
+            higher_sensitivity: false,
+            zones: found
+                .into_iter()
+                .map(|p| (p, PictureZoneKind::Picture))
+                .collect(),
+        });
+        assert_ne!(render(&accel, &src, &zoned).kind(), "bilevel");
     }
 
     #[test]

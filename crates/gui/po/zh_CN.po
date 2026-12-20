@@ -1260,3 +1260,18 @@ msgstr "重做"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "撤销对页面设置或选项的最后一次更改"
+
+msgid "Find pictures by itself again"
+msgstr "重新自动查找图片"
+
+msgid "Finding the pictures…"
+msgstr "正在查找图片…"
+
+msgid "Make zones of the pictures found"
+msgstr "将找到的图片变为区域"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "此页面上找到的图片将成为可修改或删除的图片区域，页面不再自行查找图片。"
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "此页面按所有页面的选项，在其区域之外重新查找图片。"

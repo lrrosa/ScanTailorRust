@@ -1284,3 +1284,18 @@ msgstr "Rétablir"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Annule la dernière modification des réglages des pages ou des options"
+
+msgid "Find pictures by itself again"
+msgstr "Rechercher de nouveau les images automatiquement"
+
+msgid "Finding the pictures…"
+msgstr "Recherche des images…"
+
+msgid "Make zones of the pictures found"
+msgstr "Faire des zones des images trouvées"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "Les images trouvées sur cette page deviennent des zones d'image, modifiables ou supprimables, et la page cesse de chercher des images d'elle-même."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Cette page cherche de nouveau des images, en plus de ses zones, comme le dit l'option de toutes les pages."

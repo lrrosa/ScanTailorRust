@@ -1165,6 +1165,30 @@ mod tests {
     }
 
     #[test]
+    fn the_pictures_found_become_zones() {
+        let mut f = fixture("found");
+        let id = f.doc.current;
+        f.doc
+            .set_options(|o| o.output.color_mode = scantailor_core::ColorMode::Mixed);
+        f.doc.skip_frames(2);
+        f.doc.find_pictures(&f.workers, id);
+        let started = std::time::Instant::now();
+        while f.doc.finding_pictures.contains(&id) {
+            assert!(started.elapsed().as_secs() < 60, "no reply");
+            for r in f.workers.poll() {
+                assert!(f.doc.on_reply(r).is_none());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let o = f.doc.project.page_overrides(id);
+        assert_eq!(o.picture_shape, Some(scantailor_core::PictureShape::Off));
+        assert!(o.picture_zones.iter().all(|z| z.is_valid()));
+        // One step of undo.
+        f.doc.undo();
+        assert_eq!(f.doc.project.page_overrides(id), Default::default());
+    }
+
+    #[test]
     fn edits_are_undone_and_redone() {
         let mut f = fixture("undo");
         let id = f.doc.current;

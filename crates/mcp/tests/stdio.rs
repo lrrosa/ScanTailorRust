@@ -361,6 +361,18 @@ fn session() {
     let page = s.call_json("set_page", json!({"page": "0L", "fill_zones": null}));
     assert!(page["overrides"].get("fill_zones").is_none(), "{page}");
 
+    // The pictures found made zones: the page stops finding them by itself, until told to.
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "color_mode": "mixed", "zones_from_pictures": true}),
+    );
+    assert_eq!(page["overrides"]["picture_shape"], "off", "{page}");
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "color_mode": null, "picture_shape": null, "picture_zones": null}),
+    );
+    assert!(page["overrides"].get("picture_shape").is_none(), "{page}");
+
     let file = tmp.0.join("project.json");
     s.call_json("save_project", json!({"path": file}));
     let reopened = s.call_json("open_project", json!({"path": file}));

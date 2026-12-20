@@ -623,6 +623,7 @@ impl App {
         };
         match action {
             Action::WriteAll => doc.start_batch(&self.workers, BatchPages::All, self.jobs),
+            Action::FindPictures(id) => doc.find_pictures(&self.workers, id),
             Action::WriteChanged => {
                 // The pages of the images not analyzed yet are found by the batch.
                 if doc.project.unanalyzed().is_empty() && doc.changed_pages().is_empty() {

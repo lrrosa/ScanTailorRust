@@ -472,14 +472,16 @@ right in pixels of the original image that the curves pass through), `fill_zones
 with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
 color is left out, in pixels of the deskewed page like `content_box`) and `picture_zones` (areas
 of a [mixed page](#mixed-pages-and-picture-zones) kept as pictures or written in black and
-white: `{"polygon": [[x, y], ...], "kind": "text"}`, a picture when the kind is left out). A project that uses
+white: `{"polygon": [[x, y], ...], "kind": "text"}`, a picture when the kind is left out), with
+`picture_shape` (the pictures this page finds by itself, as the option) and `zones_from_pictures`
+(the pictures found made zones, [below](#mixed-pages-and-picture-zones)). A project that uses
 `full_page`, `match_layout` or `normalize_illumination` on a page is saved as version 4, which
 earlier versions refuse to open, as they would drop these settings; one with
 [output filters](#output-filters) that are on (`options.output.filters`:
 `[{"filter": "knn", "coef": 0.5, "size": 7}, ...]`) as version 5; one that
 [dewarps](#dewarping) pages (`options.output.dewarping` and `depth_perception`, or `dewarping` on
-a page) as version 6; one with picture zones, or another `options.output.picture_shape` or
-`higher_picture_sensitivity`, as version 7; one with colored text or posterizing
+a page) as version 6; one with picture zones, another `options.output.picture_shape` (or a
+`picture_shape` of its own on a page) or `higher_picture_sensitivity`, as version 7; one with colored text or posterizing
 (`options.output.text_color`, `text_colors`, `posterize`) as version 8; one with an `auto`
 alignment or `options.page_layout.auto_margins` as version 9; one with the `marginal` or
 `manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10.
@@ -651,8 +653,7 @@ Not ported yet:
 - the text mask estimated before the content detection (`--content-text` of upstream's CLI):
   the blocks of content stand for the text;
 - fill zones and picture zones drawn as polygons in the GUI (it draws rectangles; polygons come
-  from the project file or the MCP server), the automatic picture zones shown in the GUI to be
-  edited, and fill colors picked from the page;
+  from the project file or the MCP server), and fill colors picked from the page;
 - `--start-filter` / `--end-filter`.
 
 Differences:
@@ -932,6 +933,13 @@ the fill zones, with Ctrl and a drag, after choosing what a drag adds in the out
 (magenta outlines for pictures, orange for text); in the MCP server they are `set_page`'s
 `picture_zones` and `add_picture_zones`. In the pictures, black and white are made 1 and 254
 (`reserveBlackAndWhite`), so that the pure black and white of the page are its text and paper.
+
+The pictures found on a page can be made zones, to be edited as ScanTailor's picture zones are:
+Make zones of the pictures found, in the output panel of a mixed page (`set_page`'s
+`zones_from_pictures` in the MCP server), adds them to the page's picture zones (the box of each
+with the `rectangular` shape, else its outline as a polygon, to within a millimeter or so)
+and stops the page finding pictures by itself (its own `picture_shape`, `off`), so that only its
+zones count; Find pictures by itself again brings back the option of all pages.
 
 Unlike ScanTailor, a mixed page on which no picture is found is written in black and white, as a
 bilevel file, which is smaller and goes in a PDF as [JBIG2](#lossless-jbig2); one with pictures

@@ -20,6 +20,7 @@ use scantailor_core::imageproc::Affine2;
 use scantailor_core::imageproc::scale::scale_to_gray;
 use scantailor_core::io::{InputImage, OutputImage, SourceImage};
 use scantailor_core::pdf::write::Cancelled;
+use scantailor_core::project::PictureZone;
 use scantailor_core::stages::color::PageColors;
 use scantailor_core::stages::output::{self, RenderJob};
 use scantailor_core::{
@@ -124,6 +125,16 @@ pub struct PreviewRequest {
 enum Request {
     Image(ImageRequest),
     Preview(Box<PreviewRequest>),
+    Pictures(Box<PicturesRequest>),
+}
+
+/// The pictures of a page to make zones of ([`Project::found_picture_zones`]).
+pub struct PicturesRequest {
+    pub epoch: u64,
+    pub id: PageId,
+    pub input: InputImage,
+    pub project: Arc<Project>,
+    pub plan: PagePlan,
 }
 
 pub enum Reply {
@@ -148,6 +159,12 @@ pub enum Reply {
     Batch {
         epoch: u64,
         event: BatchEvent,
+    },
+    /// The pictures found on a page, as zones.
+    Pictures {
+        epoch: u64,
+        id: PageId,
+        result: Result<Vec<PictureZone>, String>,
     },
 }
 
@@ -300,6 +317,18 @@ impl Workers {
     }
 
     /// Queues an output preview, replacing any other one still queued.
+    pub fn submit_pictures(&self, req: PicturesRequest) {
+        let mut q = self.shared.queue.lock().unwrap();
+        q.seq += 1;
+        let seq = q.seq;
+        q.items.push(Queued {
+            prio: 0,
+            seq,
+            req: Request::Pictures(Box::new(req)),
+        });
+        self.shared.cv.notify_one();
+    }
+
     pub fn submit_preview(&self, req: PreviewRequest) {
         let mut q = self.shared.queue.lock().unwrap();
         q.items.retain(|it| !matches!(it.req, Request::Preview(_)));
@@ -376,6 +405,16 @@ fn worker_loop(shared: &Shared, tx: &Sender<Reply>) {
                     error: Some(tr!("internal error (see the log)").into()),
                 };
                 catch_unwind(AssertUnwindSafe(|| run_image(shared, r))).unwrap_or(fallback)
+            }
+            Request::Pictures(r) => {
+                let (epoch, id) = (r.epoch, r.id);
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    source(shared, &r.input)
+                        .and_then(|src| r.project.found_picture_zones(&shared.accel, &r.plan, &src))
+                        .map_err(|e| format!("{e:#}"))
+                }))
+                .unwrap_or_else(|_| Err(tr!("internal error (see the log)").into()));
+                Reply::Pictures { epoch, id, result }
             }
             Request::Preview(r) => {
                 let (epoch, id, key) = (r.epoch, r.id, r.key);

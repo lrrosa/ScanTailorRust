@@ -178,7 +178,8 @@ number) rather than guessing a new box;
 - rotation: the deskew angle in degrees clockwise, 0 for none;
 - fill_zones: white (or another color) over stains, punch holes and stamps;
 - picture_zones: on a mixed page, a picture the detection missed or cut (kind picture), or \
-text it took for a picture (kind text);
+text it took for a picture (kind text); zones_from_pictures: true makes zones of the pictures \
+found, to correct them one by one;
 - set_image for an image's orientation, layout or split line.
 When many pages share the same mistake, change a project option with set_options instead \
 (content.detection cautious, normal or aggressive; layout; deskew.max_angle), before the \

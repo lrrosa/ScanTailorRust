@@ -1302,3 +1302,18 @@ msgstr "Znova"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Vráti poslednú zmenu nastavení strán alebo volieb"
+
+msgid "Find pictures by itself again"
+msgstr "Znova hľadať obrázky automaticky"
+
+msgid "Finding the pictures…"
+msgstr "Hľadanie obrázkov…"
+
+msgid "Make zones of the pictures found"
+msgstr "Urobiť z nájdených obrázkov oblasti"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "Obrázky nájdené na tejto strane sa stanú oblasťami obrázkov, ktoré možno zmeniť alebo odstrániť, a strana prestane sama hľadať obrázky."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Táto strana znova hľadá obrázky, okrem svojich oblastí, ako hovorí voľba všetkých strán."

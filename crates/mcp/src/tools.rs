@@ -544,6 +544,19 @@ fn page_settings() -> Value {
                 background (from the edges of its paper), manual by dewarp_curves; off leaves \
                 the page as it is. null: the option."
         },
+        "picture_shape": {
+            "enum": ["free", "rectangular", "off", null],
+            "description": "The pictures this page finds by itself in the mixed mode, as the \
+                option output.picture_shape; off once they are made zones. null: the option."
+        },
+        "zones_from_pictures": {
+            "type": "boolean",
+            "description": "true: the pictures the mixed mode finds on this page (with the \
+                shape and the sensitivity of the options) are added to its picture_zones, as \
+                polygons that can then be changed, and picture_shape is set off, so that only \
+                the zones count. Look at them with get_page; preview_page shows the result. \
+                set_page only (set_pages ignores it)."
+        },
         "dewarp_curves": {
             "type": ["object", "null"],
             "properties": {

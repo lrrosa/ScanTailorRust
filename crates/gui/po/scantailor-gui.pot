@@ -1400,6 +1400,26 @@ msgid "Remove the areas of this page"
 msgstr ""
 
 #: panels.rs
+msgid "Finding the pictures…"
+msgstr ""
+
+#: panels.rs
+msgid "Find pictures by itself again"
+msgstr ""
+
+#: panels.rs
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr ""
+
+#: panels.rs
+msgid "Make zones of the pictures found"
+msgstr ""
+
+#: panels.rs
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr ""
+
+#: panels.rs
 msgid "Resolution:"
 msgstr ""
 

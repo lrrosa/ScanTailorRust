@@ -15,7 +15,7 @@ use scantailor_core::{
     Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
     DEPTH_PERCEPTION_RANGE, DewarpCurves, Filter, ImageOverrides, OrientationSource, OutputFiles,
     PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression,
-    PdfStep, PictureZoneKind, ProcessingOptions, Project, SplitLayout, ocr, preview,
+    PdfStep, PictureShape, PictureZoneKind, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -437,9 +437,19 @@ impl Server {
         self.ensure_analyzed(id.image)?;
         let p = project_mut(&mut self.project)?;
         p.page_analysis(id)?;
-        let o = page_settings(a, p.page_overrides(id))?;
-        p.set_page_overrides(id, o)?;
+        let mut o = page_settings(a, p.page_overrides(id))?;
+        p.set_page_overrides(id, o.clone())?;
         let reanalyzed = p.images[id.image].analysis.is_none();
+        if a.get::<bool>("zones_from_pictures")?.unwrap_or(false) {
+            self.ensure_analyzed(id.image)?;
+            let p = project(&self.project)?;
+            let plan = p.plan_for(id)?;
+            let src = self.cache.get(&p.images[id.image].input())?;
+            let zones = p.found_picture_zones(&self.accel, &plan, &src)?;
+            o.picture_zones.extend(zones);
+            o.picture_shape = Some(PictureShape::Off);
+            project_mut(&mut self.project)?.set_page_overrides(id, o)?;
+        }
         self.dirty = true;
         self.ensure_analyzed(id.image)?;
         let mut v = self.page_details(id)?;
@@ -1116,6 +1126,9 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             .map(|(n, z)| picture_zone(z).with_context(|| format!("picture_zones[{n}]")))
             .collect::<Result<_>>()?;
     }
+    if a.has("picture_shape") {
+        o.picture_shape = a.get("picture_shape")?;
+    }
     if a.has("dewarp_curves") {
         let curves: Option<DewarpCurves> = a.get("dewarp_curves")?;
         if let Some(c) = &curves {
@@ -1627,7 +1640,7 @@ impl SourceCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scantailor_core::{DewarpMode, PictureShape, TextColor};
+    use scantailor_core::{DewarpMode, TextColor};
 
     #[test]
     fn options_patch() {

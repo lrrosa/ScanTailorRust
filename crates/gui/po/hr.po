@@ -1301,3 +1301,18 @@ msgstr "Ponovi"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Poništava zadnju promjenu postavki stranica ili mogućnosti"
+
+msgid "Find pictures by itself again"
+msgstr "Ponovno samostalno traži slike"
+
+msgid "Finding the pictures…"
+msgstr "Traženje slika…"
+
+msgid "Make zones of the pictures found"
+msgstr "Pretvori pronađene slike u područja"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "Slike pronađene na ovoj stranici postaju područja slika, koja se mogu mijenjati ili ukloniti, a stranica prestaje sama tražiti slike."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Ova stranica ponovno traži slike, osim svojih područja, kako kaže mogućnost svih stranica."

@@ -1301,3 +1301,18 @@ msgstr "Znovu"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Vrátí poslední změnu nastavení stran nebo voleb"
+
+msgid "Find pictures by itself again"
+msgstr "Znovu hledat obrázky automaticky"
+
+msgid "Finding the pictures…"
+msgstr "Hledání obrázků…"
+
+msgid "Make zones of the pictures found"
+msgstr "Udělat z nalezených obrázků oblasti"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "Obrázky nalezené na této straně se stanou oblastmi obrázků, které lze změnit nebo odstranit, a strana přestane sama hledat obrázky."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Tato strana znovu hledá obrázky, kromě svých oblastí, jak říká volba všech stran."

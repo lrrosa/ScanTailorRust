@@ -1281,3 +1281,18 @@ msgstr "Refazer"
 
 msgid "Takes back the latest change of the settings of the pages or of the options"
 msgstr "Desfaz a última mudança nas configurações das páginas ou nas opções"
+
+msgid "Find pictures by itself again"
+msgstr "Voltar a procurar imagens sozinho"
+
+msgid "Finding the pictures…"
+msgstr "Procurando as imagens…"
+
+msgid "Make zones of the pictures found"
+msgstr "Transformar as imagens encontradas em áreas"
+
+msgid "The pictures found on this page become picture zones, to be changed or removed, and the page stops looking for pictures by itself."
+msgstr "As imagens encontradas nesta página viram áreas de imagem, que podem ser mudadas ou removidas, e a página deixa de procurar imagens sozinha."
+
+msgid "This page looks for pictures again, besides its zones, as the option of all pages says."
+msgstr "Esta página volta a procurar imagens, além das suas áreas, como diz a opção de todas as páginas."

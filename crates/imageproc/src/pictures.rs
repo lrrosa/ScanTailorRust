@@ -9,7 +9,7 @@
 
 use crate::binary::{BWColor, BinaryImage, Connectivity};
 use crate::conncomp::find_components;
-use crate::geom::Rect;
+use crate::geom::{PointF, Rect};
 use crate::gray::GrayImage;
 use crate::morphology::{dilate_gray, erode_gray};
 use crate::scale::scale_to_gray;
@@ -177,9 +177,229 @@ pub fn rectangular(mask: &BinaryImage) -> BinaryImage {
     out
 }
 
+/// The outlines of the pictures of `mask` (black), each a polygon, looked at in cells of
+/// `cell` x `cell` pixels (a cell is in a picture when half of it is): the pictures made zones
+/// that can be edited. The outline goes through the middles of the outer cells of a picture,
+/// simplified to within a cell and a half; a picture of one or two cells is its box.
+pub fn outlines(mask: &BinaryImage, cell: u32) -> Vec<Vec<PointF>> {
+    let cell = cell.max(1);
+    let (w, h) = (mask.width(), mask.height());
+    let (gw, gh) = (w.div_ceil(cell) as i32, h.div_ceil(cell) as i32);
+    if gw == 0 || gh == 0 {
+        return Vec::new();
+    }
+    let mut grid = vec![false; (gw * gh) as usize];
+    for gy in 0..gh {
+        for gx in 0..gw {
+            let (x0, y0) = (gx as u32 * cell, gy as u32 * cell);
+            let (x1, y1) = ((x0 + cell).min(w), (y0 + cell).min(h));
+            let mut black = 0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    black += mask.get(x, y) as u32;
+                }
+            }
+            grid[(gy * gw + gx) as usize] = black * 2 >= (x1 - x0) * (y1 - y0);
+        }
+    }
+    let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < gw && y < gh && grid[(y * gw + x) as usize];
+    // Clockwise from the west, y down.
+    const DIRS: [(i32, i32); 8] = [
+        (-1, 0),
+        (-1, -1),
+        (0, -1),
+        (1, -1),
+        (1, 0),
+        (1, 1),
+        (0, 1),
+        (-1, 1),
+    ];
+    let mut seen = vec![false; grid.len()];
+    let mut out = Vec::new();
+    for sy in 0..gh {
+        for sx in 0..gw {
+            let i = (sy * gw + sx) as usize;
+            if !grid[i] || seen[i] {
+                continue;
+            }
+            // The cells of the picture, and its box.
+            let (mut l, mut t, mut r, mut b) = (sx, sy, sx, sy);
+            let mut stack = vec![(sx, sy)];
+            seen[i] = true;
+            let mut cells = 0usize;
+            while let Some((x, y)) = stack.pop() {
+                cells += 1;
+                (l, t, r, b) = (l.min(x), t.min(y), r.max(x), b.max(y));
+                for (dx, dy) in DIRS {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if on(nx, ny) && !seen[(ny * gw + nx) as usize] {
+                        seen[(ny * gw + nx) as usize] = true;
+                        stack.push((nx, ny));
+                    }
+                }
+            }
+            let at = |x: i32, y: i32| {
+                PointF::new(
+                    ((x as f64 + 0.5) * cell as f64).min(w as f64),
+                    ((y as f64 + 0.5) * cell as f64).min(h as f64),
+                )
+            };
+            let boxed = || {
+                let (x0, y0) = (l as f64 * cell as f64, t as f64 * cell as f64);
+                let x1 = ((r + 1) as f64 * cell as f64).min(w as f64);
+                let y1 = ((b + 1) as f64 * cell as f64).min(h as f64);
+                vec![
+                    PointF::new(x0, y0),
+                    PointF::new(x1, y0),
+                    PointF::new(x1, y1),
+                    PointF::new(x0, y1),
+                ]
+            };
+            if cells <= 2 {
+                out.push(boxed());
+                continue;
+            }
+            // Moore-neighbor tracing from the first cell (topmost, then leftmost), which has
+            // nothing to its west; it stops on coming back to it the way it started.
+            let start = (sx, sy);
+            let first_back = (sx - 1, sy);
+            let (mut c, mut back) = (start, first_back);
+            let mut contour = vec![start];
+            let limit = 4 * cells + 16;
+            for _ in 0..limit {
+                let bd = DIRS
+                    .iter()
+                    .position(|&(dx, dy)| (c.0 + dx, c.1 + dy) == back)
+                    .unwrap_or(0);
+                let mut next = None;
+                for k in 1..=8 {
+                    let d = (bd + k) % 8;
+                    let p = (c.0 + DIRS[d].0, c.1 + DIRS[d].1);
+                    if on(p.0, p.1) {
+                        let pd = (d + 7) % 8;
+                        next = Some((p, (c.0 + DIRS[pd].0, c.1 + DIRS[pd].1)));
+                        break;
+                    }
+                }
+                let Some((p, b)) = next else { break };
+                (c, back) = (p, b);
+                if c == start && back == first_back {
+                    break;
+                }
+                if c == start {
+                    continue;
+                }
+                contour.push(c);
+            }
+            let pts: Vec<PointF> = contour.iter().map(|&(x, y)| at(x, y)).collect();
+            let simple = simplify_closed(&pts, 1.5 * cell as f64);
+            out.push(if simple.len() >= 3 { simple } else { boxed() });
+        }
+    }
+    out
+}
+
+/// A closed polygon simplified by Douglas-Peucker to within `eps`.
+fn simplify_closed(pts: &[PointF], eps: f64) -> Vec<PointF> {
+    if pts.len() < 4 {
+        return pts.to_vec();
+    }
+    // Split at the point farthest from the first.
+    let d2 = |a: PointF, b: PointF| (a.x - b.x).powi(2) + (a.y - b.y).powi(2);
+    let far = (1..pts.len())
+        .max_by(|&i, &j| d2(pts[0], pts[i]).total_cmp(&d2(pts[0], pts[j])))
+        .unwrap();
+    let mut a = simplify_open(&pts[..=far], eps);
+    let mut tail: Vec<PointF> = pts[far..].to_vec();
+    tail.push(pts[0]);
+    let b = simplify_open(&tail, eps);
+    a.pop();
+    a.extend(&b[..b.len() - 1]);
+    a
+}
+
+fn simplify_open(pts: &[PointF], eps: f64) -> Vec<PointF> {
+    if pts.len() < 3 {
+        return pts.to_vec();
+    }
+    let (a, b) = (pts[0], pts[pts.len() - 1]);
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = (dx * dx + dy * dy).sqrt();
+    let dist = |p: PointF| {
+        if len < 1e-12 {
+            ((p.x - a.x).powi(2) + (p.y - a.y).powi(2)).sqrt()
+        } else {
+            ((p.x - a.x) * dy - (p.y - a.y) * dx).abs() / len
+        }
+    };
+    let (i, d) = (1..pts.len() - 1)
+        .map(|i| (i, dist(pts[i])))
+        .max_by(|x, y| x.1.total_cmp(&y.1))
+        .unwrap();
+    if d <= eps {
+        return vec![a, b];
+    }
+    let mut left = simplify_open(&pts[..=i], eps);
+    let right = simplify_open(&pts[i..], eps);
+    left.pop();
+    left.extend(right);
+    left
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outlines_of_pictures() {
+        // A rectangle and an L, at cells of 4 pixels.
+        let mut mask = BinaryImage::new(200, 200);
+        mask.fill_rect(Rect::new(20, 20, 60, 40), BWColor::Black);
+        mask.fill_rect(Rect::new(100, 100, 80, 20), BWColor::Black);
+        mask.fill_rect(Rect::new(100, 100, 20, 80), BWColor::Black);
+        let polys = outlines(&mask, 4);
+        assert_eq!(polys.len(), 2, "{polys:?}");
+        let rect = &polys[0];
+        assert_eq!(rect.len(), 4, "{rect:?}");
+        let xs: Vec<f64> = rect.iter().map(|p| p.x).collect();
+        assert!(
+            xs.iter()
+                .all(|&x| (x - 22.0).abs() < 0.1 || (x - 78.0).abs() < 0.1),
+            "{rect:?}"
+        );
+        let l = &polys[1];
+        // Six corners, the inner one cut by a diagonal.
+        assert!((6..=7).contains(&l.len()), "{l:?}");
+        // The polygon of the L covers it: a point in each of its arms.
+        let inside = |p: PointF, poly: &[PointF]| {
+            let mut c = false;
+            for i in 0..poly.len() {
+                let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
+                {
+                    c = !c;
+                }
+            }
+            c
+        };
+        assert!(inside(PointF::new(170.0, 110.0), l));
+        assert!(inside(PointF::new(110.0, 170.0), l));
+        assert!(!inside(PointF::new(160.0, 160.0), l));
+        // A speck smaller than half a cell is none; one of a cell is its box.
+        let mut speck = BinaryImage::new(50, 50);
+        speck.fill_rect(Rect::new(10, 10, 3, 3), BWColor::Black);
+        assert!(outlines(&speck, 4).is_empty());
+        speck.fill_rect(Rect::new(8, 8, 4, 4), BWColor::Black);
+        assert_eq!(
+            outlines(&speck, 4),
+            vec![vec![
+                PointF::new(8.0, 8.0),
+                PointF::new(12.0, 8.0),
+                PointF::new(12.0, 12.0),
+                PointF::new(8.0, 12.0),
+            ]]
+        );
+    }
 
     /// A page at 300 DPI of 900 x 1200 pixels: lines of text, and a smooth photograph.
     fn page() -> GrayImage {

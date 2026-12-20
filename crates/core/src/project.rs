@@ -180,6 +180,10 @@ pub struct PageOverrides {
     /// The dewarping of this page ([`crate::params::OutputOptions::dewarping`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dewarping: Option<DewarpMode>,
+    /// The pictures found on this page in the mixed mode
+    /// ([`crate::params::OutputOptions::picture_shape`]): `off` once they are made zones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture_shape: Option<PictureShape>,
     /// The curves of this page in the manual dewarping mode, set by hand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dewarp_curves: Option<DewarpCurves>,
@@ -874,10 +878,11 @@ impl Project {
         let output = &self.options.output;
         let pictures = !output.picture_shape.is_free()
             || output.higher_picture_sensitivity
-            || self
-                .images
-                .iter()
-                .any(|i| i.pages.values().any(|o| !o.picture_zones.is_empty()));
+            || self.images.iter().any(|i| {
+                i.pages
+                    .values()
+                    .any(|o| !o.picture_zones.is_empty() || o.picture_shape.is_some())
+            });
         let dewarps = !output.dewarping.is_off()
             || output.depth_perception != DEFAULT_DEPTH_PERCEPTION
             || self
@@ -1536,6 +1541,49 @@ impl Project {
     // ---- stage 6 ------------------------------------------------------------------------
 
     /// Everything needed to render `plan`, at the output resolution or at `dpi`.
+    /// The pictures the mixed mode finds on the page of `plan` by itself (with the shape and the
+    /// sensitivity of the options, and found even where they are off), as picture zones in
+    /// deskewed page pixels, which can be edited; `src` is its image. Looked for at 300 DPI.
+    pub fn found_picture_zones(
+        &self,
+        accel: &Accelerator,
+        plan: &PagePlan,
+        src: &SourceImage,
+    ) -> Result<Vec<PictureZone>> {
+        let oo = &self.options.output;
+        let f = 300.0 / oo.dpi.max().max(1) as f64;
+        let dpi = Dpi::new(
+            ((oo.dpi.x as f64 * f).round() as u32).max(10),
+            ((oo.dpi.y as f64 * f).round() as u32).max(10),
+        );
+        let job = self.render_job(plan, Some(dpi))?;
+        let a = self.analysis(plan.id.image)?;
+        let out_to_page = Affine2::scale(
+            a.work_dpi as f64 / dpi.x as f64,
+            a.work_dpi as f64 / dpi.y as f64,
+        )
+        .then(&Affine2::translate(plan.page_rect.x, plan.page_rect.y));
+        let shape = match oo.picture_shape {
+            PictureShape::Rectangular => PictureShape::Rectangular,
+            _ => PictureShape::Free,
+        };
+        let found = output::found_pictures(accel, src, &job, shape, oo.higher_picture_sensitivity);
+        Ok(found
+            .into_iter()
+            .map(|poly| PictureZone {
+                polygon: poly
+                    .iter()
+                    .map(|&p| {
+                        let q = out_to_page.map(p);
+                        [q.x, q.y]
+                    })
+                    .collect(),
+                kind: PictureZoneKind::Picture,
+            })
+            .filter(PictureZone::is_valid)
+            .collect())
+    }
+
     pub fn render_job(&self, plan: &PagePlan, dpi: Option<Dpi>) -> Result<RenderJob> {
         let a = self.analysis(plan.id.image)?;
         let p = self.page_analysis(plan.id)?;
@@ -1581,7 +1629,7 @@ impl Project {
         // Only a page that is or may be mixed has pictures: the others keep their stamps.
         let pictures =
             matches!(color_mode, ColorMode::Mixed | ColorMode::Auto).then(|| PictureJob {
-                shape: oo.picture_shape,
+                shape: po.picture_shape.unwrap_or(oo.picture_shape),
                 higher_sensitivity: oo.higher_picture_sensitivity,
                 zones: po
                     .picture_zones

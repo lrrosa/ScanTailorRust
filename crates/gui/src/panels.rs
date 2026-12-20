@@ -27,6 +27,8 @@ pub enum Action {
     ChooseOutputDir,
     /// Put the written pages in a PDF file.
     ExportPdf,
+    /// Make zones of the pictures found on a page.
+    FindPictures(PageId),
 }
 
 const MM_PER_INCH: f64 = 25.4;
@@ -1182,6 +1184,34 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.fill_zones.clear();
             o.picture_zones.clear();
         });
+    }
+    if matches!(color, ColorMode::Mixed | ColorMode::Auto) {
+        if doc.finding_pictures.contains(&id) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr!("Finding the pictures…"));
+            });
+        } else if po.picture_shape == Some(PictureShape::Off) {
+            if ui
+                .button(tr!("Find pictures by itself again"))
+                .on_hover_text(tr!(
+                    "This page looks for pictures again, besides its zones, as the option of \
+                     all pages says."
+                ))
+                .clicked()
+            {
+                doc.update_page(id, |o| o.picture_shape = None);
+            }
+        } else if ui
+            .button(tr!("Make zones of the pictures found"))
+            .on_hover_text(tr!(
+                "The pictures found on this page become picture zones, to be changed or \
+                 removed, and the page stops looking for pictures by itself."
+            ))
+            .clicked()
+        {
+            action = Some(Action::FindPictures(id));
+        }
     }
 
     section(ui, tr!("All pages"));

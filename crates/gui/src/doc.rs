@@ -15,7 +15,7 @@ use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
     AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
     OrientationSource, OutputStatus, PageAnalysis, PageId, PageOverrides, PagePlan, PdfReport,
-    ProcessingOptions, Project, SplitLayout, SubPage,
+    PictureShape, ProcessingOptions, Project, SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +24,7 @@ use crate::stage::Stage;
 use crate::view::ViewState;
 use crate::worker::{
     self, BatchEvent, BatchPages, Generations, ImageInfo, ImageRequest, Needs, Phase,
-    PreviewRequest, Reply, Tex, Workers,
+    PicturesRequest, PreviewRequest, Reply, Tex, Workers,
 };
 
 /// View textures kept at the same time.
@@ -206,6 +206,8 @@ pub struct Doc {
     edited: Option<u64>,
     /// Settings being brought back by undo or redo, which are not edits to remember.
     restoring: bool,
+    /// Pages whose pictures are being found, to make zones of them.
+    pub finding_pictures: HashSet<PageId>,
     pub view: ViewState,
     /// The status of the output file of each page, and when it was found: the value of
     /// `changes` and of `writes`.
@@ -283,6 +285,7 @@ impl Doc {
             redo: Vec::new(),
             edited: None,
             restoring: false,
+            finding_pictures: HashSet::new(),
             view: ViewState::default(),
             statuses: None,
             writes: 0,
@@ -372,6 +375,29 @@ impl Doc {
     #[cfg(test)]
     pub fn skip_frames(&mut self, n: u64) {
         self.frame += n;
+    }
+
+    /// Later edits are a step of undo of their own, even in the next frame.
+    fn end_edit(&mut self) {
+        self.edited = None;
+    }
+
+    /// Finds the pictures of page `id`, to make zones of them (when the reply comes).
+    pub fn find_pictures(&mut self, workers: &Workers, id: PageId) {
+        let Some(plan) = self.plan(id) else {
+            return;
+        };
+        if !self.finding_pictures.insert(id) {
+            return;
+        }
+        let project = self.snapshot();
+        workers.submit_pictures(PicturesRequest {
+            epoch: self.epoch,
+            id,
+            input: self.project.images[id.image].input(),
+            project,
+            plan,
+        });
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1101,6 +1127,24 @@ impl Doc {
                         p.error = Some(e.clone());
                         Some(e)
                     }
+                }
+            }
+            Reply::Pictures { epoch, id, result } => {
+                if epoch != self.epoch {
+                    return None;
+                }
+                self.finding_pictures.remove(&id);
+                match result {
+                    Ok(zones) => {
+                        self.end_edit();
+                        // The pictures found become zones, and are not looked for any more.
+                        self.update_page(id, |o| {
+                            o.picture_zones.extend(zones);
+                            o.picture_shape = Some(PictureShape::Off);
+                        });
+                        None
+                    }
+                    Err(e) => Some(e),
                 }
             }
             Reply::Batch { epoch, event } => {
