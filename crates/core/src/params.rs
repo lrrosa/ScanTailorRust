@@ -1,7 +1,7 @@
 //! Processing options. Names and defaults follow ScanTailor Universal's command line
 //! (`scantailor-cli --help`) and settings.
 
-use scantailor_imageproc::filters::FilterSetting;
+use scantailor_imageproc::filters::{Filter, FilterSetting};
 use scantailor_imageproc::{BinarizeParams, DespeckleLevel, ThresholdMethod};
 use serde::{Deserialize, Serialize};
 
@@ -726,5 +726,142 @@ impl ProcessingOptions {
             || self.split_detection != other.split_detection
             || self.deskew != other.deskew
             || self.content.for_analysis() != other.content.for_analysis()
+    }
+
+    /// Checks the numbers that their types let through but the processing cannot take: the
+    /// resolutions (one of 0 would make images of an impossible size), the angles, the
+    /// padding and the margins, and the ranges of the output's settings. The options of
+    /// project files and of the MCP server are checked with it; the command line checks each
+    /// option as it reads it. The error names the option as the files write it.
+    pub fn check(&self) -> anyhow::Result<()> {
+        use anyhow::ensure;
+        let (low, high) = (Dpi::RANGE.start(), Dpi::RANGE.end());
+        let resolutions = [
+            ("default_input_dpi", Some(self.default_input_dpi)),
+            ("force_input_dpi", self.force_input_dpi),
+            ("output.dpi", Some(self.output.dpi)),
+        ];
+        for (name, dpi) in resolutions {
+            if let Some(d) = dpi {
+                ensure!(
+                    d.is_plausible(),
+                    "{name} {d} is not between {low} and {high} DPI"
+                );
+            }
+        }
+        ensure!(
+            self.deskew.angle.is_finite(),
+            "deskew.angle {} is not a number of degrees",
+            self.deskew.angle
+        );
+        let max_angle = self.deskew.max_angle;
+        ensure!(
+            (0.0..=45.0).contains(&max_angle),
+            "deskew.max_angle {max_angle} is not between 0 and 45"
+        );
+        if let Some(b) = self.content.manual_box {
+            ensure!(
+                b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
+                "content.manual_box is [x, y, width, height] with a positive width and height"
+            );
+        }
+        let padding = self.content.padding;
+        ensure!(
+            padding.is_finite() && padding >= 0.0,
+            "content.padding {padding} is not 0 or more millimeters"
+        );
+        let m = &self.page_layout.margins;
+        ensure!(
+            [m.left, m.top, m.right, m.bottom]
+                .iter()
+                .all(|v| v.is_finite() && *v >= 0.0),
+            "page_layout.margins cannot be negative"
+        );
+        let output = &self.output;
+        let depth = output.depth_perception;
+        ensure!(
+            DEPTH_PERCEPTION_RANGE.contains(&depth),
+            "output.depth_perception {depth} is not between {} and {}",
+            DEPTH_PERCEPTION_RANGE.start(),
+            DEPTH_PERCEPTION_RANGE.end()
+        );
+        if let Some(m) = output.morphology {
+            ensure!(
+                (0.0..=1.0).contains(&m),
+                "output.morphology {m} is not between 0 and 1"
+            );
+        }
+        let boxes = output.picture_box_sensitivity;
+        ensure!(
+            boxes <= FULL_BOX_SENSITIVITY,
+            "output.picture_box_sensitivity {boxes} is not between 0 and 100"
+        );
+        for f in &output.filters {
+            let name = f.filter.name();
+            ensure!(
+                Filter::COEFS.contains(&f.coef),
+                "the coef of the filter {name} is not between -1 and 1"
+            );
+            if let Some(size) = f.size {
+                ensure!(
+                    Filter::SIZES.contains(&size),
+                    "the size of the filter {name} is not between 1 and 99"
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The defaults and the ends of the ranges pass; resolutions that would make images of an
+    /// impossible size, and numbers out of their ranges, are refused by name.
+    #[test]
+    fn options_out_of_their_ranges_are_refused() {
+        let with = |change: fn(&mut ProcessingOptions)| {
+            let mut o = ProcessingOptions::default();
+            change(&mut o);
+            o.check()
+        };
+        assert!(with(|_| {}).is_ok());
+        assert!(
+            with(|o| {
+                o.default_input_dpi = Dpi::square(*Dpi::RANGE.start());
+                o.output.dpi = Dpi::square(*Dpi::RANGE.end());
+                o.deskew.max_angle = 45.0;
+            })
+            .is_ok()
+        );
+        let refused = |change: fn(&mut ProcessingOptions), what: &str| {
+            let e = format!("{:#}", with(change).unwrap_err());
+            assert!(e.contains(what), "{e}");
+        };
+        refused(
+            |o| o.default_input_dpi = Dpi::square(0),
+            "default_input_dpi 0 is not between 20 and 10000 DPI",
+        );
+        refused(
+            |o| o.force_input_dpi = Some(Dpi::new(300, 0)),
+            "force_input_dpi 300x0",
+        );
+        refused(|o| o.output.dpi = Dpi::square(20_000), "output.dpi 20000");
+        refused(|o| o.deskew.angle = f64::NAN, "deskew.angle");
+        refused(|o| o.deskew.max_angle = 90.0, "deskew.max_angle");
+        refused(|o| o.content.padding = -1.0, "content.padding");
+        refused(
+            |o| o.content.manual_box = Some([0.0, 0.0, f64::INFINITY, 10.0]),
+            "content.manual_box",
+        );
+        refused(|o| o.page_layout.margins.left = -1.0, "margins");
+        refused(|o| o.page_layout.margins.top = f64::NAN, "margins");
+        refused(|o| o.output.depth_perception = 4.0, "depth_perception");
+        refused(|o| o.output.morphology = Some(1.5), "morphology");
+        refused(
+            |o| o.output.picture_box_sensitivity = 101,
+            "picture_box_sensitivity",
+        );
     }
 }

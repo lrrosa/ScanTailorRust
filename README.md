@@ -400,7 +400,9 @@ followed by the output directory. Every page of a multi-page TIFF, of a PDF or o
 archive (cbz, cbr, cb7) is an input image. Output files are named like upstream's: `scan.tif`
 gives `scan.tif` for a single page and `scan_1L.tif`, `scan_2R.tif` for split spreads; page 3 of
 `book.pdf`, of `book.cbz` or of a multi-page `book.tif` gives `book_page0003.tif`, or
-`book_page0003_1L.tif` and `book_page0003_2R.tif`.
+`book_page0003_1L.tif` and `book_page0003_2R.tif`. Inputs that would give the same output
+file (`a/scan.tif` and `b/scan.tif`, or `scan_page0001.png` and page 1 of `scan.pdf`) get their
+index in the project after the name: `scan_0.tif` and `scan_1.tif`.
 An output never overwrites its input.
 
 The options follow upstream's `scantailor-cli` (`--layout`, `--deskew`, `--rotate`,
@@ -413,7 +415,7 @@ others). Additions:
 |---|---|
 | `--accel auto\|cpu\|gpu` | Where image processing runs (see [GPU](#gpu)) |
 | `-j, --jobs <n>` | Images processed at the same time (each is also processed in parallel) |
-| `--project <file>`, `--output-project <file>` | Load and save a project: images, options, per-image and per-page settings, analysis results |
+| `--project <file>`, `--output-project <file>` | Load and save a project: images, options, per-image and per-page settings, analysis results. Input files given with `--project` are added to it, but for those it already has |
 | `--analyze-only` | Run stages 1 to 5 and print what was found, with a warning for the images whose proportions differ from those of most (often a scan in the wrong orientation) |
 | `--detect-orientation true\|false` | Turn the images whose text shows they lie on their side or upside down (default true); `--orientation` applies to the others |
 | `--json` | Machine-readable results |
@@ -508,7 +510,9 @@ or false) and `ocr_languages` (Tesseract's names joined with `+`, `eng` by defau
 export.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
-sides, and a split line as one number for a vertical line.
+sides, and a split line as one number for a vertical line. Resolutions go from 20 to 10000 DPI,
+and margins cannot be negative: a project file with others is refused when it is opened, and
+the command line and the MCP server refuse such options too.
 
 When a project is saved, the paths inside its folder are written relative to it, with `/`, so
 the folder can be moved, or opened on another system, together with its scans. Paths outside

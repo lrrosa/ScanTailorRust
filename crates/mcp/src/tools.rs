@@ -1,6 +1,6 @@
 //! Tool definitions: names, descriptions, input schemas and annotations (`tools/list`).
 
-use scantailor_core::{Filter, ThresholdMethod};
+use scantailor_core::{Dpi, Filter, ThresholdMethod};
 use serde_json::{Value, json};
 
 pub struct Tool {
@@ -698,13 +698,18 @@ fn nullable(mut schema: Value) -> Value {
 }
 
 fn dpi_schema(description: &str) -> Value {
+    let axis = json!({
+        "type": "integer",
+        "minimum": Dpi::RANGE.start(),
+        "maximum": Dpi::RANGE.end()
+    });
     json!({
         "description": description,
         "anyOf": [
-            {"type": "integer", "minimum": 20, "maximum": 10000},
+            axis,
             {
                 "type": "object",
-                "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+                "properties": {"x": axis, "y": axis},
                 "required": ["x", "y"]
             }
         ]
@@ -712,16 +717,14 @@ fn dpi_schema(description: &str) -> Value {
 }
 
 fn margins_schema(description: &str) -> Value {
+    let side = json!({"type": "number", "minimum": 0});
     json!({
         "description": format!("{description} One number for all sides, or per side."),
         "anyOf": [
-            {"type": "number", "minimum": 0},
+            side,
             {
                 "type": "object",
-                "properties": {
-                    "left": {"type": "number"}, "top": {"type": "number"},
-                    "right": {"type": "number"}, "bottom": {"type": "number"}
-                },
+                "properties": {"left": side, "top": side, "right": side, "bottom": side},
                 "additionalProperties": false
             }
         ]
@@ -832,7 +835,7 @@ fn options_schema() -> Value {
                 "properties": {
                     "mode": {"enum": ["auto", "manual"]},
                     "angle": {"type": "number", "description": "Rotation in manual mode, degrees clockwise."},
-                    "max_angle": {"type": "number", "description": "Largest skew searched in auto mode, degrees (default 7)."}
+                    "max_angle": {"type": "number", "minimum": 0, "maximum": 45, "description": "Largest skew searched in auto mode, degrees (default 7)."}
                 }
             },
             "content": {

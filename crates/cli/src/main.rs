@@ -98,15 +98,15 @@ struct Cli {
 
     // ---- Stage 5: margins
     /// All margins, millimeters.
-    #[arg(long, value_name = "MM")]
+    #[arg(long, value_parser = parse_margin, value_name = "MM")]
     margins: Option<f64>,
-    #[arg(long, value_name = "MM")]
+    #[arg(long, value_parser = parse_margin, value_name = "MM")]
     margins_left: Option<f64>,
-    #[arg(long, value_name = "MM")]
+    #[arg(long, value_parser = parse_margin, value_name = "MM")]
     margins_top: Option<f64>,
-    #[arg(long, value_name = "MM")]
+    #[arg(long, value_parser = parse_margin, value_name = "MM")]
     margins_right: Option<f64>,
-    #[arg(long, value_name = "MM")]
+    #[arg(long, value_parser = parse_margin, value_name = "MM")]
     margins_bottom: Option<f64>,
 
     /// top | center | bottom | original (where the content is on the paper) | auto (the side it
@@ -131,24 +131,24 @@ struct Cli {
     // ---- Stage 6: output
     /// Input resolution for files that store none, or one below 150 (default 600). When an
     /// image would be smaller than 90 mm at it, the resolution is estimated from its pixel size
-    /// instead (a page about 280 mm tall).
-    #[arg(long)]
+    /// instead (a page about 280 mm tall). Resolutions go from 20 to 10000 DPI.
+    #[arg(long, value_parser = parse_dpi)]
     dpi: Option<u32>,
-    #[arg(long)]
+    #[arg(long, value_parser = parse_dpi)]
     dpi_x: Option<u32>,
-    #[arg(long)]
+    #[arg(long, value_parser = parse_dpi)]
     dpi_y: Option<u32>,
 
     /// Input resolution for every file, even those that store one.
-    #[arg(long)]
+    #[arg(long, value_parser = parse_dpi)]
     force_dpi: Option<u32>,
 
     /// Output resolution (default 600).
-    #[arg(long)]
+    #[arg(long, value_parser = parse_dpi)]
     output_dpi: Option<u32>,
-    #[arg(long)]
+    #[arg(long, value_parser = parse_dpi)]
     output_dpi_x: Option<u32>,
-    #[arg(long)]
+    #[arg(long, value_parser = parse_dpi)]
     output_dpi_y: Option<u32>,
 
     /// black_and_white | color_grayscale | mixed (text in black and white, pictures in color or
@@ -498,6 +498,25 @@ fn parse_format(s: &str) -> Option<OutputFormat> {
     }
 }
 
+/// A resolution within [`Dpi::RANGE`]: one of 0 would make images of an impossible size.
+fn parse_dpi(s: &str) -> Result<u32, String> {
+    let (low, high) = (Dpi::RANGE.start(), Dpi::RANGE.end());
+    s.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|v| Dpi::RANGE.contains(v))
+        .ok_or_else(|| format!("{s:?} is not a resolution between {low} and {high} DPI"))
+}
+
+/// A margin: millimeters, 0 or more.
+fn parse_margin(s: &str) -> Result<f64, String> {
+    s.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .ok_or_else(|| format!("{s:?} is not a margin of 0 or more millimeters"))
+}
+
 /// `<left>x<top>:<width>x<height>`.
 fn parse_content_box(s: &str) -> Result<[f64; 4], String> {
     let err = || format!("invalid content box {s:?}, expected e.g. 100x100:1500x2500");
@@ -510,7 +529,7 @@ fn parse_content_box(s: &str) -> Result<[f64; 4], String> {
         ))
     };
     let ((x, y), (w, h)) = (pair(pos)?, pair(size)?);
-    if w <= 0.0 || h <= 0.0 {
+    if ![x, y, w, h].iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 {
         return Err(err());
     }
     Ok([x, y, w, h])
@@ -757,7 +776,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         if !paths.is_empty() {
             let extra = collect_inputs(&paths)?;
-            p.images.extend(ProjectImage::from_inputs(&extra));
+            // Those the project has are left as they are, with their settings and analysis.
+            let added = p.add_images(&extra);
+            if added < extra.len() {
+                log::info!(
+                    "{added} image(s) added to the project; {} already in it",
+                    extra.len() - added
+                );
+            }
         }
         p
     } else {
@@ -792,6 +818,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     }
     let mut options = project.options.clone();
     cli.apply(&mut options);
+    // The options are checked one by one as they are read; this catches what is left, such
+    // as a --rotate of inf.
+    options.check().context("invalid options")?;
     // New options of the analysis drop it; the stages before the start filter still take
     // what it found.
     project.set_options(options);

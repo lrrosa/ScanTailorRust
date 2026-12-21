@@ -51,8 +51,15 @@ impl Dpi {
         Self { x: v, y: v }
     }
 
+    /// The resolutions this program takes, on each axis. A resolution far below them makes
+    /// images of an impossible size (one of 0 divides by zero), as one far above them makes
+    /// images of a few pixels; options and project files outside them are refused, a file's
+    /// metadata outside them is not used.
+    pub const RANGE: std::ops::RangeInclusive<u32> = 20..=10_000;
+
+    /// Whether both axes are within [`Dpi::RANGE`].
     pub fn is_plausible(&self) -> bool {
-        (20..=10_000).contains(&self.x) && (20..=10_000).contains(&self.y)
+        Self::RANGE.contains(&self.x) && Self::RANGE.contains(&self.y)
     }
 
     /// The lowest resolution taken from a file's metadata (`DPI_TOO_SMALL` of the original's
@@ -80,6 +87,17 @@ impl Dpi {
 
     pub fn min(&self) -> u32 {
         self.x.min(self.y)
+    }
+}
+
+/// `600`, or `600x300` when the axes differ.
+impl fmt::Display for Dpi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.x == self.y {
+            write!(f, "{}", self.x)
+        } else {
+            write!(f, "{}x{}", self.x, self.y)
+        }
     }
 }
 
@@ -459,7 +477,14 @@ fn read_tiff_pages(path: &Path) -> Result<TiffPages> {
             let mut entries = vec![0u8; (n.min(4096) as usize) * entry_len];
             f.read_exact(&mut entries)?;
             if n > 4096 {
-                f.seek(SeekFrom::Current(((n - 4096) * entry_len as u64) as i64))?;
+                // A damaged count may be any number: past the end of the file, it ends the chain.
+                let skip = (n - 4096)
+                    .checked_mul(entry_len as u64)
+                    .and_then(|s| i64::try_from(s).ok())
+                    .ok_or_else(|| {
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, "too many entries")
+                    })?;
+                f.seek(SeekFrom::Current(skip))?;
             }
             let mut off = [0u8; 8];
             f.read_exact(&mut off[..offset_len])?;
@@ -482,7 +507,9 @@ fn read_tiff_pages(path: &Path) -> Result<TiffPages> {
             u16_at(e) == 254
                 && match u16_at(&e[2..4]) {
                     3 => u16_at(value) & 1 != 0,
-                    4 | 16 => u32_at(value) & 1 != 0,
+                    4 => u32_at(value) & 1 != 0,
+                    // A LONG8, of BigTIFF only: its low bytes come last in a big-endian file.
+                    16 if big => u64_at(value) & 1 != 0,
                     _ => false,
                 }
         });

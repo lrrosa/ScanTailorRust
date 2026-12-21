@@ -2,13 +2,13 @@
 //! results of the analysis stages (orientation, split, deskew, content). Serializable as JSON:
 //! it is the project file of the CLI and the state of the MCP server.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::{Instant, UNIX_EPOCH};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use rayon::prelude::*;
 use scantailor_imageproc::binarize::otsu_threshold_of;
 use scantailor_imageproc::filters;
@@ -573,7 +573,6 @@ impl OutputStatus {
     }
 }
 
-/// FNV-1a: a hash that stays the same across builds and platforms.
 /// The stages of the processing, numbered as ScanTailor's `--start-filter` and `--end-filter`
 /// number them, from 1. The analysis ([`Project::analyze`]) runs the first four.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -614,6 +613,7 @@ fn box_sensitivity(shape: PictureShape, oo: &OutputOptions) -> Option<u8> {
         .then_some(oo.picture_box_sensitivity)
 }
 
+/// FNV-1a: a hash that stays the same across builds and platforms.
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
@@ -625,6 +625,19 @@ fn stem_key(img: &ProjectImage) -> Option<String> {
     img.stem().map(|s| s.to_lowercase())
 }
 
+/// The name of the output file of page `sub` of image `idx`, without its extension, with the
+/// image index after the stem when `indexed` ([`OutputFiles::path`]).
+fn output_name(img: &ProjectImage, idx: usize, indexed: bool, sub: SubPage) -> String {
+    let mut stem = img.stem().unwrap_or_else(|| format!("page{idx}"));
+    if indexed {
+        stem = format!("{stem}_{idx}");
+    }
+    if let Some(n) = img.page {
+        stem = format!("{stem}_page{n:04}");
+    }
+    format!("{stem}{}", sub.file_suffix())
+}
+
 /// The output files of the pages of a project ([`Project::output_files`]).
 pub struct OutputFiles<'a> {
     project: &'a Project,
@@ -634,20 +647,15 @@ pub struct OutputFiles<'a> {
 
 impl OutputFiles<'_> {
     /// `<output_dir>/<input stem><_page0003><_1L|_2R>.<ext>`: the page of a file of several as
-    /// in ScanTailor, and the image index appended to the stem when two input files share it.
+    /// in ScanTailor, and the image index appended to the stem when two input files share it
+    /// (or would give the same name).
     pub fn path(&self, id: PageId) -> PathBuf {
         let p = self.project;
         let img = &p.images[id.image];
-        let mut stem = img.stem().unwrap_or_else(|| format!("page{}", id.image));
-        if self.shared.contains(&stem_key(img)) {
-            stem = format!("{stem}_{}", id.image);
-        }
-        if let Some(n) = img.page {
-            stem = format!("{stem}_page{n:04}");
-        }
+        let indexed = self.shared.contains(&stem_key(img));
         p.output_dir.join(format!(
-            "{stem}{}.{}",
-            id.sub.file_suffix(),
+            "{}.{}",
+            output_name(img, id.image, indexed, id.sub),
             p.options.output.format.extension()
         ))
     }
@@ -1034,6 +1042,8 @@ impl Project {
         }
         let mut p: Project = serde_json::from_str(&text)
             .with_context(|| format!("invalid project file {}", path.display()))?;
+        p.check()
+            .with_context(|| format!("invalid project file {}", path.display()))?;
         // Saved again, the file is in the format of this version.
         p.version = PROJECT_VERSION;
         let base = project_dir(path);
@@ -1046,6 +1056,24 @@ impl Project {
             p.output_dir = absolute(&base.join(&p.output_dir));
         }
         Ok(p)
+    }
+
+    /// Checks what a project file can hold that the processing cannot take: its options
+    /// ([`ProcessingOptions::check`]) and the resolutions given to its images.
+    pub fn check(&self) -> Result<()> {
+        self.options.check()?;
+        for (i, img) in self.images.iter().enumerate() {
+            if let Some(d) = img.overrides.dpi {
+                ensure!(
+                    d.is_plausible(),
+                    "the dpi {d} of image {i} ({}) is not between {} and {} DPI",
+                    img.name(),
+                    Dpi::RANGE.start(),
+                    Dpi::RANGE.end()
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Writes the project file. Paths inside its folder are written relative to it, the others
@@ -1952,6 +1980,26 @@ impl Project {
                 shared.insert(key.0);
             }
         }
+        // Inputs of different stems whose pages would get the same name, as `scan_page0001.png`
+        // and page 1 of `scan.pdf`, or `scan_1L.png` and the left page of `scan.png`, are told
+        // apart the same way. Every page an image may have counts, split or not, so that the
+        // names do not change with the analysis.
+        let mut names: HashMap<String, Option<String>> = HashMap::new();
+        for (i, img) in self.images.iter().enumerate() {
+            let key = stem_key(img);
+            if shared.contains(&key) {
+                // Its names have the index already.
+                continue;
+            }
+            for sub in [SubPage::Single, SubPage::Left, SubPage::Right] {
+                let name = output_name(img, i, false, sub).to_lowercase();
+                let first = names.entry(name).or_insert_with(|| key.clone());
+                if *first != key {
+                    shared.insert(first.clone());
+                    shared.insert(key.clone());
+                }
+            }
+        }
         OutputFiles {
             project: self,
             shared,
@@ -2039,39 +2087,44 @@ impl Project {
         let groups: Vec<(usize, Vec<PagePlan>)> = by_image.into_iter().collect();
         let files = self.output_files();
         for chunk in groups.chunks(jobs.max(1)) {
-            let results: Vec<(usize, Result<Vec<OutputRecord>>)> = chunk
+            let results: Vec<(usize, Vec<OutputRecord>, Result<()>)> = chunk
                 .par_iter()
-                .map(|(i, plans)| (*i, self.render_and_save(accel, &files, *i, plans)))
+                .map(|(i, plans)| {
+                    let mut records = Vec::new();
+                    let r = self.render_and_save(accel, &files, *i, plans, &mut records);
+                    (*i, records, r)
+                })
                 .collect();
-            for (i, r) in results {
-                match r {
-                    Ok(records) => report.outputs.extend(records),
-                    Err(e) => {
-                        log::error!("{}: {e:#}", self.images[i].name());
-                        report.errors.push(BatchError::new(
-                            i,
-                            &self.images[i],
-                            "output",
-                            format!("{e:#}"),
-                        ));
-                    }
+            for (i, records, r) in results {
+                // The pages written before an error keep their record.
+                report.outputs.extend(records);
+                if let Err(e) = r {
+                    log::error!("{}: {e:#}", self.images[i].name());
+                    report.errors.push(BatchError::new(
+                        i,
+                        &self.images[i],
+                        "output",
+                        format!("{e:#}"),
+                    ));
                 }
             }
         }
         report
     }
 
+    /// Renders and saves the pages `plans` of image `idx`, adding the record of each page
+    /// written to `records`, up to the first error.
     fn render_and_save(
         &self,
         accel: &Accelerator,
         files: &OutputFiles,
         idx: usize,
         plans: &[PagePlan],
-    ) -> Result<Vec<OutputRecord>> {
+        records: &mut Vec<OutputRecord>,
+    ) -> Result<()> {
         let img = self.image(idx)?;
         let src = img.load()?;
         let oo = &self.options.output;
-        let mut records = Vec::new();
         for plan in plans {
             let t = Instant::now();
             let path = files.path(plan.id);
@@ -2122,7 +2175,7 @@ impl Project {
                 stamp,
             });
         }
-        Ok(records)
+        Ok(())
     }
 
     // ---- PDF ------------------------------------------------------------------------------
@@ -2817,5 +2870,85 @@ mod tests {
             project_dir(Path::new("book.json")),
             absolute(Path::new("."))
         );
+    }
+
+    /// Inputs of different stems whose pages would get the same output file are told apart by
+    /// the index of the image, as those of the same stem are; the others keep their names.
+    #[test]
+    fn output_names_that_would_be_the_same_get_the_index() {
+        let p = Project::new(
+            &[
+                InputImage::new("a/scan_page0001.png", None),
+                InputImage::new("a/scan.pdf", Some(1)),
+                InputImage::new("a/scan.pdf", Some(2)),
+                InputImage::new("b/leaf_1L.tif", None),
+                InputImage::new("b/Leaf.tif", None),
+                InputImage::new("b/other.tif", None),
+            ],
+            Path::new("out"),
+            ProcessingOptions::default(),
+        );
+        let name = |i, sub| {
+            let path = p.output_path(PageId { image: i, sub });
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(name(0, SubPage::Single), "scan_page0001_0.tif");
+        assert_eq!(name(1, SubPage::Single), "scan_1_page0001.tif");
+        assert_eq!(name(2, SubPage::Left), "scan_2_page0002_1L.tif");
+        assert_eq!(name(3, SubPage::Single), "leaf_1L_3.tif");
+        assert_eq!(name(4, SubPage::Left), "Leaf_4_1L.tif");
+        assert_eq!(name(5, SubPage::Single), "other.tif");
+        // No two pages share a file.
+        let mut all = HashSet::new();
+        for i in 0..p.images.len() {
+            for sub in [SubPage::Single, SubPage::Left, SubPage::Right] {
+                assert!(all.insert(name(i, sub).to_lowercase()), "{}", name(i, sub));
+            }
+        }
+    }
+
+    /// A project file whose resolutions would make images of an impossible size is refused
+    /// when it is read, before anything is analyzed.
+    #[test]
+    fn project_files_with_impossible_resolutions_are_refused() {
+        let tmp = std::env::temp_dir().join(format!("st-proj-dpi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("book.json");
+        let refused = |text: &str, what: &str| {
+            std::fs::write(&file, text).unwrap();
+            let e = format!("{:#}", Project::load(&file).unwrap_err());
+            assert!(
+                e.contains("invalid project file") && e.contains(what),
+                "{e}"
+            );
+        };
+        refused(
+            r#"{"version": 2, "output_dir": "out", "images": [],
+                "options": {"force_input_dpi": 0}}"#,
+            "force_input_dpi 0",
+        );
+        refused(
+            r#"{"version": 2, "output_dir": "out", "images": [],
+                "options": {"output": {"dpi": {"x": 600, "y": 0}}}}"#,
+            "output.dpi 600x0",
+        );
+        refused(
+            r#"{"version": 2, "output_dir": "out",
+                "images": [{"path": "a.tif", "overrides": {"dpi": 5}}]}"#,
+            "the dpi 5 of image 0",
+        );
+        // Within the range, it is read.
+        std::fs::write(
+            &file,
+            r#"{"version": 2, "output_dir": "out", "images": [],
+                "options": {"force_input_dpi": 300, "output": {"dpi": 600}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            Project::load(&file).unwrap().options.force_input_dpi,
+            Some(Dpi::square(300))
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

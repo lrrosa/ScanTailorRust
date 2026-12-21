@@ -12,11 +12,10 @@ use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone, PictureZone};
 use scantailor_core::{
-    Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
-    DEPTH_PERCEPTION_RANGE, DewarpCurves, FULL_BOX_SENSITIVITY, Filter, ImageOverrides,
-    OrientationSource, OutputFiles, PageAnalysis, PageId, PageOverrides, PagePlan,
-    PdfBilevelCompression, PdfImageCompression, PdfStep, PictureShape, PictureZoneKind,
-    PipelineStage, ProcessingOptions, Project, SplitLayout, ocr, preview,
+    Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves,
+    FULL_BOX_SENSITIVITY, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis, PageId,
+    PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression, PdfStep, PictureShape,
+    PictureZoneKind, PipelineStage, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -580,7 +579,12 @@ impl Server {
         if a.has("dpi") {
             o.dpi = a.get("dpi")?;
             if let Some(d) = o.dpi {
-                ensure!(d.is_plausible(), "dpi must be within 20..10000");
+                ensure!(
+                    d.is_plausible(),
+                    "dpi {d} is not between {} and {} DPI",
+                    Dpi::RANGE.start(),
+                    Dpi::RANGE.end()
+                );
             }
         }
         if a.has("orientation") {
@@ -1557,37 +1561,7 @@ fn patch_options(current: &ProcessingOptions, patch: &Value) -> Result<Processin
     merge_patch(&mut v, patch, "")?;
     let o: ProcessingOptions =
         serde_json::from_value(v).map_err(|e| anyhow!("invalid options: {e}"))?;
-    let depth = o.output.depth_perception;
-    ensure!(
-        DEPTH_PERCEPTION_RANGE.contains(&depth),
-        "depth_perception {depth} is not between {} and {}",
-        DEPTH_PERCEPTION_RANGE.start(),
-        DEPTH_PERCEPTION_RANGE.end()
-    );
-    if let Some(m) = o.output.morphology {
-        ensure!(
-            (0.0..=1.0).contains(&m),
-            "morphology {m} is not between 0 and 1"
-        );
-    }
-    let boxes = o.output.picture_box_sensitivity;
-    ensure!(
-        boxes <= FULL_BOX_SENSITIVITY,
-        "picture_box_sensitivity {boxes} is not between 0 and 100"
-    );
-    for f in &o.output.filters {
-        let name = f.filter.name();
-        ensure!(
-            Filter::COEFS.contains(&f.coef),
-            "the coef of the filter {name} is not between -1 and 1"
-        );
-        if let Some(size) = f.size {
-            ensure!(
-                Filter::SIZES.contains(&size),
-                "the size of the filter {name} is not between 1 and 99"
-            );
-        }
-    }
+    o.check()?;
     Ok(o)
 }
 
@@ -1779,6 +1753,23 @@ mod tests {
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"morphology": 1.5}})).is_err());
         assert!(patch_options(&o, &json!({"output": {"picture_box_sensitivity": 101}})).is_err());
+        // A resolution of 0 would make images of an impossible size: the server would abort.
+        for bad in [
+            json!({"force_input_dpi": 0}),
+            json!({"default_input_dpi": {"x": 300, "y": 0}}),
+            json!({"output": {"dpi": 15000}}),
+            json!({"page_layout": {"margins": -1}}),
+            json!({"page_layout": {"margins": {"left": -2}}}),
+            json!({"deskew": {"max_angle": 90}}),
+        ] {
+            let e = patch_options(&o, &bad).unwrap_err().to_string();
+            assert!(
+                e.contains("not between") || e.contains("negative"),
+                "{bad}: {e}"
+            );
+        }
+        let dpi = patch_options(&o, &json!({"force_input_dpi": 300})).unwrap();
+        assert_eq!(dpi.force_input_dpi, Some(Dpi::square(300)));
         // The split at vertical lines.
         assert_eq!(options_value(&o)["split_detection"], "whitespace");
         let lines = patch_options(&o, &json!({"split_detection": "lines"})).unwrap();

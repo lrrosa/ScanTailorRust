@@ -1,6 +1,7 @@
 //! Stage 2, "Split Pages". Port of the whitespace based detection of `PageLayoutEstimator`
-//! (`cutAtWhitespace`). The folding line detection of the original (`VertLineFinder`) is not
-//! ported; instead, a spread is cut at its fold where the scan shows one ([`super::spine`]).
+//! (`cutAtWhitespace`), after which a spread is cut at its fold where the scan shows one
+//! ([`super::spine`]). The folding line detection of the original (`VertLineFinder`), which it
+//! runs before looking for whitespace, is the split detection `lines` ([`super::vertlines`]).
 //!
 //! Before it, an addition of this port: a page scanned on a dark background (an open scanner
 //! lid) often makes the image wider than tall, which the original takes for two pages. When
