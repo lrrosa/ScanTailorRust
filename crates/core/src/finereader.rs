@@ -25,6 +25,7 @@ use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 use scantailor_imageproc::{GrayImage, RgbImage};
 
+use crate::decode;
 use crate::io::Dpi;
 
 /// The file of a FineReader project with the order of its pages.
@@ -249,14 +250,10 @@ pub fn load_page(dir: &Path) -> Result<PageImage> {
 /// photometric interpretation applied.
 fn decode_gray(path: &Path) -> Result<GrayImage> {
     let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
-    let mut reader = image::ImageReader::new(BufReader::new(file)).with_guessed_format()?;
-    reader.no_limits();
-    let img = reader
-        .decode()
-        .with_context(|| format!("cannot decode {}", path.display()))?;
-    let g = img.into_luma8();
-    let (w, h) = g.dimensions();
-    Ok(GrayImage::from_raw(w, h, g.into_raw()))
+    let (gray, _) = decode::decode(BufReader::new(file), path)
+        .with_context(|| format!("cannot decode {}", path.display()))?
+        .split();
+    Ok(gray)
 }
 
 /// The size and the resolution in `parameters.frdat`: after a byte and a 32-bit value, the
@@ -269,8 +266,8 @@ fn parameters(path: &Path) -> Option<((u32, u32), Dpi)> {
 }
 
 /// The color image from the luminance and the chrominance (half the size, or any size: it is
-/// scaled to the luminance), with the conversion of JPEG (ITU-R BT.601, full range). The stored
-/// chrominance is inverted: a gray level `v` is the value `255 - v`.
+/// scaled to the luminance). The stored chrominance is inverted: a gray level `v` is the value
+/// `255 - v`.
 fn ycbcr_to_rgb(y: &GrayImage, cb: &GrayImage, cr: &GrayImage) -> Result<RgbImage> {
     if cb.size() != cr.size() || cb.width() == 0 || cb.height() == 0 {
         bail!(
@@ -311,14 +308,7 @@ fn ycbcr_to_rgb(y: &GrayImage, cb: &GrayImage, cr: &GrayImage) -> Result<RgbImag
                 // 255 - v - 128.
                 let u = 127 - sample(cb0, cb1, x0, x1, fx);
                 let v = 127 - sample(cr0, cr1, x0, x1, fx);
-                let l = lum[x] as i32;
-                // 1.402, 0.344136, 0.714136 and 1.772 out of 65536.
-                let r = l + ((91881 * v + (1 << 15)) >> 16);
-                let g = l - ((22554 * u + 46802 * v + (1 << 15)) >> 16);
-                let b = l + ((116130 * u + (1 << 15)) >> 16);
-                px[0] = r.clamp(0, 255) as u8;
-                px[1] = g.clamp(0, 255) as u8;
-                px[2] = b.clamp(0, 255) as u8;
+                *px = decode::from_ycbcr(lum[x] as i32, u, v);
             }
         });
     Ok(RgbImage::from_raw(w, h, data))

@@ -210,6 +210,10 @@ impl<'de> Deserialize<'de> for Margins {
 }
 
 impl Margins {
+    /// The widest margin, millimeters. Pages of any size are not possible: they are made in
+    /// memory.
+    pub const MAX_MM: f64 = 1000.0;
+
     pub fn uniform(v: f64) -> Self {
         Self {
             left: v,
@@ -217,6 +221,25 @@ impl Margins {
             right: v,
             bottom: v,
         }
+    }
+
+    /// Checks that each margin is from 0 to [`Margins::MAX_MM`]; `name` is what the error calls
+    /// them.
+    pub fn check(&self, name: &str) -> anyhow::Result<()> {
+        for (side, v) in [
+            ("left", self.left),
+            ("top", self.top),
+            ("right", self.right),
+            ("bottom", self.bottom),
+        ] {
+            anyhow::ensure!(v >= 0.0, "{name} cannot be negative ({side}: {v})");
+            anyhow::ensure!(
+                v <= Self::MAX_MM,
+                "{name} cannot be wider than {} mm ({side}: {v})",
+                Self::MAX_MM
+            );
+        }
+        Ok(())
     }
 }
 
@@ -770,14 +793,15 @@ impl ProcessingOptions {
             padding.is_finite() && padding >= 0.0,
             "content.padding {padding} is not 0 or more millimeters"
         );
-        let m = &self.page_layout.margins;
-        ensure!(
-            [m.left, m.top, m.right, m.bottom]
-                .iter()
-                .all(|v| v.is_finite() && *v >= 0.0),
-            "page_layout.margins cannot be negative"
-        );
+        self.page_layout.margins.check("page_layout.margins")?;
         let output = &self.output;
+        // Any finite number gives a page, if one of a single color. JSON has no others: a project
+        // saved with one would not open again.
+        let coef = output.threshold.coef;
+        ensure!(
+            coef.is_finite(),
+            "output.threshold.coef {coef} is not a number"
+        );
         let depth = output.depth_perception;
         ensure!(
             DEPTH_PERCEPTION_RANGE.contains(&depth),
@@ -832,6 +856,9 @@ mod tests {
                 o.default_input_dpi = Dpi::square(*Dpi::RANGE.start());
                 o.output.dpi = Dpi::square(*Dpi::RANGE.end());
                 o.deskew.max_angle = 45.0;
+                o.page_layout.margins = Margins::uniform(Margins::MAX_MM);
+                o.output.threshold.window_size = u32::MAX;
+                o.output.threshold.adjustment = i32::MIN;
             })
             .is_ok()
         );
@@ -855,8 +882,17 @@ mod tests {
             |o| o.content.manual_box = Some([0.0, 0.0, f64::INFINITY, 10.0]),
             "content.manual_box",
         );
-        refused(|o| o.page_layout.margins.left = -1.0, "margins");
+        refused(
+            |o| o.page_layout.margins.left = -1.0,
+            "page_layout.margins cannot be negative (left: -1)",
+        );
         refused(|o| o.page_layout.margins.top = f64::NAN, "margins");
+        refused(
+            |o| o.page_layout.margins.right = 100_000.0,
+            "page_layout.margins cannot be wider than 1000 mm (right: 100000)",
+        );
+        refused(|o| o.page_layout.margins.bottom = f64::INFINITY, "margins");
+        refused(|o| o.output.threshold.coef = f64::NAN, "threshold.coef");
         refused(|o| o.output.depth_perception = 4.0, "depth_perception");
         refused(|o| o.output.morphology = Some(1.5), "morphology");
         refused(

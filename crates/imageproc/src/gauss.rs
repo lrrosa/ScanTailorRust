@@ -4,8 +4,13 @@
 //! It is the recursive filter of I. T. Young and L. J. van Vliet, "Recursive implementation of
 //! the Gaussian filter" (Signal Processing 44, 1995): a causal and an anti-causal third-order
 //! pass down every column, then along every row, so the cost per pixel does not depend on the
-//! standard deviation. Like the original it computes in `f32`, assumes that the image continues
-//! with its edge values, and rounds the result to the nearest gray level.
+//! standard deviation. Like the original it assumes that the image continues with its edge values
+//! before the first column and row, and with what the causal pass gives there after the last ones
+//! (so that a dark line at that edge does not count as a dark area beyond it), and rounds the
+//! result to the nearest gray level. The original computes in `f32`, too little for
+//! large deviations: the gain of a pass falls with their cube, and is lost to rounding from about
+//! 100 on (a flat image changed its level). Here the passes are in `f64`, with coefficients that
+//! fit together (see [`FilterParams::new`]).
 
 use rayon::prelude::*;
 
@@ -17,24 +22,28 @@ const STRIP: usize = 64;
 /// Coefficients of the recursive filter (`gauss_blur_impl::FilterParams`).
 #[derive(Clone, Copy, Debug)]
 struct FilterParams {
-    a1: f32,
-    a2: f32,
-    a3: f32,
+    a1: f64,
+    a2: f64,
+    a3: f64,
     /// `1 / B`: the steady-state gain of one pass, used for the initial conditions.
-    a: f32,
-    b: f32,
+    a: f64,
+    b: f64,
 }
 
 impl FilterParams {
     fn new(sigma: f32) -> Self {
-        let q = sigma_to_q(sigma);
-        let q2 = q * q;
-        let q3 = q2 * q;
-        // Formula 8c of the paper.
-        let b0 = 1.57825 + 2.44413 * q + 1.4281 * q2 + 0.422205 * q3;
-        let b1 = 2.44413 * q + 2.85619 * q2 + 1.26661 * q3;
-        let b2 = -1.4281 * q2 - 1.26661 * q3;
-        let b3 = 0.422205 * q3;
+        let q = sigma_to_q(sigma as f64);
+        // Formula 8c of the paper: the terms of `m0 + m1 (1 - 1/z) + m2 (1 - 1/z)^2 + m3 (1 -
+        // 1/z)^3`. The paper rounds each to six digits (2.85619 for twice 1.4281), and what is
+        // left over grows with `q^2`: it narrowed a deviation of 300 to about 200.
+        let m0 = 1.57825;
+        let m1 = 2.44413 * q;
+        let m2 = 1.4281 * q * q;
+        let m3 = 0.422205 * q * q * q;
+        let b0 = m0 + m1 + m2 + m3;
+        let b1 = m1 + 2.0 * m2 + 3.0 * m3;
+        let b2 = -m2 - 3.0 * m3;
+        let b3 = m3;
         let (a1, a2, a3) = (b1 / b0, b2 / b0, b3 / b0);
         let b = 1.0 - (a1 + a2 + a3);
         Self {
@@ -48,7 +57,7 @@ impl FilterParams {
 }
 
 /// Formula 11b of the paper.
-fn sigma_to_q(sigma: f32) -> f32 {
+fn sigma_to_q(sigma: f64) -> f64 {
     if sigma >= 2.5 {
         0.98711 * sigma - 0.9633
     } else {
@@ -108,21 +117,22 @@ fn blur_generic<I: Copy + Sync, O: Copy + Default + Send>(
     );
     let row = |y: usize| &src[y * w..(y + 1) * w];
 
-    // Vertical pass. Each strip of columns is a buffer of `h + 6` rows of the strip's width: three
-    // rows of initial conditions on each side. The forward pass fills it, the backward pass
-    // overwrites it in place, and the rows in between are the intermediate image (still to be
-    // scaled by `B^2`).
+    // Vertical pass. Each strip of columns is filtered in a buffer of `h + 6` rows of the strip's
+    // width: three rows of initial conditions on each side. The forward pass fills it, the
+    // backward pass overwrites it in place, and the rows in between, scaled by `B^2`, are the
+    // strip's part of the intermediate image.
     let pv = FilterParams::new(v_sigma);
+    let vb2 = pv.b * pv.b;
     let strips: Vec<Vec<f32>> = (0..w.div_ceil(STRIP))
         .into_par_iter()
-        .map(|s| {
+        .map_init(Vec::new, |buf: &mut Vec<f64>, s| {
             let x0 = s * STRIP;
             let sw = STRIP.min(w - x0);
-            let mut buf = vec![0f32; (h + 6) * sw];
+            buf.resize((h + 6) * sw, 0.0);
             let first = &row(0)[x0..x0 + sw];
             for r in 0..3 {
                 for (b, &v) in buf[r * sw..(r + 1) * sw].iter_mut().zip(first) {
-                    *b = read(v) * pv.a;
+                    *b = read(v) as f64 * pv.a;
                 }
             }
             for y in 0..h {
@@ -134,7 +144,7 @@ fn blur_generic<I: Copy + Sync, O: Copy + Default + Send>(
                     &done[(y + 2) * sw..],
                 );
                 for (i, out) in rest[..sw].iter_mut().enumerate() {
-                    *out = read(input[i]) + pv.a1 * w1[i] + pv.a2 * w2[i] + pv.a3 * w3[i];
+                    *out = read(input[i]) as f64 + pv.a1 * w1[i] + pv.a2 * w2[i] + pv.a3 * w3[i];
                 }
             }
             let (body, tail) = buf.split_at_mut((h + 3) * sw);
@@ -152,24 +162,24 @@ fn blur_generic<I: Copy + Sync, O: Copy + Default + Send>(
                     *c = *c + pv.a1 * n1[i] + pv.a2 * n2[i] + pv.a3 * n3[i];
                 }
             }
-            buf
+            let done = &buf[3 * sw..(h + 3) * sw];
+            done.iter().map(|&v| (v * vb2) as f32).collect()
         })
         .collect();
-    let vb2 = pv.b * pv.b;
 
-    // Horizontal pass, row by row, from the scaled intermediate image.
+    // Horizontal pass, row by row, from the intermediate image.
     let ph = FilterParams::new(h_sigma);
     let hb2 = ph.b * ph.b;
     let mut out = vec![O::default(); w * h];
     out.par_chunks_mut(w).enumerate().for_each_init(
-        || (vec![0f32; w], vec![0f32; w + 6]),
+        || (vec![0f64; w], vec![0f64; w + 6]),
         |(line, wbuf), (y, out_row)| {
             for (s, strip) in strips.iter().enumerate() {
                 let x0 = s * STRIP;
                 let sw = STRIP.min(w - x0);
-                let row = &strip[(y + 3) * sw..(y + 4) * sw];
+                let row = &strip[y * sw..(y + 1) * sw];
                 for (l, &v) in line[x0..x0 + sw].iter_mut().zip(row) {
-                    *l = v * vb2;
+                    *l = v as f64;
                 }
             }
             let first = line[0] * ph.a;
@@ -183,7 +193,7 @@ fn blur_generic<I: Copy + Sync, O: Copy + Default + Send>(
                 let v =
                     wbuf[x + 3] + ph.a1 * wbuf[x + 4] + ph.a2 * wbuf[x + 5] + ph.a3 * wbuf[x + 6];
                 wbuf[x + 3] = v;
-                out_row[x] = write(v * hb2);
+                out_row[x] = write((v * hb2) as f32);
             }
         },
     );
@@ -231,6 +241,36 @@ mod tests {
         let g = GrayImage::filled(150, 70, 173);
         assert_eq!(gauss_blur(&g, 7.0, 7.0), g);
         assert_eq!(gauss_blur(&g, 0.0, 0.0), g);
+    }
+
+    /// The gain of one pass falls with the cube of the deviation: it must not be lost to rounding
+    /// for the large ones that wide windows give.
+    #[test]
+    fn large_deviations_keep_the_levels() {
+        for sigma in [30.0f32, 100.0, 300.0, 1000.0] {
+            let flat = GrayImage::filled(90, 1500, 173);
+            assert_eq!(gauss_blur(&flat, sigma, sigma), flat, "sigma {sigma}");
+            // Half black, half white: in the middle, far from the ends, half way between them.
+            let (w, h) = (10001u32, 3u32);
+            let mut g = GrayImage::new(w, h);
+            for y in 0..h {
+                g.set(w / 2, y, 128);
+                for x in w / 2 + 1..w {
+                    g.set(x, y, 255);
+                }
+            }
+            let b = gauss_blur(&g, sigma, sigma);
+            let middle = b.get(w / 2, 1);
+            assert!(middle.abs_diff(128) <= 1, "sigma {sigma}: {middle}");
+            for d in [sigma as u32 / 2, sigma as u32] {
+                let expected = 255.0 * phi(d as f64 / sigma as f64);
+                let got = b.get(w / 2 + d, 1) as f64;
+                assert!(
+                    (got - expected).abs() <= 6.0,
+                    "sigma {sigma}, {d} pixels away: {got} vs {expected:.1}"
+                );
+            }
+        }
     }
 
     #[test]

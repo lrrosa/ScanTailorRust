@@ -67,7 +67,9 @@ pub fn otsu_threshold_of(gray: &GrayImage) -> u8 {
 
 /// `binarizeOtsu(src, delta)`.
 pub fn binarize_otsu(gray: &GrayImage, delta: i32) -> BinaryImage {
-    let t = (otsu_threshold_of(gray) as i32 + delta).clamp(0, 255) as u8;
+    let t = (otsu_threshold_of(gray) as i32)
+        .saturating_add(delta)
+        .clamp(0, 255) as u8;
     BinaryImage::from_gray(gray, t)
 }
 
@@ -567,7 +569,9 @@ pub fn binarize(
                 Some(m) => gray.histogram_masked(m),
                 None => gray.histogram(),
             };
-            let t = (otsu_threshold(&hist) as i32 + d).clamp(30, 225) as u8;
+            let t = (otsu_threshold(&hist) as i32)
+                .saturating_add(d)
+                .clamp(30, 225) as u8;
             BinaryImage::from_gray(gray, t)
         }
         ThresholdMethod::Mean => binarize_mean(gray, d),
@@ -621,6 +625,44 @@ mod tests {
         assert!(t > 30 && t <= 220, "threshold {t}");
         let b = binarize_otsu(&bimodal(), 0);
         assert_eq!(b.count_black(), 20 * 40);
+    }
+
+    /// Any adjustment, window and coefficient gives an image, and soon: they come from the
+    /// command line and from project files.
+    #[test]
+    fn every_method_takes_any_setting() {
+        let g = bimodal();
+        let started = std::time::Instant::now();
+        for method in ThresholdMethod::ALL {
+            for window in [0, 1, 2, 3, 1000, u32::MAX - 1, u32::MAX] {
+                for coef in [0.0, 0.3, -5.0, 1e308, -1e308, f64::INFINITY, f64::NAN] {
+                    for delta in [i32::MIN, -255, 0, 255, i32::MAX] {
+                        let p = BinarizeParams {
+                            method,
+                            delta,
+                            window,
+                            coef,
+                        };
+                        assert_eq!(binarize(&g, &p, None).size(), (64, 64), "{p:?}");
+                    }
+                }
+            }
+        }
+        let time = started.elapsed();
+        assert!(time.as_secs() < 60, "{time:?}");
+        // The largest adjustments are all or nothing, not the other way round.
+        for method in [ThresholdMethod::Otsu, ThresholdMethod::MultiScale] {
+            let black = |delta| {
+                let p = BinarizeParams {
+                    method,
+                    delta,
+                    ..Default::default()
+                };
+                binarize(&g, &p, None).count_black()
+            };
+            assert!(black(i32::MAX) >= black(100), "{method:?}");
+            assert!(black(i32::MIN) <= black(-100), "{method:?}");
+        }
     }
 
     #[test]

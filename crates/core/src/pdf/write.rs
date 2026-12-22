@@ -19,18 +19,21 @@
 //! text selected and copied.
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use rayon::prelude::*;
 use scantailor_imageproc::BinaryImage;
 use serde::{Deserialize, Serialize};
 
 use super::jbig2;
 use super::text::{self, FONT, FONT_NAME};
+use crate::decode::{self, Pixels};
+use crate::guard::guard;
 use crate::io::{self, Dpi, G4_MAX_WIDTH};
+use crate::memory;
 use crate::ocr::{Recognized, Recognizer};
 use crate::project::PageId;
 
@@ -254,11 +257,8 @@ pub fn write_pdf(
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    let tmp = path.with_extension("pdf.part");
-    let result = (|| {
-        let file =
-            File::create(&tmp).with_context(|| format!("cannot create {}", tmp.display()))?;
-        let mut pdf = PdfWriter::new(BufWriter::new(file))?;
+    io::write_whole(path, "pdf.part", |file| {
+        let mut pdf = PdfWriter::new(file)?;
         let mut pages = Vec::new();
         let mut skipped = Vec::new();
         let mut kids = Vec::new();
@@ -270,8 +270,10 @@ pub fn write_pdf(
             let encoded: Vec<Result<PageImage>> = chunk
                 .par_iter()
                 .map(|s| {
-                    encode_page(&s.file, options, fallback_dpi)
-                        .with_context(|| format!("cannot read {}", s.file.display()))
+                    guard("internal error", || {
+                        encode_page(&s.file, options, fallback_dpi)
+                    })
+                    .with_context(|| format!("cannot read {}", s.file.display()))
                 })
                 .collect();
             for (s, image) in chunk.iter().zip(encoded) {
@@ -350,18 +352,7 @@ pub fn write_pdf(
             bytes,
             ocr: summary,
         })
-    })();
-    match result {
-        Ok(report) => {
-            std::fs::rename(&tmp, path)
-                .with_context(|| format!("cannot write {}", path.display()))?;
-            Ok(report)
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+    })
 }
 
 /// How many pages [`write_pdf`] reads the text of at a time, `jobs` being the pages encoded at
@@ -577,20 +568,14 @@ fn encode_page(path: &Path, options: &PdfOptions, fallback_dpi: Dpi) -> Result<P
             None => PageImage::whole(width, height, dpi, 1, Encoding::G4 { black_is_1 }, data),
         });
     }
-    let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
-    reader.no_limits();
-    let img = reader.decode()?;
-    let (width, height) = (img.width(), img.height());
+    let ((width, height), samples, colors) =
+        match decode::decode(BufReader::new(File::open(path)?), path)? {
+            Pixels::Gray(g) => (g.size(), g.into_raw(), 1),
+            Pixels::Rgb(c) => (c.size(), c.into_raw(), 3),
+        };
     if width == 0 || height == 0 {
         bail!("empty image");
     }
-    let (samples, colors) = match img {
-        image::DynamicImage::ImageLuma8(g) => (g.into_raw(), 1),
-        image::DynamicImage::ImageLuma16(_)
-        | image::DynamicImage::ImageLumaA8(_)
-        | image::DynamicImage::ImageLumaA16(_) => (img.to_luma8().into_raw(), 1),
-        other => (other.to_rgb8().into_raw(), 3),
-    };
     let tones = Tones::of(&samples, colors as usize);
     // Black-and-white files: only black and white in them.
     if tones.pure == tones.pixels {
@@ -949,6 +934,7 @@ fn tiff_g4_strip(path: &Path) -> Option<(Vec<u8>, (u32, u32), bool)> {
         _ => return None,
     };
     let (width, height) = dec.dimensions().ok()?;
+    memory::check_image(width.into(), height.into(), 1, 1).ok()?;
     let offsets = dec.get_tag_u64_vec(Tag::StripOffsets).ok()?;
     let counts = dec.get_tag_u64_vec(Tag::StripByteCounts).ok()?;
     let ([offset], [count]) = (offsets.as_slice(), counts.as_slice()) else {
@@ -956,9 +942,9 @@ fn tiff_g4_strip(path: &Path) -> Option<(Vec<u8>, (u32, u32), bool)> {
     };
     let f = dec.inner();
     f.seek(SeekFrom::Start(*offset)).ok()?;
-    let mut data = vec![0u8; usize::try_from(*count).ok()?];
-    f.read_exact(&mut data).ok()?;
-    Some((data, (width, height), black_is_1))
+    let mut data = Vec::new();
+    f.take(*count).read_to_end(&mut data).ok()?;
+    (data.len() as u64 == *count).then_some((data, (width, height), black_is_1))
 }
 
 /// A number for a PDF: at most 4 decimals, no trailing zeros.
@@ -976,6 +962,9 @@ pub(crate) fn num(v: f64) -> String {
 const CATALOG: usize = 1;
 const PAGES: usize = 2;
 const INFO: usize = 3;
+
+/// The largest file whose cross-reference table can hold the offsets, of 10 digits.
+const MAX_SIZE: u64 = 9_999_999_999;
 
 /// Writes the objects of a PDF one after the other, and the cross-reference table at the end.
 struct PdfWriter<W: Write> {
@@ -1010,6 +999,7 @@ impl<W: Write> PdfWriter<W> {
     fn raw(&mut self, bytes: &[u8]) -> Result<()> {
         self.w.write_all(bytes)?;
         self.pos += bytes.len() as u64;
+        ensure!(self.pos <= MAX_SIZE, "a PDF cannot be larger than 10 GB");
         Ok(())
     }
 

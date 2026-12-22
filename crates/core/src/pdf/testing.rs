@@ -30,16 +30,22 @@ pub struct TestPage {
 
 /// The bytes of a PDF of `pages`.
 pub fn pdf(pages: &[TestPage]) -> Vec<u8> {
-    build(pages, None)
+    build(pages, None, None)
+}
+
+/// The bytes of a PDF of `pages`, each of which shows only the part of it within `crop` (its
+/// left, bottom, right and top, in points).
+pub fn pdf_with_crop_box(pages: &[TestPage], crop: [f64; 4]) -> Vec<u8> {
+    build(pages, None, Some(crop))
 }
 
 /// The bytes of a PDF of `pages`, each with a stamp annotation over the whole page, drawn by
 /// the content stream `stamp`.
 pub fn pdf_with_stamp(pages: &[TestPage], stamp: &str) -> Vec<u8> {
-    build(pages, Some(stamp))
+    build(pages, Some(stamp), None)
 }
 
-fn build(pages: &[TestPage], stamp: Option<&str>) -> Vec<u8> {
+fn build(pages: &[TestPage], stamp: Option<&str>, crop: Option<[f64; 4]>) -> Vec<u8> {
     let mut objects: Vec<Vec<u8>> = Vec::new();
     // 1: catalog, 2: pages, 3: font; then for each page: the page, its content, its images,
     // and its stamp and the stamp's appearance.
@@ -68,6 +74,9 @@ fn build(pages: &[TestPage], stamp: Option<&str>) -> Vec<u8> {
         );
         if p.rotate != 0 {
             write!(page, " /Rotate {}", p.rotate).unwrap();
+        }
+        if let Some([left, bottom, right, top]) = crop {
+            write!(page, " /CropBox [{left} {bottom} {right} {top}]").unwrap();
         }
         if stamp.is_some() {
             write!(page, " /Annots [{stamp_id} 0 R]").unwrap();

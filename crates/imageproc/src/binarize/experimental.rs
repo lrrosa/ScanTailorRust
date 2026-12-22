@@ -93,7 +93,9 @@ fn binarize_with_map(src: &GrayImage, map: &[u8], delta: i32) -> BinaryImage {
         .into_par_iter()
         .map(|y| {
             let m = &map[y as usize * wu..(y as usize + 1) * wu];
-            pack(src.row(y), wpl, |x, v| (v as i32) < m[x] as i32 + delta)
+            pack(src.row(y), wpl, |x, v| {
+                (v as i32) < (m[x] as i32).saturating_add(delta)
+            })
         })
         .collect();
     binary_from_lines(w, h, lines)
@@ -522,7 +524,7 @@ fn gatos_threshold_map(src: &GrayImage, background: &mut [u8], q: f32, p: f32) {
         let ratio = (level as f32 + 1.0) / (b + 1.0);
         let sigmoid = 1.0 / (1.0 + (-8.0 * ratio + 6.0).exp());
         let threshold = (scale * sigmoid + bias + 0.5) as i32;
-        (level as i32 - threshold).clamp(0, 255) as u8
+        (level as i32).saturating_sub(threshold).clamp(0, 255) as u8
     });
     background
         .par_iter_mut()

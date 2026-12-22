@@ -17,13 +17,17 @@ rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tiff.workspace = true
+# TIFF: with WebP, which the decoders of `image` have too.
+tiff = { workspace = true, features = ["webp"] }
 weezl = "0.1"
 flate2 = "1"
 # PDF input: reading the files, decoding their images and rendering the pages that are not
 # scans (pure Rust).
 hayro = "0.10"
 fax = "0.2"
+# The compressions of TIFF that `tiff` does not have: fax (CCITT Huffman and Group 3) and LZMA.
+hayro-ccitt = "0.6"
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "optimization", "xz"] }
 # Comic book archives (cbz, cbr, cb7): ZIP, RAR and 7z, read in pure Rust.
 zip = { version = "9", default-features = false, features = ["deflate-flate2", "deflate64", "bzip2"] }
 rars = { version = "0.13", default-features = false }

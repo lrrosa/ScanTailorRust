@@ -225,6 +225,36 @@ fn session() {
     assert!(is_error && text.contains("pages[1]"), "{text}");
     let (content, is_error) = s.call("set_pages", json!({"pages": [{"page": "0R", "nope": 1}]}));
     assert!(is_error && content[0]["text"].as_str().unwrap().contains("nope"));
+    // Settings that would leave the page blank or take all the memory.
+    for (settings, why) in [
+        (
+            json!({"content_box": [5000, 10, 100, 100]}),
+            "outside the page",
+        ),
+        (json!({"content_box": [10, 10, -5, 100]}), "positive width"),
+        (json!({"margins": 1e7}), "wider than 1000 mm"),
+        (json!({"margins": {"left": -1}}), "cannot be negative"),
+    ] {
+        let mut one = settings;
+        one["page"] = json!("0R");
+        for (tool, args) in [
+            ("set_page", one.clone()),
+            (
+                "set_pages",
+                json!({"pages": [{"page": "0L", "blank": true}, one.clone()]}),
+            ),
+        ] {
+            let (content, is_error) = s.call(tool, args);
+            let text = content[0]["text"].as_str().unwrap();
+            assert!(is_error && text.contains(why), "{tool}: {text}");
+        }
+    }
+    let (content, is_error) = s.call(
+        "set_options",
+        json!({"options": {"page_layout": {"margins": 1e7}}}),
+    );
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(is_error && text.contains("wider than 1000 mm"), "{text}");
     let listed = s.call_json("list_pages", json!({}));
     assert_eq!(listed["pages"][1]["blank"], false);
 

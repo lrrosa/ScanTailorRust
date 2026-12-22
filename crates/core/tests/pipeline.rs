@@ -841,6 +841,58 @@ fn only_changed_pages_are_written_again() {
     );
 }
 
+/// The files written stay up to date when the folder of the book moves.
+#[test]
+fn pages_stay_up_to_date_when_the_book_moves() {
+    let tmp = TempDir::new("moved");
+    let book = tmp.0.join("book");
+    std::fs::create_dir_all(book.join("scans")).unwrap();
+    let a = write_spread(&book.join("scans"), "a.png", 100, 0.5, false);
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(100);
+    let mut project = Project::new(&[a], &book.join("out"), options);
+    let accel = Accelerator::cpu();
+    let report = project.process(&accel, None, false, 1);
+    assert_eq!((report.outputs.len(), report.errors.len()), (2, 0));
+    let statuses = |p: &Project| -> Vec<OutputStatus> {
+        p.plan().iter().map(|plan| p.output_status(plan)).collect()
+    };
+    assert_eq!(statuses(&project), [OutputStatus::UpToDate; 2]);
+    project.save(&book.join("book.json")).unwrap();
+
+    let moved = tmp.0.join("moved here");
+    std::fs::rename(&book, &moved).unwrap();
+    let mut project = Project::load(&moved.join("book.json")).unwrap();
+    assert_eq!(project.output_dir, moved.join("out"));
+    assert_eq!(statuses(&project), [OutputStatus::UpToDate; 2]);
+    // Another folder may hold files of the same names, written with other settings.
+    project.output_dir = moved.join("scans");
+    assert_eq!(statuses(&project), [OutputStatus::Outdated; 2]);
+}
+
+/// A page is not written over the input file of another one, whatever the names.
+#[test]
+fn no_page_is_written_over_an_input() {
+    let tmp = TempDir::new("inputs");
+    for dir in ["a", "b", "out"] {
+        std::fs::create_dir_all(tmp.0.join(dir)).unwrap();
+    }
+    let a = write_spread(&tmp.0.join("a"), "scan.png", 100, 0.5, false);
+    let b = write_spread(&tmp.0.join("b"), "scan.png", 100, 0.5, false);
+    // The left page of the first image is written to out/scan_0_1L.tif.
+    let c = write_spread(&tmp.0.join("out"), "scan_0_1L.tif", 100, 0.5, false);
+    let before = std::fs::read(&c).unwrap();
+    let mut options = ProcessingOptions::default();
+    options.output.dpi = Dpi::square(100);
+    let mut project = Project::new(&[a, b, c.clone()], &tmp.0.join("out"), options);
+    let report = project.process(&Accelerator::cpu(), None, false, 2);
+    assert_eq!(std::fs::read(&c).unwrap(), before);
+    let failed: Vec<usize> = report.errors.iter().map(|e| e.image).collect();
+    assert_eq!(failed, [0], "{:?}", report.errors);
+    assert!(report.errors[0].error.contains("would overwrite an input"));
+    assert_eq!(report.outputs.len(), 4);
+}
+
 /// A PDF of the written pages, in the order of the book: the pages not written, not analyzed or
 /// whose files are gone are left out, those written before their last changes go in with a
 /// warning. The settings of the PDF do not make the output files out of date.

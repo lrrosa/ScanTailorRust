@@ -116,6 +116,8 @@ pub struct PreviewRequest {
     pub epoch: u64,
     pub id: PageId,
     pub input: InputImage,
+    /// The analysis of the image, to know it from another one put in its place.
+    pub analysis: ImageAnalysis,
     pub job: RenderJob,
     pub key: u64,
     /// The page without its dewarping, and the curves of the dewarping: to set them by hand.
@@ -540,7 +542,9 @@ fn texture(shared: &Shared, src: &SourceImage, max_side: u32, name: String) -> T
 
 fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
     let result = source(shared, &r.input)
-        .map(|src| {
+        .and_then(|src| {
+            r.analysis.check_source(&src)?;
+            output::check_memory(&src, &r.job)?;
             let curves = r
                 .warped
                 .then(|| output::dewarp_curves(&shared.accel, &src, &r.job))
@@ -555,6 +559,12 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             };
             let (out, detection) = output::render_with_colors(&shared.accel, &src, &job);
             let (w, h) = out.size();
+            // A texture larger than the driver takes would end the program.
+            let max_side = shared.ctx.input(|i| i.max_texture_side);
+            anyhow::ensure!(
+                w.max(h) as usize <= max_side,
+                "a page of {w}x{h} pixels is too large to be shown"
+            );
             let size = [w as usize, h as usize];
             let image = match &out {
                 OutputImage::Rgb(c) => ColorImage::from_rgb(size, c.data()),
@@ -563,12 +573,12 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             let tex = Tex {
                 handle: shared.ctx.load_texture("preview", image, texture_options()),
             };
-            RenderedPreview {
+            Ok(RenderedPreview {
                 tex,
                 image: Arc::new(out),
                 colors: detection.map(|d| d.colors),
                 curves,
-            }
+            })
         })
         .map_err(|e| format!("{e:#}"));
     Reply::Preview {

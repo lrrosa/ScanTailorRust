@@ -1,15 +1,15 @@
 //! The main window: the menus, the stages with their options, the page list, the main view,
 //! the status bar and the dialogs.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Button, Color32, ComboBox, Context, DragValue, FontId, Key,
-    KeyboardShortcut, Layout, Modifiers, Panel, ProgressBar, Rect, Response, RichText, ScrollArea,
-    Sense, Stroke, Ui, ViewportCommand, pos2, vec2,
+    self, Align, Align2, Button, Color32, ComboBox, Context, FontId, Key, KeyboardShortcut, Layout,
+    Modifiers, Panel, ProgressBar, Rect, Response, RichText, ScrollArea, Sense, Stroke, Ui,
+    ViewportCommand, pos2, vec2,
 };
 use scantailor_core::finereader;
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
@@ -25,7 +25,7 @@ use crate::doc::{Doc, Order, Pick};
 use crate::fonts::SystemFonts;
 use crate::i18n::{self, Language, tr, trc, trn};
 use crate::interact;
-use crate::panels::{self, Action};
+use crate::panels::{self, Action, number};
 use crate::scene;
 use crate::stage::Stage;
 use crate::update::{self, Updater};
@@ -263,6 +263,8 @@ pub struct App {
     epoch: u64,
     log: Vec<LogLine>,
     dialog: Option<Dialog>,
+    /// What to show once `dialog` is closed: reports and errors that came while it was open.
+    waiting: VecDeque<Dialog>,
     /// The window may close even with unsaved changes.
     allow_close: bool,
     /// The window had the focus in the last frame.
@@ -278,6 +280,19 @@ pub struct App {
     updater: Updater,
     /// A new version found when the program started, offered once no dialog is open.
     offer: Option<update::Release>,
+}
+
+/// Shows `new` once the dialog `open` is closed: the user may be filling it in, or about to
+/// answer it. Only the log, which asks nothing, gives way, and comes back after.
+fn show_dialog(open: &mut Option<Dialog>, waiting: &mut VecDeque<Dialog>, new: Dialog) {
+    match open {
+        None => *open = Some(new),
+        Some(Dialog::Log) => {
+            *open = Some(new);
+            waiting.push_front(Dialog::Log);
+        }
+        Some(_) => waiting.push_back(new),
+    }
 }
 
 fn shortcut(key: Key) -> KeyboardShortcut {
@@ -342,6 +357,7 @@ impl App {
             epoch: 0,
             log,
             dialog: None,
+            waiting: VecDeque::new(),
             allow_close: false,
             focused: true,
             title: String::new(),
@@ -407,7 +423,12 @@ impl App {
     fn fail(&mut self, text: impl Into<String>) {
         let text = text.into();
         self.error(text.clone());
-        self.dialog = Some(Dialog::Error(text));
+        self.show(Dialog::Error(text));
+    }
+
+    /// [`show_dialog`], for what comes without the user asking for it now.
+    fn show(&mut self, dialog: Dialog) {
+        show_dialog(&mut self.dialog, &mut self.waiting, dialog);
     }
 
     // ---- projects ------------------------------------------------------------------------------
@@ -418,6 +439,9 @@ impl App {
         }
         self.workers.clear();
         self.epoch += 1;
+        // What was left to say about the old one.
+        self.waiting
+            .retain(|d| !matches!(d, Dialog::Report { .. } | Dialog::Pdf(..)));
         self.doc = Some(Doc::new(project, path, self.epoch));
     }
 
@@ -461,7 +485,7 @@ impl App {
         if paths.len() == 1 && is_project_file(&paths[0]) {
             self.open_project(&paths[0]);
             if let (Some(doc), Some(out)) = (&mut self.doc, output) {
-                doc.project.output_dir = std::path::absolute(out).unwrap_or(out.to_path_buf());
+                doc.set_output_dir(std::path::absolute(out).unwrap_or(out.to_path_buf()));
             }
             return;
         }
@@ -705,7 +729,7 @@ impl App {
                         path = done.path.display()
                     ));
                     if self.shot.is_none() {
-                        self.dialog = Some(Dialog::Pdf(r, done.elapsed));
+                        self.show(Dialog::Pdf(r, done.elapsed));
                     }
                 }
                 Err(_) if done.cancelled => self.message(tr!("The PDF export was cancelled.")),
@@ -733,7 +757,7 @@ impl App {
             if self.shot.is_none()
                 && (cancelled || !report.errors.is_empty() || report.outputs.len() > 1)
             {
-                self.dialog = Some(Dialog::Report {
+                self.show(Dialog::Report {
                     report,
                     cancelled,
                     elapsed,
@@ -752,15 +776,14 @@ impl App {
                 manual: true,
                 result,
             } => {
-                self.dialog = Some(match result {
-                    Ok(Some(release)) => Dialog::Update(release),
-                    Ok(None) => Dialog::UpToDate,
-                    Err(e) => {
-                        let text = tr!("Cannot check for updates: {error}", error = e);
-                        self.error(text.clone());
-                        Dialog::Error(text)
-                    }
-                });
+                if matches!(self.dialog, Some(Dialog::CheckingUpdates)) {
+                    self.dialog = None;
+                }
+                match result {
+                    Ok(Some(release)) => self.show(Dialog::Update(release)),
+                    Ok(None) => self.show(Dialog::UpToDate),
+                    Err(e) => self.fail(tr!("Cannot check for updates: {error}", error = e)),
+                }
             }
             // The check when the program starts says nothing unless it finds a new version.
             update::Event::Checked {
@@ -785,6 +808,9 @@ impl App {
             }
             update::Event::Failed(None) => {}
             update::Event::Failed(Some(e)) => {
+                if matches!(self.dialog, Some(Dialog::Updating)) {
+                    self.dialog = None;
+                }
                 self.fail(tr!("Cannot download the update: {error}", error = e));
             }
         }
@@ -920,6 +946,7 @@ impl App {
                 // Back to the automatic content box.
                 doc.update_page(doc.current, |o| {
                     o.content_box = None;
+                    o.blank = false;
                     o.full_page = false;
                 });
             }
@@ -1447,10 +1474,9 @@ impl App {
     // ---- dialogs -------------------------------------------------------------------------------
 
     fn dialogs(&mut self, ctx: &Context) {
-        if self.dialog.is_none()
-            && let Some(release) = self.offer.take()
-        {
-            self.dialog = Some(Dialog::Update(release));
+        if self.dialog.is_none() {
+            let next = self.waiting.pop_front();
+            self.dialog = next.or_else(|| self.offer.take().map(Dialog::Update));
         }
         let Some(dialog) = self.dialog.take() else {
             return;
@@ -1474,9 +1500,11 @@ impl App {
             Dialog::Log => self.log_dialog(ctx),
             Dialog::Error(text) => error_dialog(ctx, text),
         };
-        // A dialog may have opened another one.
-        if keep.is_some() {
-            self.dialog = keep;
+        // A dialog may have opened another one, which waits if this one stays.
+        if let Some(d) = keep
+            && let Some(other) = self.dialog.replace(d)
+        {
+            self.waiting.push_front(other);
         }
     }
 
@@ -1647,7 +1675,7 @@ impl App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(tr!("Resolution of the images that do not record one:"));
-                ui.add(DragValue::new(&mut np.dpi).range(50..=2400).suffix(" DPI"));
+                ui.add(number(&mut np.dpi, 50..=2400).suffix(" DPI"));
             });
             if let Some(e) = &np.error {
                 ui.colored_label(ERROR, e);
@@ -1759,7 +1787,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(tr!("Images processed at the same time:"));
                     ui.checkbox(&mut d.auto_jobs, tr!("automatic ({n})", n = default_jobs()));
-                    ui.add_enabled(!d.auto_jobs, DragValue::new(&mut d.jobs).range(1..=32));
+                    ui.add_enabled(!d.auto_jobs, number(&mut d.jobs, 1..=32));
                 });
             });
             if busy {
@@ -2668,5 +2696,29 @@ mod tests {
         assert_eq!(default_output(&[fr.join(finereader::BATCH_FILE)]), beside);
         assert!(!is_project_file(&fr.join(finereader::BATCH_FILE)));
         let _ = std::fs::remove_dir_all(&fr);
+    }
+
+    /// The report of a batch that ends while a dialog is open does not take its place.
+    #[test]
+    fn reports_wait_for_the_open_dialog() {
+        let report = || Dialog::Report {
+            report: BatchReport::default(),
+            cancelled: false,
+            elapsed: Duration::ZERO,
+        };
+        let (mut open, mut waiting) = (None, VecDeque::new());
+        show_dialog(&mut open, &mut waiting, Dialog::Unsaved(Next::Quit));
+        show_dialog(&mut open, &mut waiting, report());
+        show_dialog(&mut open, &mut waiting, Dialog::Error("an error".into()));
+        assert!(matches!(open, Some(Dialog::Unsaved(Next::Quit))));
+        assert!(matches!(waiting.pop_front(), Some(Dialog::Report { .. })));
+        assert!(matches!(waiting.pop_front(), Some(Dialog::Error(_))));
+        assert!(waiting.is_empty());
+
+        // The log is only looked at: it comes back after the report.
+        let mut open = Some(Dialog::Log);
+        show_dialog(&mut open, &mut waiting, report());
+        assert!(matches!(open, Some(Dialog::Report { .. })));
+        assert!(matches!(waiting.pop_front(), Some(Dialog::Log)));
     }
 }

@@ -471,7 +471,8 @@ fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, w
     let ppp = ui.ctx().pixels_per_point() as f64;
     let wanted = (xf.scale * ppp * work_dpi).ceil() as u32;
     let wanted = wanted.div_ceil(50) * 50;
-    doc.schedule_preview(workers, wanted.max(out.min(300)));
+    let max_side = ui.ctx().input(|i| i.max_texture_side) as u32;
+    doc.schedule_preview(workers, wanted.max(out.min(300)), max_side);
 
     let page = xf.rect(&scene.rect);
     let ready = doc.preview.as_ref().filter(|p| p.id == id);
@@ -1683,6 +1684,88 @@ mod tests {
         f.doc.undo();
         assert_eq!(f.doc.project.page_overrides(id).rotation, None);
         assert_eq!(f.doc.project.images.len(), 2);
+    }
+
+    /// Another scan with the name of the one analyzed: what was found on the other is not used.
+    #[test]
+    fn an_image_of_another_size_in_its_place_is_analyzed_again() {
+        let mut f = fixture("replaced");
+        let id = f.doc.current;
+        let img = OutputImage::Gray(sample::spread(100, 0.0, false).to_gray());
+        save_image(
+            &img,
+            &f.doc.project.images[0].path,
+            OutputFormat::Png,
+            Dpi::square(100),
+            TiffCompression::Lzw,
+        )
+        .unwrap();
+        let wait = |f: &mut Fixture, stage: Stage, done: &dyn Fn(&Fixture) -> bool| {
+            let started = std::time::Instant::now();
+            let mut messages = Vec::new();
+            while !done(f) {
+                assert!(started.elapsed().as_secs() < 60, "no reply");
+                f.frame(stage, vec![]);
+                if stage != Stage::Output {
+                    f.doc.schedule(&f.workers, stage, false, 512);
+                }
+                for r in f.workers.poll() {
+                    messages.extend(f.doc.on_reply(r));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            messages
+        };
+        // Its preview, before the window knows.
+        let error = |f: &Fixture| f.doc.preview.as_ref().and_then(|p| p.error.clone());
+        wait(&mut f, Stage::Output, &|f| error(f).is_some());
+        let e = error(&f).unwrap();
+        assert!(e.contains("it needs a new analysis"), "{e}");
+        // Shown, it is analyzed again, and then made.
+        let is_new = |f: &Fixture| {
+            let a = f.doc.project.images[0].analysis.as_ref();
+            a.is_some_and(|a| (a.width, a.height) == img.size())
+        };
+        assert!(!is_new(&f));
+        assert!(wait(&mut f, Stage::Deskew, &is_new).is_empty());
+        assert_eq!(f.doc.images[0].info.unwrap().size, img.size());
+        f.doc.current = id;
+        wait(&mut f, Stage::Output, &|f| {
+            f.doc
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.image.is_some() && !p.is_pending())
+        });
+        assert_eq!(error(&f), None);
+    }
+
+    /// The preview of a page is not larger than a texture can be, which would end the program.
+    #[test]
+    fn previews_fit_in_a_texture() {
+        let mut f = fixture("texture");
+        let max_side = f.ctx.input(|i| i.max_texture_side) as u32;
+        let id = f.doc.current;
+        let longest = f.doc.plan(id).unwrap().output_size.into_iter().max();
+        assert!(longest.unwrap() > max_side * 3 / 2, "{longest:?}");
+        // Twice: the resolution asked for stays above the one it is made at.
+        for _ in 0..2 {
+            f.doc.schedule_preview(&f.workers, 600, max_side);
+            let started = std::time::Instant::now();
+            while f.doc.preview.as_ref().unwrap().is_pending() {
+                assert!(started.elapsed().as_secs() < 60, "no preview");
+                for r in f.workers.poll() {
+                    assert_eq!(f.doc.on_reply(r), None);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let p = f.doc.preview.as_ref().unwrap();
+            let (w, h) = p.image.as_ref().unwrap().size();
+            assert!(
+                (max_side * 99 / 100..=max_side).contains(&w.max(h)),
+                "{w}x{h}"
+            );
+            assert!((200..400).contains(&p.dpi), "{} DPI", p.dpi);
+        }
     }
 
     #[test]

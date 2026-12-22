@@ -28,6 +28,7 @@ pub fn analysis_overlay(
     max_size: u32,
 ) -> Result<RgbImage> {
     let a = project.analysis(idx)?;
+    a.check_source(src)?;
     let geom = a.geometry();
     let work = geom.work();
     let scale = (max_size.max(16) as f64 / work.size.0.max(work.size.1) as f64).min(1.0);
@@ -146,6 +147,7 @@ pub fn page_overlay(
     max_size: u32,
     ink: &InkOutside,
 ) -> Result<RgbImage> {
+    project.analysis(plan.id.image)?.check_source(src)?;
     let p = project.page_analysis(plan.id)?;
     let (orig_to_page, frame) = project.page_transform(plan.id)?;
     let page = RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]);

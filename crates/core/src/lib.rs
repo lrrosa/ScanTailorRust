@@ -5,9 +5,12 @@
 pub mod accel;
 pub mod archive;
 pub mod debug;
+pub mod decode;
 pub mod finereader;
 pub mod geometry;
+mod guard;
 pub mod io;
+mod memory;
 pub mod ocr;
 pub mod params;
 pub mod pdf;
@@ -15,6 +18,7 @@ pub mod preview;
 pub mod project;
 pub mod sample;
 pub mod stages;
+mod tiff_in;
 
 pub use accel::{AccelStats, Accelerator};
 pub use io::{Dpi, InputImage, OutputFormat, OutputImage, SourceImage, TiffCompression};

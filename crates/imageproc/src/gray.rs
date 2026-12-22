@@ -216,6 +216,18 @@ impl RgbImage {
         &mut self.data[y as usize * w..(y as usize + 1) * w]
     }
 
+    /// Copy of the part of the image inside `rect` (clipped to the image).
+    pub fn crop(&self, rect: Rect) -> RgbImage {
+        let r = rect.intersect(&Rect::of_size(self.width, self.height));
+        let (w, h) = (r.w.max(0) as u32, r.h.max(0) as u32);
+        let row = r.x.max(0) as usize * 3..(r.x.max(0) as usize + w as usize) * 3;
+        let data = (0..h)
+            .flat_map(|y| &self.row(r.y as u32 + y)[row.clone()])
+            .copied()
+            .collect();
+        RgbImage::from_raw(w, h, data)
+    }
+
     /// Converts to grayscale with Qt's `qGray()` weights, as ScanTailor's `toGrayscale()` does.
     pub fn to_gray(&self) -> GrayImage {
         let data = self

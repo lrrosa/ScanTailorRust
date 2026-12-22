@@ -508,13 +508,18 @@ fn parse_dpi(s: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("{s:?} is not a resolution between {low} and {high} DPI"))
 }
 
-/// A margin: millimeters, 0 or more.
+/// A margin: millimeters, from 0 to [`Margins::MAX_MM`].
 fn parse_margin(s: &str) -> Result<f64, String> {
     s.trim()
         .parse::<f64>()
         .ok()
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .ok_or_else(|| format!("{s:?} is not a margin of 0 or more millimeters"))
+        .filter(|v| (0.0..=Margins::MAX_MM).contains(v))
+        .ok_or_else(|| {
+            format!(
+                "{s:?} is not a margin from 0 to {} millimeters",
+                Margins::MAX_MM
+            )
+        })
 }
 
 /// `<left>x<top>:<width>x<height>`.
@@ -827,6 +832,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     if let Some(t) = &cli.tesseract {
         ocr::tesseract::set_program(Some(t.clone()));
     }
+    // Before the pages are written, not after.
+    let inputs = project.input_files();
+    for (what, file) in [
+        ("the PDF", &cli.pdf),
+        ("the project file", &cli.output_project),
+    ] {
+        if let Some(file) = file {
+            inputs.check(what, file)?;
+        }
+    }
     // Tesseract and its languages are checked before the pages are written.
     if cli.pdf.is_some() && project.options.pdf.ocr {
         let o = ocr::TesseractOcr::new(&project.options.pdf.ocr_languages)
@@ -969,15 +984,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
     };
 
-    if let Some(dir) = &cli.overlay_dir {
-        write_overlays(&project, &accel, dir)?;
-    }
-
     if let Some(file) = &cli.output_project {
         project
             .save(file)
             .with_context(|| format!("cannot save the project to {}", file.display()))?;
         log::info!("project saved to {}", file.display());
+    }
+
+    if let Some(dir) = &cli.overlay_dir {
+        write_overlays(&project, &accel, dir)?;
     }
     Ok(code)
 }
@@ -1148,17 +1163,15 @@ fn benchmark() -> Result<ExitCode> {
 /// `--overlay-dir`: the analysis drawn over each input.
 fn write_overlays(project: &Project, accel: &Accelerator, dir: &std::path::Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    let (files, inputs) = (project.output_files(), project.input_files());
     for (i, img) in project.images.iter().enumerate() {
         if img.analysis.is_none() {
             continue;
         }
+        let path = dir.join(format!("{}_analysis.png", files.image_name(i)));
+        inputs.check("the overlay", &path)?;
         let src = img.load()?;
         let rgb = scantailor_core::preview::analysis_overlay(project, accel, i, &src, 1600)?;
-        let mut stem = img.stem().unwrap_or_else(|| i.to_string());
-        if let Some(n) = img.page {
-            stem = format!("{stem}_page{n:04}");
-        }
-        let path = dir.join(format!("{stem}_analysis.png"));
         let png = scantailor_core::io::encode_png(&OutputImage::Rgb(rgb), Dpi::square(72))?;
         std::fs::write(&path, png).with_context(|| format!("cannot write {}", path.display()))?;
         log::info!("analysis overlay: {}", path.display());

@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::{Instant, UNIX_EPOCH};
@@ -21,7 +22,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::accel::Accelerator;
 use crate::finereader;
 use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
+use crate::guard::guard;
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
+use crate::memory;
 use crate::ocr::{Recognizer, TesseractOcr};
 use crate::params::{
     ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves, DewarpMode,
@@ -196,6 +199,27 @@ pub struct PageOverrides {
     pub picture_zones: Vec<PictureZone>,
 }
 
+impl PageOverrides {
+    /// Checks the numbers that their types let through but a page cannot have: a content box of
+    /// no size, and margins that are negative or too wide. Zones and curves that make no area
+    /// are left out when the page is made.
+    pub fn check(&self) -> Result<()> {
+        if let Some(r) = self.rotation {
+            ensure!(r.is_finite(), "rotation {r} is not a number of degrees");
+        }
+        if let Some(b) = self.content_box {
+            ensure!(
+                b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
+                "content_box is [x, y, width, height] with a positive width and height"
+            );
+        }
+        if let Some(m) = &self.margins {
+            m.check("margins")?;
+        }
+        Ok(())
+    }
+}
+
 /// An area of a page filled with a color in the output.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FillZone {
@@ -357,6 +381,9 @@ pub enum OrientationSource {
 /// Below this length (millimeters) the longer side of an image is too short for a page.
 const MIN_PAGE_MM: f64 = 90.0;
 
+/// What the error of a page is when the program fails on it.
+const INTERNAL_ERROR: &str = "internal error";
+
 /// The resolution at which an image of `size` pixels is a page about 280 mm tall (or a spread
 /// of two such pages, when it is wider than tall), rounded to a usual scanning resolution.
 pub fn estimate_dpi(size: (u32, u32)) -> Dpi {
@@ -403,6 +430,45 @@ impl PageAnalysis {
     pub fn skew_applied(&self) -> bool {
         self.skew.is_some_and(|s| s.reliable) && self.content_box.is_some()
     }
+
+    fn frame(&self) -> PageFrame {
+        PageFrame {
+            outline: self.outline.clone(),
+            rotation: self.rotation,
+        }
+    }
+
+    /// Checks that the page lies in an image of `work` pixels at the work resolution, and its
+    /// boxes in the page.
+    fn check(&self, work: (u32, u32)) -> Result<()> {
+        /// What the rounding of the numbers may add, pixels.
+        const SLACK: f64 = 1.0;
+        let lies_in = |r: &RectF, (w, h): (f64, f64)| {
+            r.w >= 0.0
+                && r.h >= 0.0
+                && r.x >= -SLACK
+                && r.y >= -SLACK
+                && r.right() <= w + SLACK
+                && r.bottom() <= h + SLACK
+        };
+        let outline = RectF::bounding(&self.outline);
+        ensure!(
+            self.outline.len() >= 3 && lies_in(&outline, (work.0.into(), work.1.into())),
+            "a page is not in the image"
+        );
+        let size = self.frame().page_size();
+        ensure!(
+            (size.0 - self.page_size[0]).abs() <= SLACK
+                && (size.1 - self.page_size[1]).abs() <= SLACK,
+            "a page has a size that its outline does not give"
+        );
+        for (what, b) in [("content", &self.content_box), ("paper", &self.paper_box)] {
+            if let Some(b) = b {
+                ensure!(lies_in(b, size), "the {what} box is not in its page");
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Results of the analysis stages for one image.
@@ -440,6 +506,56 @@ impl ImageAnalysis {
 
     pub fn page(&self, sub: SubPage) -> Option<&PageAnalysis> {
         self.pages.iter().find(|p| p.sub == sub)
+    }
+
+    /// Checks that the numbers fit together, as those of an analysis do: those of a damaged
+    /// project file, or of one changed by hand, may give a page any size.
+    fn check(&self) -> Result<()> {
+        ensure!(self.width > 0 && self.height > 0, "the image has no size");
+        ensure!(
+            self.dpi.is_plausible(),
+            "the resolution is {} DPI",
+            self.dpi
+        );
+        let geometry = self.geometry();
+        let work = geometry.work().size;
+        ensure!(
+            self.work_dpi == geometry.work_dpi() && self.work_size == [work.0, work.1],
+            "the work resolution and size are not those of the image"
+        );
+        // A detected line may leave the image a little, at the top or at the bottom.
+        let near = |x: f64| (-1.0..=2.0).contains(&x);
+        ensure!(
+            self.split
+                .lines()
+                .iter()
+                .all(|l| near(l.top) && near(l.bottom)),
+            "the image is split outside itself"
+        );
+        let mut subs: Vec<SubPage> = self.pages.iter().map(|p| p.sub).collect();
+        subs.sort();
+        ensure!(
+            matches!(
+                subs[..],
+                [SubPage::Single] | [SubPage::Left, SubPage::Right]
+            ),
+            "it has neither one page nor two"
+        );
+        self.pages.iter().try_for_each(|p| p.check(work))
+    }
+
+    /// Checks that `src` is of the size of the image analyzed: what was found on an image is of
+    /// no use on another one put in its place.
+    pub fn check_source(&self, src: &SourceImage) -> Result<()> {
+        let (w, h) = (src.width(), src.height());
+        ensure!(
+            (w, h) == (self.width, self.height),
+            "the image has {w}x{h} pixels and had {}x{} when it was analyzed: it needs a new \
+             analysis",
+            self.width,
+            self.height
+        );
+        Ok(())
     }
 }
 
@@ -660,10 +776,27 @@ impl OutputFiles<'_> {
         ))
     }
 
+    /// A name for a file about image `idx`, without extension, that no other image has: its stem,
+    /// with the page in a file of several and the image index as in [`OutputFiles::path`].
+    pub fn image_name(&self, idx: usize) -> String {
+        let img = &self.project.images[idx];
+        let indexed = self.shared.contains(&stem_key(img));
+        output_name(img, idx, indexed, SubPage::Single)
+    }
+
     /// A fingerprint of what the output file of `plan` is made of: everything its rendering
     /// depends on (the analysis, the settings of the page, the layout of the book, the output
-    /// options), the output file name, and the size and time of the input file.
+    /// options), the output file as seen from the folder of the input file, and the size and time
+    /// of the input file.
     pub fn stamp(&self, plan: &PagePlan) -> Result<String> {
+        let [stamp, _] = self.stamps(plan)?;
+        Ok(stamp)
+    }
+
+    /// The stamp of the output file of `plan`, and the one versions up to 0.3.0 gave it: with the
+    /// whole path of the output file, so that no page was up to date after the folder of the
+    /// project moved.
+    fn stamps(&self, plan: &PagePlan) -> Result<[String; 2]> {
         let p = self.project;
         let job = p.render_job(plan, None)?;
         let img = p.image(plan.id.image)?;
@@ -691,26 +824,30 @@ impl OutputFiles<'_> {
             picture_box_sensitivity: FULL_BOX_SENSITIVITY,
             ..p.options.output.clone()
         };
-        let text = format!(
-            "{job:?}|{output:?}|{}|{input:?}",
-            self.path(plan.id).display()
+        let made_with = format!("{job:?}|{output:?}")
+            .replace(", pictures: None", "")
+            .replace(", palette: None", "")
+            .replace(", text_color: Black, text_colors: 6, posterize: None", "")
+            .replace(
+                ", picture_shape: Free, higher_picture_sensitivity: false",
+                "",
+            )
+            .replace(", dewarp: None", "")
+            .replace(", spine_left: false, curves: None, even_widths: false", "")
+            .replace(", even_letter_widths: false", "")
+            .replace(", morphology: None", "")
+            .replace(", picture_box_sensitivity: 100", "")
+            .replace(", box_sensitivity: None", "")
+            .replace(", dewarping: Off, depth_perception: 2.0", "")
+            .replace(", filters: []", "");
+        let path = self.path(plan.id);
+        let folder = img.path.parent().unwrap_or(Path::new(""));
+        Ok(
+            [path_from(folder, &path), path.display().to_string()].map(|path| {
+                let text = format!("{made_with}|{path}|{input:?}");
+                format!("{:016x}", fnv1a(text.as_bytes()))
+            }),
         )
-        .replace(", pictures: None", "")
-        .replace(", palette: None", "")
-        .replace(", text_color: Black, text_colors: 6, posterize: None", "")
-        .replace(
-            ", picture_shape: Free, higher_picture_sensitivity: false",
-            "",
-        )
-        .replace(", dewarp: None", "")
-        .replace(", spine_left: false, curves: None, even_widths: false", "")
-        .replace(", even_letter_widths: false", "")
-        .replace(", morphology: None", "")
-        .replace(", picture_box_sensitivity: 100", "")
-        .replace(", box_sensitivity: None", "")
-        .replace(", dewarping: Off, depth_perception: 2.0", "")
-        .replace(", filters: []", "");
-        Ok(format!("{:016x}", fnv1a(text.as_bytes())))
     }
 
     /// Whether the output file of `plan` is the one its current settings give.
@@ -723,13 +860,35 @@ impl OutputFiles<'_> {
         else {
             return OutputStatus::NotWritten;
         };
-        match self.stamp(plan) {
-            Ok(s) if s == *old => match self.path(plan.id).exists() {
+        match self.stamps(plan) {
+            Ok(s) if s.contains(old) => match self.path(plan.id).exists() {
                 true => OutputStatus::UpToDate,
                 false => OutputStatus::Missing,
             },
             _ => OutputStatus::Outdated,
         }
+    }
+}
+
+/// The input files of a project ([`Project::input_files`]), which nothing is written over.
+pub struct InputFiles(HashSet<String>);
+
+impl InputFiles {
+    /// Whether `path` is an input file, by its name or by the file it leads to, or is inside one
+    /// (the pages of a FineReader project are folders).
+    pub fn contains(&self, path: &Path) -> bool {
+        let found = |p: &Path| p.ancestors().any(|p| self.0.contains(&path_key(p)));
+        found(&absolute(path)) || std::fs::canonicalize(path).is_ok_and(|p| found(&p))
+    }
+
+    /// An error when `path`, where `what` (`the PDF`) would be written, is an input file.
+    pub fn check(&self, what: &str, path: &Path) -> Result<()> {
+        ensure!(
+            !self.contains(path),
+            "{what} {} would overwrite an input file; choose another name or folder",
+            path.display()
+        );
+        Ok(())
     }
 }
 
@@ -889,6 +1048,38 @@ impl Default for Project {
 
 fn absolute(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// What two paths to the same file have in common: their text, ignoring case on Windows.
+fn path_key(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.into_owned()
+    }
+}
+
+/// `path` as seen from the folder `base`, both absolute, with `/` separators (`../out/p1.tif`):
+/// it stays the same when they move together. `path` itself when they are on different drives.
+fn path_from(base: &Path, path: &Path) -> String {
+    let parts = |p: &Path| -> Vec<PathBuf> {
+        let part = |c: std::path::Component| PathBuf::from(c.as_os_str());
+        p.components().map(part).collect()
+    };
+    let (base, parts) = (parts(base), parts(path));
+    let common = base
+        .iter()
+        .zip(&parts)
+        .take_while(|(a, b)| path_key(a) == path_key(b))
+        .count();
+    if common == 0 {
+        return path.display().to_string();
+    }
+    let up = base[common..].iter().map(|_| "..".into());
+    let down = parts[common..].iter().map(|p| p.to_string_lossy());
+    let all: Vec<std::borrow::Cow<str>> = up.chain(down).collect();
+    all.join("/")
 }
 
 /// The folder of a project file, absolute; that of `book.json` is the current folder.
@@ -1051,6 +1242,15 @@ impl Project {
             if img.path.is_relative() {
                 img.path = absolute(&base.join(&img.path));
             }
+            // What was found can be found again; what the user set is checked above.
+            if let Some(Err(e)) = img.analysis.as_ref().map(ImageAnalysis::check) {
+                log::warn!(
+                    "{}: its analysis in the project file is not valid ({e:#}): it will be \
+                     analyzed again",
+                    img.name()
+                );
+                img.analysis = None;
+            }
         }
         if p.output_dir.is_relative() {
             p.output_dir = absolute(&base.join(&p.output_dir));
@@ -1059,7 +1259,8 @@ impl Project {
     }
 
     /// Checks what a project file can hold that the processing cannot take: its options
-    /// ([`ProcessingOptions::check`]) and the resolutions given to its images.
+    /// ([`ProcessingOptions::check`]), the resolutions given to its images and the settings of
+    /// its pages ([`PageOverrides::check`]).
     pub fn check(&self) -> Result<()> {
         self.options.check()?;
         for (i, img) in self.images.iter().enumerate() {
@@ -1072,13 +1273,19 @@ impl Project {
                     Dpi::RANGE.end()
                 );
             }
+            for (&sub, o) in &img.pages {
+                let id = PageId { image: i, sub };
+                o.check()
+                    .with_context(|| format!("page {id} ({})", img.name()))?;
+            }
         }
         Ok(())
     }
 
-    /// Writes the project file. Paths inside its folder are written relative to it, the others
-    /// as they are.
+    /// Writes the project file, over none of its input files. Paths inside its folder are written
+    /// relative to it, the others as they are.
     pub fn save(&self, path: &Path) -> Result<()> {
+        self.input_files().check("the project file", path)?;
         let base = project_dir(path);
         let mut saved = self.clone();
         saved.version = self.file_version();
@@ -1087,10 +1294,24 @@ impl Project {
         }
         saved.output_dir = relative_to(&saved.output_dir, &base);
         let text = serde_json::to_string_pretty(&saved)?;
-        let tmp = path.with_extension("tmp~");
-        std::fs::write(&tmp, text).with_context(|| format!("cannot write {}", tmp.display()))?;
-        std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))?;
-        Ok(())
+        io::write_whole(path, "tmp~", |w| {
+            w.write_all(text.as_bytes())
+                .with_context(|| format!("cannot write {}", path.display()))
+        })
+    }
+
+    /// The input files, which nothing is written over.
+    pub fn input_files(&self) -> InputFiles {
+        let mut keys = HashSet::new();
+        for img in &self.images {
+            // The pages of a file share its path.
+            if keys.insert(path_key(&absolute(&img.path)))
+                && let Ok(p) = std::fs::canonicalize(&img.path)
+            {
+                keys.insert(path_key(&p));
+            }
+        }
+        InputFiles(keys)
     }
 
     pub fn image(&self, idx: usize) -> Result<&ProjectImage> {
@@ -1190,6 +1411,26 @@ impl Project {
             .and_then(|img| img.pages.get(&id.sub))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Checks that the content box of `o`, new settings of the page `id`, has something of the
+    /// page as they deskew it. With one that is wholly outside, the page is taken as blank.
+    pub fn check_content_box(&self, id: PageId, o: &PageOverrides) -> Result<()> {
+        let Some(b) = o.content_box else {
+            return Ok(());
+        };
+        let p = self.page_analysis(id)?;
+        let mut frame = p.frame();
+        if let Some(rotation) = o.rotation.or(p.skew.map(|s| s.rotation(true))) {
+            frame.rotation = rotation;
+        }
+        let (w, h) = frame.page_size();
+        ensure!(
+            manual_content_box(b, [w, h]).is_some(),
+            "the content_box is outside the page, which has {w:.0}x{h:.0} pixels at {} DPI",
+            self.analysis(id.image)?.work_dpi
+        );
+        Ok(())
     }
 
     /// Replaces the overrides of a page. A new rotation drops the analysis of the image; a new
@@ -1334,7 +1575,8 @@ impl Project {
                 .map(|&i| {
                     let img = &self.images[i];
                     let prior = img.analysis.as_ref().or(img.previous_analysis.as_ref());
-                    let r = self.images[i].load().and_then(|src| {
+                    let r = guard(INTERNAL_ERROR, || {
+                        let src = img.load()?;
                         self.analyze_source_from(i, &src, accel, prior.map(|a| (a, from)))
                     });
                     (i, r)
@@ -1373,7 +1615,9 @@ impl Project {
         src: &SourceImage,
         accel: &Accelerator,
     ) -> Result<ImageAnalysis> {
-        self.analyze_source_from(idx, src, accel, None)
+        guard(INTERNAL_ERROR, || {
+            self.analyze_source_from(idx, src, accel, None)
+        })
     }
 
     /// [`Project::analyze_source`], with the results of the stages before `from` taken from
@@ -1482,6 +1726,18 @@ impl Project {
         } else {
             ANALYSIS_DPI
         };
+        let (aw, ah) = geom.oriented(analysis_dpi as f64).size;
+        memory::check(
+            &format!("a copy at {analysis_dpi} DPI"),
+            (aw.into(), ah.into()),
+            1,
+            2,
+            "the resolution of the image may be wrong",
+        )
+        .with_context(|| {
+            let (w_mm, h_mm) = dpi.size_mm(src.width(), src.height());
+            format!("at {dpi} DPI the image has {w_mm:.0}x{h_mm:.0} mm")
+        })?;
         let gray = oriented_gray(src, &geom, analysis_dpi as f64);
         let (aw, ah) = (gray.width() as f64, gray.height() as f64);
         let w_to_a = Affine2::scale(aw / ww, ah / wh);
@@ -1560,7 +1816,19 @@ impl Project {
                 let (content_box, detected) = if po.full_page {
                     (Some(whole_page), false)
                 } else if let Some(b) = po.content_box.or(opts.content.manual_box) {
-                    (manual_content_box(b, [pw, ph]), false)
+                    let b = manual_content_box(b, [pw, ph]);
+                    if b.is_none() {
+                        log::warn!(
+                            "{}: the content box is outside {}, which is taken as blank",
+                            pimg.name(),
+                            match sub {
+                                SubPage::Single => "the page",
+                                SubPage::Left => "the left page",
+                                SubPage::Right => "the right page",
+                            }
+                        );
+                    }
+                    (b, false)
                 } else if !opts.content.enabled {
                     (Some(paper.unwrap_or(whole_page)), false)
                 } else {
@@ -1727,7 +1995,6 @@ impl Project {
 
     // ---- stage 6 ------------------------------------------------------------------------
 
-    /// Everything needed to render `plan`, at the output resolution or at `dpi`.
     /// The pictures the mixed mode finds on the page of `plan` by itself (with the shape and the
     /// sensitivity of the options, and found even where they are off), as picture zones in
     /// deskewed page pixels, which can be edited; `src` is its image. Looked for at 300 DPI.
@@ -1744,6 +2011,7 @@ impl Project {
             ((oo.dpi.y as f64 * f).round() as u32).max(10),
         );
         let job = self.render_job(plan, Some(dpi))?;
+        self.check_render(plan.id, src, &job)?;
         let a = self.analysis(plan.id.image)?;
         let out_to_page = Affine2::scale(
             a.work_dpi as f64 / dpi.x as f64,
@@ -1778,6 +2046,7 @@ impl Project {
             .collect())
     }
 
+    /// Everything needed to render `plan`, at the output resolution or at `dpi`.
     pub fn render_job(&self, plan: &PagePlan, dpi: Option<Dpi>) -> Result<RenderJob> {
         let a = self.analysis(plan.id.image)?;
         let p = self.page_analysis(plan.id)?;
@@ -1785,10 +2054,7 @@ impl Project {
         let oo = &self.options.output;
         let out = dpi.unwrap_or(oo.dpi);
 
-        let frame = PageFrame {
-            outline: p.outline.clone(),
-            rotation: p.rotation,
-        };
+        let frame = p.frame();
         let (sx, sy) = (
             out.x as f64 / a.work_dpi as f64,
             out.y as f64 / a.work_dpi as f64,
@@ -1876,11 +2142,7 @@ impl Project {
     /// the page.
     pub fn page_transform(&self, id: PageId) -> Result<(Affine2, PageFrame)> {
         let a = self.analysis(id.image)?;
-        let p = self.page_analysis(id)?;
-        let frame = PageFrame {
-            outline: p.outline.clone(),
-            rotation: p.rotation,
-        };
+        let frame = self.page_analysis(id)?.frame();
         Ok((a.geometry().work().xform.then(&frame.work_to_page()), frame))
     }
 
@@ -1895,6 +2157,7 @@ impl Project {
         dpi: f64,
     ) -> Result<(GrayImage, Vec<PointF>, f64)> {
         let a = self.analysis(id.image)?;
+        a.check_source(src)?;
         let p = self.page_analysis(id)?;
         let (orig_to_page, frame) = self.page_transform(id)?;
         let c = dpi / a.work_dpi as f64;
@@ -1959,7 +2222,15 @@ impl Project {
         dpi: Option<Dpi>,
     ) -> Result<OutputImage> {
         let job = self.render_job(plan, dpi)?;
+        self.check_render(plan.id, src, &job)?;
         Ok(output::render(accel, src, &job))
+    }
+
+    /// Checks that the page `id` can be made by `job` from `src`: that this is the image
+    /// analyzed, and that there is memory for the page.
+    fn check_render(&self, id: PageId, src: &SourceImage, job: &RenderJob) -> Result<()> {
+        self.analysis(id.image)?.check_source(src)?;
+        output::check_memory(src, job)
     }
 
     /// `<output_dir>/<input stem><_page0003><_1L|_2R>.<ext>` ([`OutputFiles::path`]). It looks
@@ -1984,6 +2255,7 @@ impl Project {
         // and page 1 of `scan.pdf`, or `scan_1L.png` and the left page of `scan.png`, are told
         // apart the same way. Every page an image may have counts, split or not, so that the
         // names do not change with the analysis.
+        const SUB_PAGES: [SubPage; 3] = [SubPage::Single, SubPage::Left, SubPage::Right];
         let mut names: HashMap<String, Option<String>> = HashMap::new();
         for (i, img) in self.images.iter().enumerate() {
             let key = stem_key(img);
@@ -1991,13 +2263,34 @@ impl Project {
                 // Its names have the index already.
                 continue;
             }
-            for sub in [SubPage::Single, SubPage::Left, SubPage::Right] {
+            for sub in SUB_PAGES {
                 let name = output_name(img, i, false, sub).to_lowercase();
                 let first = names.entry(name).or_insert_with(|| key.clone());
                 if *first != key {
                     shared.insert(first.clone());
                     shared.insert(key.clone());
                 }
+            }
+        }
+        // A name with an index may be that of another input: `scan_1.png` beside the second of two
+        // `scan.png`. No two names are the same once none is found to be; when all have the index,
+        // none is.
+        loop {
+            let found = shared.len();
+            let mut names: HashMap<String, usize> = HashMap::new();
+            for (i, img) in self.images.iter().enumerate() {
+                let key = stem_key(img);
+                for sub in SUB_PAGES {
+                    let name = output_name(img, i, shared.contains(&key), sub).to_lowercase();
+                    let first = *names.entry(name).or_insert(i);
+                    if first != i {
+                        shared.insert(stem_key(&self.images[first]));
+                        shared.insert(key.clone());
+                    }
+                }
+            }
+            if shared.len() == found {
+                break;
             }
         }
         OutputFiles {
@@ -2085,13 +2378,18 @@ impl Project {
                 .push(plan.clone());
         }
         let groups: Vec<(usize, Vec<PagePlan>)> = by_image.into_iter().collect();
-        let files = self.output_files();
-        for chunk in groups.chunks(jobs.max(1)) {
+        let (files, inputs) = (self.output_files(), self.input_files());
+        let mut rest = &groups[..];
+        while !rest.is_empty() {
+            let (chunk, others) = rest.split_at(self.fit_in_memory(rest, jobs.max(1)));
+            rest = others;
             let results: Vec<(usize, Vec<OutputRecord>, Result<()>)> = chunk
                 .par_iter()
                 .map(|(i, plans)| {
                     let mut records = Vec::new();
-                    let r = self.render_and_save(accel, &files, *i, plans, &mut records);
+                    let r = guard(INTERNAL_ERROR, || {
+                        self.render_and_save(accel, &files, &inputs, *i, plans, &mut records)
+                    });
                     (*i, records, r)
                 })
                 .collect();
@@ -2112,12 +2410,41 @@ impl Project {
         report
     }
 
+    /// How many of the first images of `groups` to work on at the same time: `jobs`, or fewer
+    /// (one at least) when there is no memory for the pages of so many.
+    fn fit_in_memory(&self, groups: &[(usize, Vec<PagePlan>)], jobs: usize) -> usize {
+        let most = jobs.min(groups.len());
+        let mut needed = 0u64;
+        for (n, (image, plans)) in groups[..most].iter().enumerate() {
+            let Some(a) = &self.images[*image].analysis else {
+                continue;
+            };
+            // The image, in gray and perhaps in color, and its largest page.
+            let bytes = if a.color { 4 } else { 1 };
+            let source = u64::from(a.width) * u64::from(a.height) * bytes;
+            let page = plans.iter().map(|plan| {
+                let own = self.page_overrides(plan.id).color_mode;
+                let mode = own.unwrap_or(self.options.output.color_mode);
+                output::working_memory(plan.output_size, mode, a.color)
+            });
+            needed = needed
+                .saturating_add(source)
+                .saturating_add(page.max().unwrap_or(0));
+            if n > 0 && !memory::is_available(needed) {
+                log::debug!("memory for the pages of {n} image(s) at a time");
+                return n;
+            }
+        }
+        most
+    }
+
     /// Renders and saves the pages `plans` of image `idx`, adding the record of each page
     /// written to `records`, up to the first error.
     fn render_and_save(
         &self,
         accel: &Accelerator,
         files: &OutputFiles,
+        inputs: &InputFiles,
         idx: usize,
         plans: &[PagePlan],
         records: &mut Vec<OutputRecord>,
@@ -2128,14 +2455,10 @@ impl Project {
         for plan in plans {
             let t = Instant::now();
             let path = files.path(plan.id);
-            if same_file(&path, &img.path) {
-                bail!(
-                    "the output {} would overwrite the input; choose another output directory",
-                    path.display()
-                );
-            }
+            inputs.check("the output", &path)?;
             let stamp = files.stamp(plan)?;
             let job = self.render_job(plan, None)?;
+            self.check_render(plan.id, &src, &job)?;
             let (rendered, detection) = output::render_with_colors(accel, &src, &job);
             if let Some(d) = &detection {
                 log::debug!("{}: {:?} {:?}", plan.id, d.colors, d.evidence);
@@ -2250,6 +2573,7 @@ impl Project {
         jobs: usize,
         progress: &mut dyn FnMut(PdfStep, usize, usize) -> bool,
     ) -> Result<PdfReport> {
+        self.input_files().check("the PDF", path)?;
         let (sources, mut skipped) = self.pdf_sources(pages);
         for s in &skipped {
             log::warn!("{}: {}; left out of the PDF", s.page, s.reason);
@@ -2301,22 +2625,6 @@ impl Project {
         }
         Ok(report)
     }
-}
-
-/// Whether two paths name the same file (lexically, ignoring case on Windows; or, when both
-/// exist, by their canonical paths).
-fn same_file(a: &Path, b: &Path) -> bool {
-    let key = |p: &Path| {
-        let s = absolute(p).to_string_lossy().into_owned();
-        if cfg!(windows) { s.to_lowercase() } else { s }
-    };
-    if key(a) == key(b) {
-        return true;
-    }
-    matches!(
-        (std::fs::canonicalize(a), std::fs::canonicalize(b)),
-        (Ok(x), Ok(y)) if x == y
-    )
 }
 
 /// An image whose width / height differs from that of most images, by more than
@@ -2447,6 +2755,373 @@ mod tests {
         // Stems that differ in case only are shared too.
         assert_eq!(name(3, SubPage::Single), "Abc_3.tif");
         assert_eq!(name(4, SubPage::Single), "aBC_4.tif");
+    }
+
+    /// The names of the output files of every page the images may have, by image.
+    fn names_of(inputs: &[InputImage]) -> Vec<[String; 3]> {
+        let p = Project::new(inputs, Path::new("out"), ProcessingOptions::default());
+        let files = p.output_files();
+        let name = |image, sub| {
+            let path = files.path(PageId { image, sub });
+            path.file_name().unwrap().to_string_lossy().to_lowercase()
+        };
+        (0..inputs.len())
+            .map(|i| [SubPage::Single, SubPage::Left, SubPage::Right].map(|sub| name(i, sub)))
+            .collect()
+    }
+
+    #[test]
+    fn no_two_pages_have_the_same_output_file() {
+        // The index told the two `scan.png` apart, and gave the second the name of `scan_1.png`:
+        // one of the two pages was lost.
+        let inputs = ["a/scan.png", "b/scan.png", "b/scan_1.png"];
+        let names = names_of(&inputs.map(|p| InputImage::from(PathBuf::from(p))));
+        let whole: Vec<&str> = names.iter().map(|n| n[0].as_str()).collect();
+        assert_eq!(whole, ["scan_0.tif", "scan_1.tif", "scan_1_2.tif"]);
+        // Whatever the names of the inputs, that hold what is added to them.
+        let stems = [
+            "s",
+            "s_0",
+            "s_1",
+            "s_2",
+            "s_1_2",
+            "S_1",
+            "s_1L",
+            "s_2R",
+            "s_1_1L",
+            "s_page0001",
+            "s_page0002_1L",
+            "s_1_page0001",
+            "s_1_page0002",
+        ];
+        let mut seed = 7u64;
+        let mut random = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        for _ in 0..3000 {
+            let inputs: Vec<InputImage> = (0..2 + random(6))
+                .map(|i| {
+                    let path = format!("{i}/{}.tif", stems[random(stems.len())]);
+                    let page = [None, None, Some(1), Some(2)][random(4)];
+                    InputImage::new(path, page)
+                })
+                .collect();
+            let mut all: Vec<String> = names_of(&inputs).into_iter().flatten().collect();
+            let n = all.len();
+            all.sort();
+            all.dedup();
+            assert_eq!(all.len(), n, "{inputs:?}");
+        }
+    }
+
+    #[test]
+    fn paths_seen_from_a_folder() {
+        let from = |base: &str, path: &str| {
+            path_from(&absolute(Path::new(base)), &absolute(Path::new(path)))
+        };
+        assert_eq!(from("book/scans", "book/out/p1.tif"), "../out/p1.tif");
+        assert_eq!(from("book", "book/p1.tif"), "p1.tif");
+        assert_eq!(from("book/a/b", "book/p1.tif"), "../../p1.tif");
+        if cfg!(windows) {
+            assert_eq!(from("Book/scans", "book/Out/p1.tif"), "../Out/p1.tif");
+            assert_eq!(from("C:/book", "D:/out/p1.tif"), "D:\\out\\p1.tif");
+        }
+    }
+
+    /// A project with one image, a spread of two pages, analyzed, in a folder of its own.
+    fn analyzed_spread(name: &str) -> (PathBuf, Project) {
+        let dir = std::env::temp_dir().join(format!("st-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let page = OutputImage::Gray(crate::sample::spread(72, 0.0, false).to_gray());
+        let scan = dir.join("scan.png");
+        let none = crate::io::TiffCompression::None;
+        io::save_image(&page, &scan, io::OutputFormat::Png, Dpi::square(72), none).unwrap();
+        let mut p = Project::new(&[scan], &dir.join("out"), ProcessingOptions::default());
+        p.options.output.dpi = Dpi::square(72);
+        let errors = p.analyze(&Accelerator::cpu(), None, false, 1);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(p.analysis(0).unwrap().pages.len(), 2);
+        (dir, p)
+    }
+
+    const LEFT: PageId = PageId {
+        image: 0,
+        sub: SubPage::Left,
+    };
+
+    #[test]
+    fn damaged_analyses_are_made_again() {
+        use serde_json::json;
+        let (dir, mut p) = analyzed_spread("damaged");
+        let settings = PageOverrides {
+            color_mode: Some(ColorMode::Mixed),
+            ..Default::default()
+        };
+        p.set_page_overrides(LEFT, settings).unwrap();
+        let file = dir.join("book.json");
+        p.save(&file).unwrap();
+        assert_eq!(Project::load(&file).unwrap(), p);
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let load = |at: &str, to: serde_json::Value| {
+            let mut json = saved.clone();
+            let v = json.pointer_mut(&format!("/images/0/analysis/{at}"));
+            *v.unwrap_or_else(|| panic!("no {at}")) = to;
+            std::fs::write(&file, json.to_string()).unwrap();
+            Project::load(&file).unwrap()
+        };
+        let (width, work) = (
+            p.analysis(0).unwrap().width,
+            p.analysis(0).unwrap().work_size,
+        );
+        let far = json!({"type": "two_pages", "split": {"top": 1e300, "bottom": 0.5}});
+        for (at, to) in [
+            ("width", json!(0)),
+            ("height", json!(u32::MAX)),
+            ("dpi", json!({"x": 0, "y": 0})),
+            ("work_dpi", json!(0)),
+            ("work_dpi", json!(4_000_000_000u32)),
+            ("work_size", json!([0, 0])),
+            ("split", far),
+            ("pages", json!([])),
+            ("pages/1/sub", json!("left")),
+            ("pages/1/sub", json!("single")),
+            ("pages/0/outline", json!([])),
+            ("pages/0/outline/2/x", json!(work[0] + 2)),
+            ("pages/0/rotation", json!(1e9)),
+            ("pages/0/page_size/0", json!(0.0)),
+            ("pages/0/page_size/1", json!(1e9)),
+            ("pages/0/content_box/w", json!(-5.0)),
+            ("pages/0/content_box/x", json!(-1e7)),
+            ("pages/1/content_box/h", json!(1e12)),
+        ] {
+            let mut q = load(at, to);
+            assert!(q.images[0].analysis.is_none(), "{at}");
+            // What the user set is still there, and the image is analyzed as it was.
+            assert_eq!(q.images[0].pages, p.images[0].pages);
+            if at == "width" {
+                assert!(q.analyze(&Accelerator::cpu(), None, false, 1).is_empty());
+                assert_eq!(q.analysis(0).unwrap(), p.analysis(0).unwrap());
+            }
+        }
+        // Numbers a little off, or that say nothing of the size of the page, are no damage.
+        for (at, to) in [
+            ("pages/0/outline/2/x", json!(work[0] as f64 / 2.0 + 0.5)),
+            ("pages/0/skew/confidence", json!(0.0)),
+            ("color", json!(true)),
+        ] {
+            assert!(load(at, to).images[0].analysis.is_some(), "{at} {width}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_settings_that_no_page_can_have_are_refused() {
+        use serde_json::json;
+        let (dir, mut p) = analyzed_spread("settings");
+        let good = PageOverrides {
+            content_box: Some([10.0, 10.0, 50.0, 50.0]),
+            margins: Some(Margins::uniform(Margins::MAX_MM)),
+            rotation: Some(90.0),
+            ..Default::default()
+        };
+        p.set_page_overrides(LEFT, good).unwrap();
+        let file = dir.join("book.json");
+        p.save(&file).unwrap();
+        assert!(Project::load(&file).is_ok());
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        for (at, to, why) in [
+            ("content_box", json!([10, 10, -50, 50]), "positive width"),
+            ("content_box", json!([10, 10, 50, 0]), "positive width"),
+            (
+                "margins/left",
+                json!(-1),
+                "margins cannot be negative (left: -1)",
+            ),
+            (
+                "margins/bottom",
+                json!(1e7),
+                "margins cannot be wider than 1000 mm",
+            ),
+        ] {
+            let mut json = saved.clone();
+            *json
+                .pointer_mut(&format!("/images/0/pages/left/{at}"))
+                .unwrap() = to;
+            std::fs::write(&file, json.to_string()).unwrap();
+            let e = format!("{:#}", Project::load(&file).unwrap_err());
+            assert!(e.contains("page 0L (") && e.contains("scan.png"), "{e}");
+            assert!(e.contains(why), "{e}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_boxes_outside_the_page() {
+        let (dir, mut p) = analyzed_spread("outside");
+        let [w, h] = p.page_analysis(LEFT).unwrap().page_size;
+        let check = |p: &Project, b: [f64; 4], rotation: Option<f64>| {
+            let o = PageOverrides {
+                content_box: Some(b),
+                rotation,
+                ..Default::default()
+            };
+            p.check_content_box(LEFT, &o).map_err(|e| e.to_string())
+        };
+        assert_eq!(check(&p, [10.0, 10.0, 50.0, 50.0], None), Ok(()));
+        // A part of it is on the page.
+        assert_eq!(check(&p, [-10.0, h - 1.0, 50.0, 50.0], None), Ok(()));
+        for b in [
+            [w + 5.0, 10.0, 50.0, 50.0],
+            [10.0, h + 5.0, 50.0, 50.0],
+            [-60.0, 10.0, 50.0, 50.0],
+        ] {
+            let e = check(&p, b, None).unwrap_err();
+            assert!(e.contains("outside the page"), "{e}");
+        }
+        // Lying on its side, the page is as wide as it was high.
+        assert!(h > w + 10.0);
+        let right = [w + 5.0, 10.0, 50.0, 50.0];
+        assert_eq!(check(&p, right, Some(90.0)), Ok(()));
+        // The option of all pages: the page is blank.
+        p.options.content.manual_box = Some([w * 3.0, 10.0, 50.0, 50.0]);
+        assert!(p.analyze(&Accelerator::cpu(), None, true, 1).is_empty());
+        assert!(!p.plan()[0].has_content);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_image_changed_since_its_analysis_is_not_rendered() {
+        let (dir, mut p) = analyzed_spread("changed");
+        let accel = Accelerator::cpu();
+        let plan = p.plan()[0].clone();
+        let src = p.images[0].load().unwrap();
+        assert!(p.render_page(&accel, &src, &plan, None).is_ok());
+
+        let page = OutputImage::Gray(crate::sample::spread(80, 0.0, false).to_gray());
+        let none = crate::io::TiffCompression::None;
+        let png = io::OutputFormat::Png;
+        io::save_image(&page, &p.images[0].path, png, Dpi::square(72), none).unwrap();
+        let src = p.images[0].load().unwrap();
+        let mut ink = p.clone();
+        ink.options.output.color_mode = ColorMode::Mixed;
+        for (what, e) in [
+            ("page", p.render_page(&accel, &src, &plan, None).err()),
+            (
+                "pictures",
+                ink.found_picture_zones(&accel, &plan, &src).err(),
+            ),
+            ("ink", p.ink_outside(&accel, &src, &plan).err()),
+            (
+                "analysis",
+                crate::preview::analysis_overlay(&p, &accel, 0, &src, 400).err(),
+            ),
+        ] {
+            let e = format!("{:#}", e.unwrap_or_else(|| panic!("no error: {what}")));
+            assert!(e.contains("it needs a new analysis"), "{what}: {e}");
+        }
+        let report = p.process(&accel, None, false, 1);
+        assert!(report.outputs.is_empty() && report.errors.len() == 1);
+        let e = &report.errors[0].error;
+        let size = format!("{}x{} pixels", src.width(), src.height());
+        assert!(e.contains(&size) && e.contains("a new analysis"), "{e}");
+
+        assert!(p.analyze(&accel, None, true, 1).is_empty());
+        let report = p.process(&accel, None, false, 1);
+        assert_eq!((report.outputs.len(), report.errors.len()), (2, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pages_and_images_too_large_for_memory_are_errors() {
+        let (dir, mut p) = analyzed_spread("large");
+        let accel = Accelerator::cpu();
+        p.options.page_layout.margins = Margins::uniform(Margins::MAX_MM);
+        p.options.output.dpi = Dpi::square(2400);
+        p.options.check().unwrap();
+        let report = p.process(&accel, None, false, 1);
+        assert_eq!(report.errors.len(), 1);
+        let e = &report.errors[0].error;
+        assert!(e.contains("a page of") && e.contains("its margins"), "{e}");
+
+        // An image taken for one of 10 DPI: its copy at 300 DPI would have 900 times its pixels.
+        let mut src = p.images[0].load().unwrap();
+        src.gray = GrayImage::filled(3000, 3000, 255);
+        p.options.force_input_dpi = Some(Dpi::square(10));
+        let e = p.analyze_source(0, &src, &accel).unwrap_err();
+        let e = format!("{e:#}");
+        assert!(e.contains("at 10 DPI the image has 7620x7620 mm"), "{e}");
+        assert!(e.contains("a copy at 300 DPI of 90000x90000 pixels"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fewer_images_at_a_time_when_their_pages_do_not_fit_in_memory() {
+        let (dir, p) = analyzed_spread("fit");
+        let plans = p.plan();
+        let mut groups = vec![(0, plans.clone()); 5];
+        assert_eq!(p.fit_in_memory(&groups, 3), 3);
+        assert_eq!(p.fit_in_memory(&groups[..2], 3), 2);
+        // The largest page of an image counts, and the first image is always worked on.
+        let mut huge = plans;
+        huge[1].output_size = [u32::MAX; 2];
+        groups[2].1 = huge;
+        assert_eq!(p.fit_in_memory(&groups, 5), 2);
+        assert_eq!(p.fit_in_memory(&groups[2..], 3), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_written_by_older_versions_are_up_to_date() {
+        let (dir, mut p) = analyzed_spread("stamps");
+        let report = p.process(&Accelerator::cpu(), None, false, 1);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        let plan = p.plan()[0].clone();
+        let [new, old] = p.output_files().stamps(&plan).unwrap();
+        assert_ne!(new, old);
+        for (stamp, status) in [
+            (new, OutputStatus::UpToDate),
+            (old, OutputStatus::UpToDate),
+            ("0".repeat(16), OutputStatus::Outdated),
+        ] {
+            p.images[0].written.insert(plan.id.sub, stamp);
+            assert_eq!(p.output_status(&plan), status);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn input_files_are_known_by_any_of_their_names() {
+        let dir = std::env::temp_dir().join(format!("st-inputs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("fr/0001")).unwrap();
+        std::fs::write(dir.join("scan.pdf"), b"%PDF").unwrap();
+        let p = Project::new(
+            &["scan.pdf", "gone.png", "fr/0001"].map(|f| dir.join(f)),
+            &dir.join("out"),
+            ProcessingOptions::default(),
+        );
+        let inputs = p.input_files();
+        let has = |f: &str| inputs.contains(&dir.join(f));
+        assert!(has("scan.pdf") && has("fr/../scan.pdf"));
+        // One that is gone, and what is in the folder of a page of FineReader.
+        assert!(has("gone.png") && has("fr/0001") && has("fr/0001/Image"));
+        assert!(!has("scan.tif") && !has("fr/0002/Image") && !has("fr"));
+        // Another name of it only where the file system takes it for one.
+        assert_eq!(has("SCAN.PDF"), dir.join("SCAN.PDF").exists());
+        let e = inputs.check("the PDF", &dir.join("scan.pdf")).unwrap_err();
+        assert!(e.to_string().contains("would overwrite an input"), "{e}");
+        // Neither a project nor a PDF is written over them.
+        assert!(p.save(&dir.join("scan.pdf")).is_err());
+        let mut go_on = |_: PdfStep, _: usize, _: usize| true;
+        let e = p.export_pdf(&dir.join("scan.pdf"), None, 1, &mut go_on);
+        assert!(e.unwrap_err().to_string().contains("would overwrite"));
+        assert_eq!(std::fs::read(dir.join("scan.pdf")).unwrap(), b"%PDF");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

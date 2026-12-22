@@ -23,6 +23,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result, anyhow, bail};
 
 use crate::io::natural_cmp;
+use crate::memory;
 
 /// The format of an archive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,11 +286,12 @@ pub fn read_page(path: &Path, page: u32) -> Result<Page> {
         .checked_sub(1)
         .and_then(|i| listing.pages.get(i as usize))
         .ok_or_else(|| anyhow!("{} has no page {page} (it has {n})", path.display()))?;
-    let data = match listing.solid {
-        true => read_solid(path, &listing, page as usize - 1),
-        false => read_member(path, listing.format, member),
-    }
-    .with_context(|| format!("page {page} of {} ({})", path.display(), member.name))?;
+    let data = memory::check_size(member.size)
+        .and_then(|()| match listing.solid {
+            true => read_solid(path, &listing, page as usize - 1),
+            false => read_member(path, listing.format, member),
+        })
+        .with_context(|| format!("page {page} of {} ({})", path.display(), member.name))?;
     Ok(Page {
         name: member.name.clone(),
         data,
@@ -313,8 +315,9 @@ static SOLID: Mutex<Option<SolidPages>> = Mutex::new(None);
 /// Page `i` (from 0) of a solid archive: all its pages are decoded at once and kept, unless
 /// they take more than [`SOLID_CACHE_BYTES`].
 fn read_solid(path: &Path, listing: &Listing, i: usize) -> Result<Vec<u8>> {
-    let total: u64 = listing.pages.iter().map(|m| m.size).sum();
-    if total > SOLID_CACHE_BYTES {
+    let sizes = listing.pages.iter().map(|m| m.size);
+    let total = sizes.fold(0u64, |total, size| total.saturating_add(size));
+    if total > SOLID_CACHE_BYTES || !memory::is_available(total) {
         return read_member(path, listing.format, &listing.pages[i]);
     }
     let stamp = stamp(path)?;
@@ -409,7 +412,7 @@ fn read_member(path: &Path, format: Format, member: &Member) -> Result<Vec<u8>> 
         Format::Zip => {
             let mut zip = open_zip(path)?;
             let mut f = zip.by_index(member.index).map_err(zip_error)?;
-            let mut data = Vec::with_capacity(f.size().min(1 << 30) as usize);
+            let mut data = Vec::with_capacity(member.size as usize);
             f.read_to_end(&mut data)?;
             Ok(data)
         }
@@ -662,6 +665,23 @@ mod tests {
             collect_inputs(std::slice::from_ref(&dir)).unwrap().len(),
             4 * 8
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A TGA is known by its name in the archive: it has no mark of its own.
+    #[test]
+    fn pages_known_by_their_name() {
+        let dir = temp_dir("tga");
+        let mut tga = Cursor::new(Vec::new());
+        image::GrayImage::from_pixel(7, 5, image::Luma([90]))
+            .write_to(&mut tga, image::ImageFormat::Tga)
+            .unwrap();
+        let path = dir.join("tga.cbz");
+        let files = [("1.png", png(30)), ("2.tga", tga.into_inner())];
+        std::fs::write(&path, zip(&files)).unwrap();
+        let page = load_page(&path, Some(2)).unwrap();
+        assert_eq!((page.width(), page.height()), (7, 5));
+        assert!(page.gray.data().iter().all(|&v| v == 90));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

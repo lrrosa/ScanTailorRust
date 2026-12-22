@@ -14,8 +14,9 @@ use scantailor_core::stages::color::PageColors;
 use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
     AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
-    InputImage, OrientationSource, OutputImage, OutputStatus, PageAnalysis, PageId, PageOverrides,
-    PagePlan, PdfReport, PictureShape, ProcessingOptions, Project, SplitLayout, SubPage,
+    InputImage, Mode, OrientationSource, OutputImage, OutputStatus, PageAnalysis, PageId,
+    PageOverrides, PagePlan, PdfReport, PictureShape, ProcessingOptions, Project, SplitLayout,
+    SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -564,6 +565,36 @@ impl Doc {
         self.changed();
     }
 
+    /// [`Doc::update_page`] for every page: those of the list, and those that have settings of
+    /// their own while their image is not analyzed yet, or is split in another way.
+    pub fn update_all_pages(&mut self, f: impl Fn(&mut PageOverrides)) {
+        let mut pages: BTreeSet<PageId> = self.entries.iter().copied().collect();
+        for (image, img) in self.project.images.iter().enumerate() {
+            pages.extend(img.pages.keys().map(|&sub| PageId { image, sub }));
+        }
+        for p in pages {
+            self.update_page(p, &f);
+        }
+    }
+
+    /// Deskews page `id` by its text again. An angle set for all pages leaves none automatic, so
+    /// the others keep it as one of their own.
+    pub fn deskew_by_text(&mut self, id: PageId) {
+        let deskew = self.project.options.deskew;
+        if deskew.mode == Mode::Manual {
+            self.set_options(|o| o.deskew.mode = Mode::Auto);
+            // Whatever the pages of an image are, now or once it is split in another way.
+            for image in 0..self.images.len() {
+                for sub in [SubPage::Single, SubPage::Left, SubPage::Right] {
+                    self.update_page(PageId { image, sub }, |o| {
+                        o.rotation.get_or_insert(deskew.angle);
+                    });
+                }
+            }
+        }
+        self.update_page(id, |o| o.rotation = None);
+    }
+
     // ---- what to show -------------------------------------------------------------------------
 
     pub fn rebuild_entries(&mut self) {
@@ -730,9 +761,11 @@ impl Doc {
     }
 
     pub fn committed_rotation(&self, id: PageId) -> Option<f64> {
+        let deskew = &self.project.options.deskew;
         self.project
             .page_overrides(id)
             .rotation
+            .or((deskew.mode == Mode::Manual).then_some(deskew.angle))
             .or_else(|| self.display_page(id).map(|p| p.rotation))
     }
 
@@ -986,8 +1019,10 @@ impl Doc {
                     .is_some_and(|p| p.pending.is_none() && (p.tex.is_some() || p.error.is_some())))
     }
 
-    /// Asks for an output preview of the current page at `dpi` or more.
-    pub fn schedule_preview(&mut self, workers: &Workers, dpi: u32) {
+    /// Asks for an output preview of the current page at `dpi` or more, or at the highest
+    /// resolution at which its sides have no more than `max_side` pixels, as many as a texture
+    /// may have.
+    pub fn schedule_preview(&mut self, workers: &Workers, dpi: u32, max_side: u32) {
         let id = self.current;
         let Some(plan) = self.plan(id) else {
             return;
@@ -1006,18 +1041,32 @@ impl Doc {
                 curves: None,
             });
         }
+        const LOWEST: u32 = 10;
         let out = self.project.options.output.dpi;
-        let p = self.preview.as_mut().unwrap();
-        p.dpi_floor = p.dpi_floor.max(dpi).min(out.max());
-        let f = p.dpi_floor as f64 / out.max() as f64;
-        let dpi = Dpi::new(
-            ((out.x as f64 * f).round() as u32).max(10),
-            ((out.y as f64 * f).round() as u32).max(10),
-        );
-        let Ok(job) = self.project.render_job(&plan, Some(dpi)) else {
+        let floor = self.preview.as_ref().map_or(0, |p| p.dpi_floor);
+        let mut floor = floor.max(dpi).min(out.max());
+        let job = loop {
+            let f = floor as f64 / out.max() as f64;
+            let dpi = Dpi::new(
+                ((out.x as f64 * f).round() as u32).max(LOWEST),
+                ((out.y as f64 * f).round() as u32).max(LOWEST),
+            );
+            let Ok(job) = self.project.render_job(&plan, Some(dpi)) else {
+                return;
+            };
+            let side = job.size.0.max(job.size.1);
+            if side <= max_side || floor <= LOWEST {
+                break job;
+            }
+            let fits = floor as f64 * max_side as f64 / side as f64;
+            floor = (fits as u32).clamp(LOWEST, floor - 1);
+        };
+        self.preview.as_mut().unwrap().dpi_floor = floor;
+        let image = &self.project.images[id.image];
+        let Some(analysis) = image.analysis.clone() else {
             return;
         };
-        let input = self.project.images[id.image].input();
+        let input = image.input();
         // Setting the curves by hand: the page without its dewarping, which they do not change.
         let warped = self.live.edit_curves
             && job
@@ -1042,6 +1091,7 @@ impl Doc {
             epoch: self.epoch,
             id,
             input,
+            analysis,
             job,
             key,
             warped,
@@ -1065,6 +1115,23 @@ impl Doc {
                 break;
             };
             self.images[oldest].view = None;
+        }
+    }
+
+    /// Drops the analysis of image `idx` when it is that of an image of another size than
+    /// `size`, that of the file now: it is analyzed again.
+    fn drop_analysis_of_another(&mut self, idx: usize, size: (u32, u32)) {
+        let image = &mut self.project.images[idx];
+        if let Some(a) = &image.analysis
+            && (a.width, a.height) != size
+        {
+            log::warn!(
+                "{}: the image has another size than when it was analyzed: it is analyzed again",
+                image.name()
+            );
+            image.drop_analysis();
+            self.bump(idx);
+            self.changes += 1;
         }
     }
 
@@ -1124,9 +1191,16 @@ impl Doc {
                 if needs.analysis {
                     st.pending_gen = None;
                 }
-                if info.is_some() {
-                    st.info = info;
+                if let Some(info) = info {
+                    if st.info.is_some_and(|i| i.size != info.size) {
+                        // They show another image.
+                        st.thumb = None;
+                        st.view = None;
+                    }
+                    st.info = Some(info);
+                    self.drop_analysis_of_another(idx, info.size);
                 }
+                let st = &mut self.images[idx];
                 if thumb.is_some() {
                     st.thumb = thumb;
                 }

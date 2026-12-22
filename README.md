@@ -65,10 +65,12 @@ The stages are the ones of ScanTailor:
    evidence than turning one lying on its side.
 2. **Split pages**: one page, one page with an offcut, or two pages, detected from the
    whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A spread is cut at its
-   fold where the scan shows one (see [The fold of a spread](#the-fold-of-a-spread)). A page
-   scanned on a dark background (an open lid), which often makes the image wider than tall, is
-   cut at the edges of the paper instead of being split in two (the printed dark sides of a dark
-   cover are not taken for that background).
+   fold where the scan shows one (see [The fold of a spread](#the-fold-of-a-spread)). A strip
+   along a side is cut off as an offcut when it looks like a piece of the next page, not like a
+   column of this one (see [Offcuts](#offcuts)). A page scanned on a dark background (an open
+   lid), which often makes the image wider than tall, is cut at the edges of the paper instead
+   of being split in two (what is printed dark along an edge, such as a photograph, a gray
+   column or the side of a dark cover, is not taken for that background).
 3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
    angle is not applied to a page without content.
 4. **Select content**: detection of the content box (`ContentBoxFinder`: shadows and specks
@@ -265,14 +267,16 @@ the progress and the GPU in use at the bottom.
   after its others (those it has already are left out); images dropped on the window are added
   to it too, or make a new project, as asked. They are analyzed as the others are; undo does not
   take them away.
-- **Editing in the view.** Split Pages: drag a cutter line or one of its ends. Deskew: turn the
-  page with the round handles, against a grid. Select Content: drag the edges, the corners or
-  the inside of the box; in the panel, Whole page makes the whole page the content of this page
-  (only the paper when a dark border, the scanner's background, surrounds it, as with the
-  detection off), Blank marks it blank (it is written white, with the size of the others), and
-  the Delete key, like Automatic, drops a box set by hand. Margins: the page with its margins
-  (green) around the content (red); in the panel, Same size as the other pages off keeps a
-  sheet of another size out of the matched size.
+- **Editing in the view.** Fix Orientation: an image turned with the buttons keeps that
+  orientation, whatever its text shows, until Reset. Split Pages: drag a cutter line or one of its
+  ends. Deskew: turn the page with the round handles, against a grid. Select Content: drag the
+  edges, the corners or the inside of the box; in the panel, Whole page makes the whole page the
+  content of this page (only the paper when a dark border, the scanner's background, surrounds it,
+  as with the detection off), Blank marks it blank (it is written white, with the size of the
+  others), and the Delete key, like Automatic, drops a box set by hand. Margins: the page with its
+  margins (green) around the content (red); in the panel, Same margin on every side changes the
+  four together (it is off on a page whose margins differ), and Same size as the other pages off
+  keeps a sheet of another size out of the matched size.
   Output: the page as it will be written, rendered at the resolution of the screen; Ctrl+drag on
   it adds an area filled with white (a stain, a hole, a stamp), Ctrl and clicks on its corners
   a polygon (closed by a click on its first corner or Enter, dropped with Esc); near the pointer
@@ -402,8 +406,15 @@ gives `scan.tif` for a single page and `scan_1L.tif`, `scan_2R.tif` for split sp
 `book.pdf`, of `book.cbz` or of a multi-page `book.tif` gives `book_page0003.tif`, or
 `book_page0003_1L.tif` and `book_page0003_2R.tif`. Inputs that would give the same output
 file (`a/scan.tif` and `b/scan.tif`, or `scan_page0001.png` and page 1 of `scan.pdf`) get their
-index in the project after the name: `scan_0.tif` and `scan_1.tif`.
-An output never overwrites its input.
+index in the project after the name: `scan_0.tif` and `scan_1.tif`; an index that would give the
+name of another input again (`a/scan.tif`, `b/scan.tif` and `b/scan_1.tif`) is added to that one
+too.
+
+Nothing is written over an input file: a page whose output file would be the scan of any image of
+the project is reported instead of written, and so is a PDF, a project file or an analysis
+overlay named as one of them. A page, a PDF or a project takes the place of the file that was
+there only once it is complete: one that cannot be written (a full disk, a file open in another
+program) leaves the old one as it was, and no piece of the new one.
 
 The options follow upstream's `scantailor-cli` (`--layout`, `--deskew`, `--rotate`,
 `--content-box`, `--margins-*`, `--alignment-*`, `--dpi`, `--output-dpi`, `--color-mode`,
@@ -419,7 +430,7 @@ others). Additions:
 | `--analyze-only` | Run stages 1 to 5 and print what was found, with a warning for the images whose proportions differ from those of most (often a scan in the wrong orientation) |
 | `--detect-orientation true\|false` | Turn the images whose text shows they lie on their side or upside down (default true); `--orientation` applies to the others |
 | `--json` | Machine-readable results |
-| `--overlay-dir <dir>` | Write the analysis drawn over each input: page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
+| `--overlay-dir <dir>` | Write the analysis drawn over each input, named as its output file (`scan_analysis.png`): page outlines (blue), the paper where dark borders were found around it (magenta), content boxes (red), pages with margins (green) |
 | `--split-detection whitespace\|lines` | How the split stage finds the cut: in the widest whitespace, then at the fold (default), or at vertical lines first, as upstream does (see [The fold of a spread](#the-fold-of-a-spread)) |
 | `--start-filter <1-6>` | Run the stages again from this one (1 fix orientation, 2 split pages, 3 deskew, 4 select content, 5 margins, 6 output): the stages before it keep what the analysis of the `--project` found, even when their options changed; images not analyzed yet are analyzed whole. The MCP server's `analyze` has it as `from_stage` |
 | `--end-filter <1-6>` | Stop after this stage (default 6): below 6 nothing is written, as with `--analyze-only` (the analysis runs stages 1 to 4 together; the margins are worked out from it) |
@@ -510,12 +521,21 @@ or false) and `ocr_languages` (Tesseract's names joined with `+`, `eng` by defau
 export.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
-sides, and a split line as one number for a vertical line. Resolutions go from 20 to 10000 DPI,
-and margins cannot be negative: a project file with others is refused when it is opened, and
-the command line and the MCP server refuse such options too.
+sides, and a split line as one number for a vertical line. Resolutions go from 20 to 10000 DPI
+and margins from 0 to 1000 mm, a content box has a positive width and height, and the
+coefficient of a threshold method is a number: a project file with others is refused when it is
+opened, naming the image or the page, and the command line and the MCP server refuse such
+options too.
+
+What the analysis found is kept in the file (`analysis` of each image). When its numbers do not
+fit together, in a damaged file or in one changed by hand, it is left out with a warning, and
+the image is analyzed again. An image file replaced by one of another size needs a new analysis
+too, and its pages are not written before it: `--start-filter 1`, or `force` in the MCP server's
+`analyze` (the GUI makes it by itself).
 
 When a project is saved, the paths inside its folder are written relative to it, with `/`, so
-the folder can be moved, or opened on another system, together with its scans. Paths outside
+the folder can be moved, or opened on another system, together with its scans; the pages written
+before stay up to date there (`--only-changed`), if the scans keep their times. Paths outside
 the folder are written as they are.
 
 The `path` of an image can also be the folder of a page of an
@@ -637,8 +657,10 @@ changed later in the extension's settings.
 
 With `--accel auto` (the default) the GPU is used when one is available, and every GPU
 operation falls back to the CPU if it fails (for instance on an image larger than the GPU's
-buffer limit). `--accel gpu` fails when there is no GPU and runs every accelerated operation on
-it; `--accel cpu` never touches it. `scantailor-cli --gpu-info` shows the adapter.
+buffer limit, or when the GPU has no memory left); a GPU lost on the way, as when its driver is
+reset, is not used again in that run. `--accel gpu` fails when there is no GPU and runs every
+accelerated operation on it; `--accel cpu` never touches it. `scantailor-cli --gpu-info` shows
+the adapter.
 
 On the GPU: the deskew and output warps (gray and color), illumination normalization, and
 the Wolf threshold. Sauvola and Bradley run on the GPU only with `--accel gpu`. They are a
@@ -685,10 +707,12 @@ Differences:
   rounded to a usual one, with a warning (`dpi_source` `estimated`).
 - A spread is cut at its fold, found as ScanTailor Spectre finds it, rather than at a folding
   line found as upstream's GUI does (see [The fold of a spread](#the-fold-of-a-spread)).
+- A strip along a side is cut off as an offcut only when it looks like a piece of the next page
+  (see [Offcuts](#offcuts)).
 - A page scanned on a dark background that makes the image wider than tall is one page cut at
-  the paper, not two pages. Printed dark borders (a halftone, unlike the flat dark of a scanner
-  background) around a page that is mostly dark too (a dark cover) are not taken for the
-  scanner background, in the split stage and in the paper box.
+  the paper, not two pages. What is printed dark along an edge of a page (a photograph, a gray
+  column, a frame, the sides of a dark cover: not the even black of a scanner background) is not
+  taken for that background, in the split stage and in the paper box.
 - A row of punched holes along an edge of the paper (spiral, comb, wire or ring binding: solid
   blobs of one size, at regular intervals, within 14 mm of the edge, with nothing between them
   and the edge) is left out of the content detection, of the offcut detection and of the ink
@@ -727,10 +751,37 @@ Differences:
   GUI's Fix Orientation stage): often a scan in the wrong orientation.
 - The pages of [ABBYY FineReader projects](#abbyy-finereader-projects) can be read.
 - An off-by-one error of `removeAreasTouchingBorders` is fixed.
+- The Gaussian blur of scantailor-experimental (used by several of its threshold methods and
+  filters, and by the text line tracer of the dewarping) is computed in double precision. In the
+  original's single precision, a standard deviation above about 100 pixels changes the level of
+  the whole image, and the rounded coefficients blur less than asked.
 - Cutter lines that reach the edge of the image map exactly to the image edge.
 - A manual split that would leave an empty or crossed page (a split line on an edge, crossed or
   equal cutters) is an error for that image, in `set_image` and in the analysis of a project,
   instead of an empty output page; the GUI does not let a drag make one.
+
+### Offcuts
+
+A scan of one page often shows a strip of the next one. As the original does
+(`PageLayoutEstimator`), the split stage looks for content near the left and right edges of the
+image and cuts at the whitespace beside it. A magazine page printed almost to its edge looks the
+same, and would lose its outer column, or part of a photograph or of a title. So a strip wider
+than 5% of the image is cut off only when it looks like a piece of a page that goes on beyond the
+image:
+
+- at least half of its rows with ink have ink in the last millimeter along the edge, as lines of
+  text cut by it; ink taller than 15 mm there (a photograph that bleeds off the page, a tab) does
+  not count;
+- there is ink in at least 3% of its rows: a speck or a shadow does not tell where a page begins;
+- the cut does not go through dark areas longer than 5 mm in more than 15% of the rows, as in a
+  photograph, a dark panel or large letters: the paper between two pages is light, and the shadow
+  of the spine narrow (this holds for narrower strips too).
+
+Of 358 images of single pages, in the scans of the tests, that the rule of the original cuts, 324
+are cut at the same place and 34 are left whole: there the strip was a column, a photograph or a
+title of the page. The layout can be given instead of found: one page (`--layout 1`), or one page and
+offcut (`--layout 1.5`), which always cuts. The CLI log (`RUST_LOG=scantailor_core=debug`) shows
+what was measured on each strip.
 
 ### The fold of a spread
 
@@ -1032,23 +1083,28 @@ the same pages). The colors take 3 to 6 s more a page at 600 DPI.
 ### PDF and multi-page TIFF input
 
 Every page of a multi-page TIFF is an image, with the resolution of its own image directory;
-reduced-resolution copies (thumbnails, `NewSubfileType` 1) are left out.
+reduced-resolution copies (thumbnails, `NewSubfileType` 1) and transparency masks are left out,
+wherever they are in the file, unless it has nothing else. The files may be classic TIFF or
+BigTIFF, in strips or tiles, in black and white, gray, a palette or colors (RGB, CMYK, or YCbCr of
+8 bits), uncompressed or compressed with PackBits, CCITT Huffman, Group 3 or Group 4 (fax), LZW,
+Deflate, JPEG, LZMA or WebP. The other compressions (the JPEG of TIFF 6.0, JBIG, JPEG 2000,
+Zstandard, ...) are refused by their name.
 
-Every page of a PDF is an image too. A scanned page, whose content is one image that covers
-most of it, gives that image as it is stored in the file (JPEG, CCITT G3/G4, JBIG2, JPEG 2000,
-Flate, ...), turned upright as the page shows it, at the resolution it has on the page: its size
-in pixels against its size in points (a usual resolution when it is within 1% of one). The text
-that OCR programs put over the scan (invisible) or under it is ignored, and so is what a clip
-hides: Adobe Acrobat's Paper Capture (Recognize Text) keeps the rules and pictures it found in a
-scan over it, under an empty clip. The annotations of a page (comments, stamps, form fields) are
-left out, from rendered pages too: they were put on the page, not scanned. This is what the
-scantailor-deviant fork does with MuPDF, rather than rendering every page at a fixed 144 DPI as
-scantailor-pdf-plus does; a PDF exported by this program reads back as the pages it was made
-from. Any other page (visible text, drawings, several images) is rendered at the resolution of
-its images, rounded to 150, 200, 300, 400 or 600 DPI, or at 300 DPI when it has none. The files
-are read, their images decoded and their pages rendered by
-[hayro](https://github.com/LaurenzV/hayro), in Rust, so there is no library to install. PDF
-files protected by a password are not read.
+Every page of a PDF is an image too. A scanned page, whose content is one image that covers most
+of it, gives that image as it is stored in the file (JPEG, CCITT G3/G4, JBIG2, JPEG 2000, Flate,
+...), turned upright as the page shows it, without what lies outside the page (one cropped in a
+PDF editor), at the resolution it has on the page: its size in pixels against its size in points
+(a usual resolution when it is within 1% of one). The text that OCR programs put over the scan
+(invisible) or under it is ignored, and so is what a clip hides: Adobe Acrobat's Paper Capture
+(Recognize Text) keeps the rules and pictures it found in a scan over it, under an empty clip. The
+annotations of a page (comments, stamps, form fields) are left out, from rendered pages too: they
+were put on the page, not scanned. This is what the scantailor-deviant fork does with MuPDF,
+rather than rendering every page at a fixed 144 DPI as scantailor-pdf-plus does; a PDF exported by
+this program reads back as the pages it was made from. Any other page (visible text, drawings,
+several images) is rendered at the resolution of its images, rounded to 150, 200, 300, 400 or 600
+DPI, or at 300 DPI when it has none. The files are read, their images decoded and their pages
+rendered by [hayro](https://github.com/LaurenzV/hayro), in Rust, so there is no library to
+install. PDF files protected by a password are not read.
 
 ### Comic book archives
 
@@ -1068,6 +1124,23 @@ by [rars](https://github.com/bitplane/rars), 7z by
 can only be decoded with the ones before it, so the pages of the solid archive read last are
 decoded at once and kept in memory, up to 1 GiB. Archives protected by a password, or split into
 volumes, are not read.
+
+### Transparent images, damaged files and limits of size
+
+What is transparent in an image is white, as paper.
+
+A file that cannot be read, because it is damaged or of a kind that is not supported, costs its own
+pages only: the image is reported with the reason, all the others are processed, and
+`scantailor-cli` ends with exit code 1. The same goes for anything that fails inside the program
+on a page (an `internal error`).
+
+A damaged file may give its image any size, and a wrong resolution or margins may give a page any,
+so sizes are checked before the pixels are decoded or made. An image or a page that would take
+more than 4 GiB is refused (an A0 sheet in color at 600 DPI takes 1.7 GB), and so is one for which
+there is no memory; when there is not enough for the pages of `--jobs` images, fewer are written
+at the same time. A TIFF file holds less than 4.3 GB, and the PDF at most 10 GB: a page that takes
+more as it is compressed is refused, with what to change (another compression, PNG, a lower
+resolution).
 
 ### Lossless JBIG2
 

@@ -2,6 +2,7 @@
 //! put in one by [`write`].
 
 pub(crate) mod jbig2;
+mod limits;
 pub mod read;
 pub(crate) mod text;
 pub mod write;

@@ -9,12 +9,13 @@
 pub mod hocr;
 pub mod tesseract;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 
-use crate::io::Dpi;
+use crate::io::{Dpi, write_whole};
 pub use hocr::{OcrLine, OcrPage, OcrWord};
 pub use tesseract::Tesseract;
 
@@ -142,12 +143,7 @@ fn keep(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("hocr.part");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })?;
-    Ok(())
+    write_whole(path, "hocr.part", |w| Ok(w.write_all(text.as_bytes())?))
 }
 
 #[cfg(test)]

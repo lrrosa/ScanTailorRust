@@ -14,6 +14,7 @@
 //! and the rest is binarized as a black-and-white page is. Unlike the original, a mixed page on
 //! which no picture is found is written in black and white.
 
+use anyhow::Result;
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
 use scantailor_imageproc::conncomp::ConnectivityMap;
@@ -33,6 +34,7 @@ use scantailor_imageproc::{
 
 use crate::accel::Accelerator;
 use crate::io::{OutputImage, SourceImage};
+use crate::memory;
 use crate::params::{
     ColorMode, DewarpCurves, OutputOptions, PictureShape, PictureZoneKind, TextColor,
 };
@@ -151,8 +153,43 @@ pub fn render(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> Output
     render_with_colors(accel, src, job).0
 }
 
+/// The bytes that a page takes for each of its pixels, `in_color` or gray: those of the finished
+/// page, and those in memory at the same time while it is made and written to its file.
+/// Measured; text in black and white needs many, for the labels of its specks and letters, and a
+/// page in color about as many, with the bytes of its file.
+fn bytes_per_pixel(mode: ColorMode, in_color: bool) -> (u64, u64) {
+    const MOST: u64 = 18;
+    let tone = if in_color { 3 } else { 1 };
+    match mode {
+        ColorMode::BlackAndWhite => (1, MOST),
+        ColorMode::ColorGrayscale if !in_color => (tone, 5),
+        ColorMode::ColorGrayscale | ColorMode::Mixed | ColorMode::Auto => (tone, MOST),
+    }
+}
+
+/// The memory it takes to make a page of `size` pixels in the color mode `mode`, from an image
+/// in color or gray.
+pub(crate) fn working_memory(size: [u32; 2], mode: ColorMode, in_color: bool) -> u64 {
+    let (_, working) = bytes_per_pixel(mode, in_color);
+    (u64::from(size[0]) * u64::from(size[1])).saturating_mul(working)
+}
+
+/// Checks that there is memory to make the page of `job` from `src`: its content box, the
+/// margins, the largest page and the resolution can give it any size.
+pub fn check_memory(src: &SourceImage, job: &RenderJob) -> Result<()> {
+    let (bytes, working) = bytes_per_pixel(job.color_mode, src.color.is_some());
+    memory::check(
+        "a page",
+        (job.size.0.into(), job.size.1.into()),
+        bytes,
+        working,
+        "see its content box, its margins and the resolution of the output",
+    )
+}
+
 /// The page of `job`, and in the automatic color mode the colors found on it (`None` for a
-/// blank page, which is black and white).
+/// blank page, which is black and white). For a page that may have any size, first
+/// [`check_memory`].
 pub fn render_with_colors(
     accel: &Accelerator,
     src: &SourceImage,

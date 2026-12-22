@@ -6,9 +6,17 @@
 //! Before it, an addition of this port: a page scanned on a dark background (an open scanner
 //! lid) often makes the image wider than tall, which the original takes for two pages. When
 //! dark bands along the left or right edge leave a sheet of paper taller than wide, the image is
-//! one page, cut at the edges of the paper. The printed dark sides of a dark cover (a halftone,
-//! unlike the flat dark of a scanner background) are not taken for such bands. Another addition: a row of punched holes along an edge
-//! ([`super::holes`]) is not taken for content, nor for the edge of an offcut.
+//! one page, cut at the edges of the paper. What is printed dark along an edge (a gray column, the
+//! side of a dark cover), unlike the flat black of a scanner background, is not taken for such a
+//! band. Another addition: a row of punched holes along an edge ([`super::holes`]) is not taken for
+//! content, nor for the edge of an offcut.
+//!
+//! And what the original takes for an offcut, a piece of the next page, is cut off only when it
+//! looks like one ([`is_offcut`]): on a page of several columns, a picture or a rule that touches
+//! the edge of the image makes the original cut the whole outer column off.
+
+use std::cell::LazyCell;
+use std::ops::Range;
 
 use scantailor_imageproc::conncomp::find_components;
 use scantailor_imageproc::morphology::{dilate_brick, open_brick};
@@ -20,6 +28,7 @@ use scantailor_imageproc::{BWColor, BinaryImage, Connectivity, GrayImage, PointF
 use serde::{Deserialize, Serialize};
 
 use crate::params::{LayoutDirection, LayoutType, SplitDetection};
+use crate::stages::content::is_background;
 
 /// A cutter line, given by its x positions at the top and at the bottom of the oriented image,
 /// as fractions of the image width. Deserializes from `{"top": .., "bottom": ..}` or from one
@@ -110,17 +119,22 @@ impl SubPage {
 }
 
 impl SplitLayout {
+    /// The cutter lines, from left to right.
+    pub fn lines(&self) -> Vec<CutLine> {
+        match *self {
+            SplitLayout::SinglePageUncut => Vec::new(),
+            SplitLayout::SinglePageCut { left, right } => vec![left, right],
+            SplitLayout::TwoPages { split } => vec![split],
+        }
+    }
+
     /// Checks a manual split, so that it gives no empty or crossed page (the cuts that
     /// `PageLayoutAdapter::correctPageLayoutType` of Universal's PR #167 rejects): cutter lines
     /// within the image, a split line that is not on an edge, and the left cutter of an offcut
     /// layout left of the right one at the top and at the bottom (they may meet at one end).
     pub fn check(&self) -> Result<(), String> {
-        let lines = match self {
-            SplitLayout::SinglePageUncut => vec![],
-            SplitLayout::SinglePageCut { left, right } => vec![*left, *right],
-            SplitLayout::TwoPages { split } => vec![*split],
-        };
-        if !lines
+        if !self
+            .lines()
             .iter()
             .all(|l| (0.0..=1.0).contains(&l.top) && (0.0..=1.0).contains(&l.bottom))
         {
@@ -238,7 +252,8 @@ pub fn detect_split_by(
         LayoutType::TwoPages => 2,
     };
 
-    let mut img = remove_garbage_and_2x_downscale(&BinaryImage::from_gray(gray300, threshold));
+    let reduced = reduce_threshold(&BinaryImage::from_gray(gray300, threshold), 2);
+    let mut img = remove_garbage(&reduced);
     super::holes::remove_hole_rows(&mut img, 150);
     let (bw, bh) = img.size();
     let left_offcut = check_for_offcut(&img, true);
@@ -280,10 +295,17 @@ pub fn detect_split_by(
             .clamped()
         }
     };
-    match cut_at_whitespace_deskewed150(layout_type, num_pages, &img, left_offcut, right_offcut) {
+    let boxes = content_boxes(&img);
+    match cut_at_whitespace_deskewed150(layout_type, num_pages, &boxes, left_offcut, right_offcut) {
         Cut::Uncut => SplitLayout::SinglePageUncut,
         // An offcut found where there is none to cut (a blank page with ink along an edge).
         Cut::Single(l, r) if layout_type == LayoutType::Auto && l <= 0.0 && r >= sheared_w => {
+            SplitLayout::SinglePageUncut
+        }
+        Cut::Single(l, r)
+            if layout_type == LayoutType::Auto
+                && !is_offcut(&boxes, l, r, &reduced, [to_line(l), to_line(r)]) =>
+        {
             SplitLayout::SinglePageUncut
         }
         Cut::Single(l, r) => SplitLayout::SinglePageCut {
@@ -307,55 +329,29 @@ const DARK_COLUMN: f64 = 0.9;
 const DARK_GAP: f64 = 0.004;
 /// Narrower dark bands, as a fraction of the width, are ignored.
 const MIN_DARK_BAND: f64 = 0.03;
-/// The paper between dark bands is lighter than the threshold over at least this fraction of
-/// it, or the bands are flat; otherwise the bands are the dark parts of a dark page, such as a
-/// cover.
+/// Less of the paper than this fraction is lighter than the threshold: a dark page, whose own black
+/// may reach its edge. The edge of its paper must be seen then: a step of `MIN_STEP` levels in at
+/// least `MIN_EDGE_ROWS` of the rows.
 const MIN_LIGHT_PAPER: f64 = 0.5;
-/// Dark bands are flat, as a scanner background is, when at most this fraction of their pixels
-/// reaches a third of the threshold; printed dark areas (a halftone) have more.
-const MAX_LIGHT_IN_FLAT_BAND: f64 = 0.1;
+const MIN_STEP: i32 = 40;
+const MIN_EDGE_ROWS: f64 = 0.5;
 
 /// One page, between the dark bands (scanner background) along the left and right edges of
 /// `gray300`, when there are such bands and the paper between them is taller than wide.
 fn paper_between_dark_bands(gray300: &GrayImage, threshold: u8) -> Option<SplitLayout> {
     let (w, h) = gray300.size();
     let (wf, hf) = (w as f64, h as f64);
-    // The columns of the whole height, of its top quarter and of its bottom quarter.
-    let bands = [(0, h), (0, h / 4), (h - h / 4, h)];
-    let profiles: Vec<Vec<f64>> = bands
-        .iter()
-        .map(|&(y0, y1)| dark_column_fractions(gray300, threshold, y0, y1))
-        .collect();
+    // The dark columns of the whole height, of its top quarter and of its bottom quarter.
+    let profiles = |level: u8| {
+        [(0, h), (0, h / 4), (h - h / 4, h)]
+            .map(|(y0, y1)| dark_column_fractions(gray300, level, y0, y1))
+    };
     let gap = ((DARK_GAP * hf).round() as usize).max(2);
-    let min_band = (MIN_DARK_BAND * wf) as usize;
-    let left = dark_edge(&profiles[0], gap, false).filter(|&x| x >= min_band);
-    let right = dark_edge(&profiles[0], gap, true).filter(|&x| w as usize - x >= min_band);
-    log::debug!("dark bands: paper from {left:?} to {right:?} of {w} x {h}");
-    if left.is_none() && right.is_none() {
-        return None;
-    }
-    let paper_left = left.map_or(0.0, |x| x as f64);
-    let paper_right = right.map_or(wf, |x| x as f64);
-    if paper_right - paper_left > hf || paper_right - paper_left < 0.2 * wf {
-        return None;
-    }
-    // A dark cover on a dark background is still cut at its edges: only bands that look printed
-    // around paper that is dark too belong to the page.
-    let (x0, x1) = (paper_left as u32, paper_right as u32);
-    let light = light_fraction(gray300, threshold, &[(x0, x1)]);
-    if light < MIN_LIGHT_PAPER {
-        let in_bands = light_fraction(gray300, threshold.div_ceil(3), &[(0, x0), (x1, w)]);
-        if in_bands > MAX_LIGHT_IN_FLAT_BAND {
-            log::debug!(
-                "dark bands: printed ({in_bands:.2} light), around a dark page ({light:.2} light)"
-            );
-            return None;
-        }
-    }
+    let min_band = (MIN_DARK_BAND * wf) as i32;
     // The edge of the paper may slant: where it is at the top and at the bottom of the image,
     // from where it is in the top and bottom quarters.
-    let line = |full: usize, from_right: bool| -> CutLine {
-        let at = |p: &Vec<f64>| dark_edge(p, gap, from_right).map_or(full as f64, |x| x as f64);
+    let line = |profiles: &[Vec<f64>; 3], full: usize, from_right: bool| -> CutLine {
+        let at = |p: &[f64]| dark_edge(p, gap, from_right).map_or(full as f64, |x| x as f64);
         let (top_q, bottom_q) = (at(&profiles[1]), at(&profiles[2]));
         // At 1/8 and 7/8 of the height; extended to the top and the bottom.
         let slope = (bottom_q - top_q) / 0.75;
@@ -370,30 +366,83 @@ fn paper_between_dark_bands(gray300: &GrayImage, threshold: u8) -> Option<SplitL
         }
         .clamped()
     };
+    let edge_of_band = |profiles: &[Vec<f64>; 3], from_right: bool| {
+        let x = dark_edge(&profiles[0], gap, from_right)?;
+        let (x0, x1) = if from_right { (x, w as usize) } else { (0, x) };
+        let band = Rect::from_ltrb(x0 as i32, 0, x1 as i32, h as i32);
+        (band.w >= min_band && is_background(gray300, threshold, band))
+            .then(|| (x as f64, line(profiles, x, from_right)))
+    };
+    // What is printed dark along an edge (a gray column, a frame) belongs to the page: the
+    // background is only what is black beside it, if anything is.
+    let dark = profiles(threshold);
+    let black = LazyCell::new(|| profiles(threshold.div_ceil(2)));
+    let edge =
+        |from_right| edge_of_band(&dark, from_right).or_else(|| edge_of_band(&black, from_right));
+    let (left, right) = (edge(false), edge(true));
+    log::debug!("dark bands: paper from {left:?} to {right:?} of {w} x {h}");
+    if left.is_none() && right.is_none() {
+        return None;
+    }
+    let paper_left = left.map_or(0.0, |(x, _)| x);
+    let paper_right = right.map_or(wf, |(x, _)| x);
+    if paper_right - paper_left > hf || paper_right - paper_left < 0.2 * wf {
+        return None;
+    }
+    // Where the paper is dark too, a cut needs its edge.
+    let light = light_fraction(gray300, threshold, paper_left as u32, paper_right as u32);
+    let edge_seen = |line: CutLine, side: i32| {
+        if light >= MIN_LIGHT_PAPER {
+            return true;
+        }
+        let seen = edge_rows(gray300, line, side);
+        log::debug!("dark page ({light:.2} of it light), its edge seen in {seen:.2} of the rows");
+        seen >= MIN_EDGE_ROWS
+    };
+    let left = left.map(|(_, l)| l).filter(|&l| edge_seen(l, 1));
+    let right = right.map(|(_, l)| l).filter(|&l| edge_seen(l, -1));
+    if left.is_none() && right.is_none() {
+        return None;
+    }
     Some(SplitLayout::SinglePageCut {
-        left: left.map_or(CutLine::vertical(0.0), |x| line(x, false)),
-        right: right.map_or(CutLine::vertical(1.0), |x| line(x, true)),
+        left: left.unwrap_or(CutLine::vertical(0.0)),
+        right: right.unwrap_or(CutLine::vertical(1.0)),
     })
 }
 
-/// The fraction of the pixels of the column ranges `columns` of `gray` (every other one, of
-/// every other row) that are not darker than `level`.
-fn light_fraction(gray: &GrayImage, level: u8, columns: &[(u32, u32)]) -> f64 {
+/// The fraction of the rows of `gray300` (every fourth one) that get lighter by [`MIN_STEP`] or more
+/// across `line`, towards the right (`side` 1) or the left (-1).
+fn edge_rows(gray300: &GrayImage, line: CutLine, side: i32) -> f64 {
+    let (w, h) = gray300.size();
+    let mean = |y: u32, x0: i32, x1: i32| {
+        let row = &gray300.row(y)[x0.clamp(0, w as i32) as usize..x1.clamp(0, w as i32) as usize];
+        let sum: i32 = row.iter().map(|&v| i32::from(v)).sum();
+        sum / (row.len() as i32).max(1)
+    };
+    let (mut seen, mut rows) = (0, 0);
+    for y in (0..h).step_by(4) {
+        let f = (y as f64 + 0.5) / h as f64;
+        let x = ((line.top + (line.bottom - line.top) * f) * w as f64) as i32;
+        // 1.4 mm on each side, leaving out 0.7 mm at the line.
+        let step = side * (mean(y, x + 8, x + 24) - mean(y, x - 24, x - 8));
+        rows += 1;
+        seen += i32::from(step >= MIN_STEP);
+    }
+    f64::from(seen) / f64::from(rows.max(1))
+}
+
+/// The fraction of the pixels of columns `x0..x1` of `gray` (every other one, of every other row)
+/// that are not darker than `level`.
+fn light_fraction(gray: &GrayImage, level: u8, x0: u32, x1: u32) -> f64 {
     let (mut light, mut all) = (0u64, 0u64);
     for y in (0..gray.height()).step_by(2) {
         let row = gray.row(y);
-        for &(x0, x1) in columns {
-            for x in (x0..x1.min(gray.width())).step_by(2) {
-                all += 1;
-                light += u64::from(row[x as usize] >= level);
-            }
+        for x in (x0..x1.min(gray.width())).step_by(2) {
+            all += 1;
+            light += u64::from(row[x as usize] >= level);
         }
     }
-    if all == 0 {
-        0.0
-    } else {
-        light as f64 / all as f64
-    }
+    light as f64 / all.max(1) as f64
 }
 
 /// For each column of `gray` (every other one, rows `y0..y1`, every other one), the fraction
@@ -453,15 +502,10 @@ enum Cut {
     Two(f64),
 }
 
-fn cut_at_whitespace_deskewed150(
-    layout_type: LayoutType,
-    num_pages: usize,
-    input: &BinaryImage,
-    left_offcut: bool,
-    right_offcut: bool,
-) -> Cut {
-    let width = input.width() as i32;
-    let mut cc_img = BinaryImage::new(input.width(), input.height());
+/// The part of `cutAtWhitespaceDeskewed150` before the search: the boxes of the components of
+/// `input` that may be content, which leaves out specks and vertical lines.
+fn content_boxes(input: &BinaryImage) -> BinaryImage {
+    let mut boxes = BinaryImage::new(input.width(), input.height());
     let (_, comps) = find_components(input, Connectivity::Conn8);
     for cc in comps {
         if cc.rect.w < 5 || cc.rect.h < 5 {
@@ -470,13 +514,25 @@ fn cut_at_whitespace_deskewed150(
         if cc.rect.h as f64 / cc.rect.w as f64 > 6.0 {
             continue;
         }
-        cc_img.fill_rect(cc.rect, BWColor::Black);
+        boxes.fill_rect(cc.rect, BWColor::Black);
     }
+    boxes
+}
+
+/// `cutAtWhitespaceDeskewed150`, from the boxes of the content ([`content_boxes`]).
+fn cut_at_whitespace_deskewed150(
+    layout_type: LayoutType,
+    num_pages: usize,
+    boxes: &BinaryImage,
+    left_offcut: bool,
+    right_offcut: bool,
+) -> Cut {
+    let width = boxes.width() as i32;
     let finder = ContentSpanFinder {
         min_content_width: 2,
         min_whitespace_width: 8,
     };
-    let spans = finder.find(&cc_img.column_counts());
+    let spans = finder.find(&boxes.column_counts());
     if num_pages == 1 {
         single_page(layout_type, &spans, width, left_offcut, right_offcut)
     } else {
@@ -523,6 +579,106 @@ fn single_page(
     } else {
         Cut::Uncut
     }
+}
+
+/// A cut that takes off no more than this fraction of the width, a margin, is made wherever the
+/// original makes it.
+const MARGIN: f64 = 0.05;
+/// The lines of a piece of the next page are cut by the edge of the image: at least this
+/// fraction of the rows with ink in the piece have ink along the edge. In the cuts of the
+/// original looked at, the pieces of pages had 0.57 or more of them, the columns 0.49 or less.
+const MIN_ROWS_AT_EDGE: f64 = 0.5;
+/// The width of the strip along the edge looked at for it, pixels at 150 DPI (1 mm).
+const EDGE_STRIP: i32 = 6;
+/// A taller run of ink along the edge, for gaps of up to `MAX_GAP` rows, is no line of text, but
+/// a picture that bleeds off the page or a tab: its rows do not count (pixels at 150 DPI, 15 mm;
+/// the tallest at the edge of the pieces of pages was of 9 mm).
+const MAX_LINE: usize = 90;
+const MAX_GAP: usize = 3;
+/// With ink in fewer rows than this fraction there is no piece of a page, but a speck or a
+/// shadow at the edge, which says nothing about where the page begins (the pieces of pages had
+/// ink in 0.046 or more of the rows, the specks in 0.008 or less).
+const MIN_ROWS_OF_PIECE: f64 = 0.03;
+/// The paper between two pages is white, or as dark as the shadow of the spine, which is narrow:
+/// a cut that goes through longer dark runs than this (pixels at 150 DPI, 5 mm) in more than this
+/// fraction of the rows goes through a picture, a dark panel or large letters.
+const MAX_SHADOW: usize = 30;
+const MAX_ROWS_IN_DARK: f64 = 0.15;
+
+/// Whether what a cut at whitespace leaves out of `boxes` ([`content_boxes`] of the cleaned and
+/// sheared image at 150 DPI), outside the columns `left..right`, looks like a piece of the next
+/// page. `lines` are the cutters in `reduced`, the image before the cleaning, which takes large
+/// dark areas out.
+fn is_offcut(
+    boxes: &BinaryImage,
+    left: f64,
+    right: f64,
+    reduced: &BinaryImage,
+    lines: [CutLine; 2],
+) -> bool {
+    let (w, h) = (boxes.width() as i32, boxes.height() as i32);
+    let rows_with_ink = |x: &Range<i32>| -> Vec<bool> {
+        (0..h)
+            .map(|y| boxes.count_black_in(Rect::new(x.start, y, x.end - x.start, 1)) != 0)
+            .collect()
+    };
+    let (left, right) = (left as i32, right as i32);
+    let sides = [
+        (0..left, 0..EDGE_STRIP, lines[0]),
+        (right..w, w - EDGE_STRIP..w, lines[1]),
+    ];
+    let mut cut_off = sides.into_iter().filter(|(part, ..)| !part.is_empty());
+    cut_off.all(|(part, edge, line)| {
+        let width = part.len() as f64 / w as f64;
+        let (mut inside, mut at_edge) = (rows_with_ink(&part), rows_with_ink(&edge));
+        for run in runs(&at_edge, MAX_GAP) {
+            if run.len() >= MAX_LINE {
+                inside[run.clone()].fill(false);
+                at_edge[run].fill(false);
+            }
+        }
+        let fraction = |rows: Vec<bool>| rows.iter().filter(|&&r| r).count() as f64 / h as f64;
+        let (inside, at_edge) = (fraction(inside), fraction(at_edge));
+        let dark = rows_in_dark(reduced, line);
+        log::debug!(
+            "offcut of {width:.3} of the width: ink in {inside:.3} of the rows, {at_edge:.3} at \
+             the edge; {dark:.2} of the cut in the dark"
+        );
+        let piece = inside >= MIN_ROWS_OF_PIECE && at_edge >= MIN_ROWS_AT_EDGE * inside;
+        dark <= MAX_ROWS_IN_DARK && (width <= MARGIN || piece)
+    })
+}
+
+/// The runs of the rows set in `rows`, for gaps of up to `gap` rows.
+fn runs(rows: &[bool], gap: usize) -> Vec<Range<usize>> {
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for y in (0..rows.len()).filter(|&y| rows[y]) {
+        match runs.last_mut() {
+            Some(run) if y - run.end <= gap => run.end = y + 1,
+            _ => runs.push(y..y + 1),
+        }
+    }
+    runs
+}
+
+/// The fraction of the rows of `img` where `line` goes through a black run longer than
+/// [`MAX_SHADOW`].
+fn rows_in_dark(img: &BinaryImage, line: CutLine) -> f64 {
+    let (w, h) = img.size();
+    let dark = (0..h)
+        .filter(|&y| {
+            let f = (y as f64 + 0.5) / h as f64;
+            let x = (line.top + (line.bottom - line.top) * f) * w as f64;
+            let x = (x as u32).min(w - 1);
+            if !img.get(x, y) {
+                return false;
+            }
+            let before = (0..x).rev().take_while(|&i| img.get(i, y)).count();
+            let after = (x + 1..w).take_while(|&i| img.get(i, y)).count();
+            before + after >= MAX_SHADOW
+        })
+        .count();
+    dark as f64 / h.max(1) as f64
 }
 
 /// `removeInsignificantEdgeSpans`: drops thin content spans at the edges, up to 1/15 of all content.
@@ -620,15 +776,15 @@ fn two_pages_with_single_span(span: Span, width: i32) -> f64 {
     }
 }
 
-/// `removeGarbageAnd2xDownscale`: 300 DPI -> 150 DPI, without specks and shadows.
-fn remove_garbage_and_2x_downscale(image: &BinaryImage) -> BinaryImage {
-    let reduced = reduce_threshold(image, 2);
+/// `removeGarbageAnd2xDownscale`, after its reduction to 150 DPI: `reduced` without specks and
+/// shadows.
+fn remove_garbage(reduced: &BinaryImage) -> BinaryImage {
     if reduced.is_empty() {
-        return reduced;
+        return reduced.clone();
     }
-    let mut seed = open_brick(&reduced, (4, 1), BWColor::White);
-    seed.or_assign(&open_brick(&reduced, (1, 4), BWColor::White));
-    let reduced = seed_fill(&seed, &reduced, Connectivity::Conn8);
+    let mut seed = open_brick(reduced, (4, 1), BWColor::White);
+    seed.or_assign(&open_brick(reduced, (1, 4), BWColor::White));
+    let reduced = seed_fill(&seed, reduced, Connectivity::Conn8);
 
     let mut shadow_seed = open_brick(&reduced, (200, 14), BWColor::Black);
     shadow_seed.or_assign(&open_brick(&reduced, (14, 300), BWColor::Black));
@@ -679,25 +835,36 @@ fn hshear_cropped(
 mod tests {
     use super::*;
 
+    /// 30 lines of text from `x0` to `x1`; what lies outside the image is left out.
+    fn put_text(g: &mut GrayImage, x0: i32, x1: i32) {
+        let w = g.width() as i32;
+        for line in 0..30 {
+            let y0 = 150 + line * 40;
+            for y in y0..y0 + 18 {
+                let mut x = x0;
+                while x + 14 < x1 {
+                    for xx in x.max(0)..(x + 14).min(w) {
+                        g.set(xx as u32, y, 20);
+                    }
+                    x += 22;
+                }
+            }
+        }
+    }
+
+    fn fill(g: &mut GrayImage, x: Range<u32>, y: Range<u32>, v: u8) {
+        for yy in y {
+            for xx in x.clone() {
+                g.set(xx, yy, v);
+            }
+        }
+    }
+
     /// A spread at 300 DPI: two text blocks with a white gutter at `gutter_x`.
     fn spread(w: u32, h: u32, gutter_x: u32) -> GrayImage {
         let mut g = GrayImage::filled(w, h, 235);
-        let mut put_text = |x0: u32, x1: u32| {
-            for line in 0..30 {
-                let y0 = 150 + line * 40;
-                for y in y0..y0 + 18 {
-                    let mut x = x0;
-                    while x + 14 < x1 {
-                        for xx in x..x + 14 {
-                            g.set(xx, y, 20);
-                        }
-                        x += 22;
-                    }
-                }
-            }
-        };
-        put_text(120, gutter_x - 100);
-        put_text(gutter_x + 100, w - 120);
+        put_text(&mut g, 120, gutter_x as i32 - 100);
+        put_text(&mut g, gutter_x as i32 + 100, w as i32 - 120);
         g
     }
 
@@ -736,6 +903,109 @@ mod tests {
         assert_eq!(
             detect_split(&g, 128, LayoutType::Auto),
             SplitLayout::SinglePageUncut
+        );
+    }
+
+    /// A page of three columns, where something touches an edge of the image.
+    fn three_columns() -> GrayImage {
+        let mut g = GrayImage::filled(1800, 2500, 235);
+        for x0 in [120, 660, 1200] {
+            put_text(&mut g, x0, x0 + 480);
+        }
+        g
+    }
+
+    #[test]
+    fn an_outer_column_is_not_an_offcut() {
+        // At the foot of the last column, or of the first one, a rule runs off the page, or a
+        // picture does, or one that takes most of the column.
+        for x in [1200..1800, 0..600] {
+            let mut rule = three_columns();
+            fill(&mut rule, x.clone(), 1500..1512, 20);
+            let picture = |rows: Range<u32>| {
+                let mut g = three_columns();
+                for y in rows {
+                    for x in x.clone().filter(|x| (x / 9 + y / 7).is_multiple_of(2)) {
+                        g.set(x, y, 40);
+                    }
+                }
+                g
+            };
+            let (picture, tall) = (picture(1500..1900), picture(700..2300));
+            for (g, what) in [(rule, "rule"), (picture, "picture"), (tall, "tall picture")] {
+                assert_eq!(
+                    detect_split(&g, 128, LayoutType::Auto),
+                    SplitLayout::SinglePageUncut,
+                    "{what} at {x:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_dark_panel_is_not_the_space_between_pages() {
+        // A dark panel along the left of the page, taken for a shadow, and under it, on the edge,
+        // marks that could be the ends of lines of another page.
+        let mut g = GrayImage::filled(1800, 2500, 235);
+        put_text(&mut g, 900, 1680);
+        fill(&mut g, 60..800, 100..2300, 25);
+        for y in [2320, 2352, 2384, 2416, 2448] {
+            fill(&mut g, 0..14, y..y + 18, 20);
+        }
+        assert_eq!(
+            detect_split(&g, 128, LayoutType::Auto),
+            SplitLayout::SinglePageUncut
+        );
+    }
+
+    #[test]
+    fn a_speck_on_the_edge_is_cut_off_with_a_margin_only() {
+        let page = |x0: i32| {
+            let mut g = GrayImage::filled(1800, 2500, 235);
+            put_text(&mut g, x0, 1680);
+            fill(&mut g, 0..14, 1200..1216, 20);
+            detect_split(&g, 128, LayoutType::Auto)
+        };
+        // It does not tell where the page begins.
+        assert_eq!(page(400), SplitLayout::SinglePageUncut);
+        let layout = page(120);
+        assert!(
+            matches!(layout, SplitLayout::SinglePageCut { left, .. } if left.top > 0.0),
+            "{layout:?}"
+        );
+    }
+
+    #[test]
+    fn a_piece_of_the_next_page_is_cut_off() {
+        // The lines of the page on the left end within the image; those of the page on the
+        // right begin within it.
+        let page = |x0: i32| {
+            let mut g = GrayImage::filled(1800, 2500, 235);
+            put_text(&mut g, x0, x0 + 1200);
+            g
+        };
+        let mut left = page(500);
+        put_text(&mut left, -994, 180);
+        let mut right = page(100);
+        put_text(&mut right, 1614, 2800);
+        for (g, cut) in [(left, 340.0), (right, 1450.0)] {
+            let layout = detect_split(&g, 128, LayoutType::Auto);
+            let SplitLayout::SinglePageCut { left, right } = layout else {
+                panic!("expected an offcut at {cut}, got {layout:?}")
+            };
+            let (l, r) = (left.top * 1800.0, right.top * 1800.0);
+            let at = if cut < 900.0 { l } else { r };
+            assert!((at - cut).abs() < 30.0, "{l}..{r}, expected {cut}");
+            assert!(l == 0.0 || r == 1800.0, "{l}..{r}");
+        }
+        // With the shadow of the spine between them, at the cut.
+        let mut g = page(500);
+        put_text(&mut g, -994, 180);
+        fill(&mut g, 325..350, 0..2500, 60);
+        let layout = detect_split(&g, 128, LayoutType::Auto);
+        assert!(
+            matches!(layout, SplitLayout::SinglePageCut { left, .. } if left.top > 0.1),
+            "{layout:?}"
         );
     }
 
@@ -795,6 +1065,56 @@ mod tests {
             detect_split(&spread(2400, 1500, 1300), 128, LayoutType::Auto),
             SplitLayout::TwoPages { .. }
         ));
+    }
+
+    #[test]
+    fn what_is_printed_dark_belongs_to_the_page() {
+        // A gray column along the left of the page, darker than the threshold, with its own text.
+        let mut page = GrayImage::filled(1800, 2500, 235);
+        fill(&mut page, 0..420, 0..2500, 110);
+        put_text(&mut page, 80, 380);
+        put_text(&mut page, 500, 1680);
+        assert_eq!(
+            detect_split(&page, 160, LayoutType::Auto),
+            SplitLayout::SinglePageUncut
+        );
+        // The same page with the black background of the scanner on its right: only that is cut.
+        let mut g = GrayImage::filled(2300, 2500, 8);
+        for y in 0..2500 {
+            for x in 0..1800 {
+                g.set(x, y, page.get(x, y));
+            }
+        }
+        let layout = detect_split(&g, 160, LayoutType::Auto);
+        let SplitLayout::SinglePageCut { left, right } = layout else {
+            panic!("expected a cut at the right edge of the paper, got {layout:?}")
+        };
+        assert_eq!((left.top, left.bottom), (0.0, 0.0));
+        assert!((right.top * 2300.0 - 1800.0).abs() < 8.0, "{right:?}");
+        // On its left as well: the black beside the gray column.
+        let mut g = GrayImage::filled(2300, 2500, 8);
+        for y in 0..2500 {
+            for x in 0..1800 {
+                g.set(x + 300, y, page.get(x, y));
+            }
+        }
+        let layout = detect_split(&g, 160, LayoutType::Auto);
+        let SplitLayout::SinglePageCut { left, right } = layout else {
+            panic!("expected cuts at both edges of the paper, got {layout:?}")
+        };
+        assert!((left.bottom * 2300.0 - 300.0).abs() < 8.0, "{left:?}");
+        assert!((right.bottom * 2300.0 - 2100.0).abs() < 8.0, "{right:?}");
+        // A dark cover whose picture fades to black: there is no edge of a paper.
+        let mut cover = GrayImage::filled(1800, 2500, 5);
+        for y in (0..2500).filter(|y| y / 100 % 5 < 2) {
+            for x in 0..1300u32 {
+                cover.set(x, y, (1300 - x).min(150) as u8);
+            }
+        }
+        assert_eq!(
+            detect_split(&cover, 60, LayoutType::Auto),
+            SplitLayout::SinglePageUncut
+        );
     }
 
     #[test]

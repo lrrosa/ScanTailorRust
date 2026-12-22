@@ -1,14 +1,18 @@
 //! The options of each stage, for the current page and for all pages.
 
-use eframe::egui::{self, Color32, ComboBox, DragValue, Grid, RichText, Slider, Ui};
+use eframe::egui::emath::Numeric;
+use eframe::egui::{
+    self, Color32, ComboBox, DragValue, Grid, RichText, Slider, SliderClamping, Ui,
+};
 use scantailor_core::{
     ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, DewarpMode, Dpi, Filter, FilterSetting,
-    HAlign, LayoutDirection, LayoutType, Margins, Orientation, OrientationSource, OutputFormat,
-    OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression, PdfOptions,
-    PictureShape, Posterize, SplitDetection, SplitLayout, TextColor, ThresholdMethod,
+    HAlign, LayoutDirection, LayoutType, Margins, Mode, Orientation, OrientationSource,
+    OutputFormat, OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression,
+    PdfOptions, PictureShape, Posterize, SplitDetection, SplitLayout, TextColor, ThresholdMethod,
     TiffCompression, VAlign,
 };
 
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex};
 
 use scantailor_core::ocr;
@@ -49,6 +53,19 @@ fn hint(ui: &mut Ui, text: &str) {
             .small()
             .color(ui.visuals().weak_text_color()),
     );
+}
+
+/// A number to drag or to type, within `range`. One out of it already, as a project made with
+/// the other programs may have, stays until it is changed: looking at a panel changes nothing.
+pub fn number<T: Numeric>(value: &mut T, range: RangeInclusive<T>) -> DragValue<'_> {
+    DragValue::new(value)
+        .range(range)
+        .clamp_existing_to_range(false)
+}
+
+/// [`number`] with a slider.
+fn slider<T: Numeric>(value: &mut T, range: RangeInclusive<T>) -> Slider<'_> {
+    Slider::new(value, range).clamping(SliderClamping::Edits)
 }
 
 /// The images or pages selected besides the current one, for "apply to selected".
@@ -122,17 +139,17 @@ fn orientation_name(o: Orientation) -> &'static str {
 
 fn orientation(ui: &mut Ui, doc: &mut Doc) {
     let idx = doc.current.image;
-    let (automatic, _) = doc.project.automatic_orientation(idx);
     let (current, source) = doc.project.orientation_of(idx);
     section(ui, tr!("This image"));
+    // An orientation of its own, or none.
     let mut new = None;
     // Wrapped, as the texts of other languages may be longer.
     ui.horizontal_wrapped(|ui| {
         if ui.button(tr!("Rotate left")).clicked() {
-            new = Some(turns(current, -1));
+            new = Some(Some(turns(current, -1)));
         }
         if ui.button(tr!("Rotate right")).clicked() {
-            new = Some(turns(current, 1));
+            new = Some(Some(turns(current, 1)));
         }
         if ui
             .button(tr!("Reset"))
@@ -141,7 +158,7 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
             ))
             .clicked()
         {
-            new = Some(automatic);
+            new = Some(None);
         }
     });
     ui.label(tr!("Rotation: {angle}", angle = orientation_name(current)));
@@ -159,21 +176,23 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
             ),
         );
     }
+    // An orientation set by hand is the image's own even where the automatic one is the same:
+    // the next analysis, which looks at the text only without one, could find another.
     if let Some(o) = new {
-        doc.update_image(idx, |ov| ov.orientation = (o != automatic).then_some(o));
+        doc.update_image(idx, |ov| ov.orientation = o);
     }
     let (all, selected) = apply_buttons(ui, doc, Stage::Orientation, tr!("Apply to all images"));
     if all {
         doc.set_options(|o| o.orientation = current);
         for i in 0..doc.images.len() {
-            doc.update_image(i, |ov| ov.orientation = None);
+            // Those turned by hand, this one among them, would go back to what their text shows.
+            doc.update_image(i, |ov| {
+                ov.orientation = ov.orientation.map(|_| current);
+            });
         }
     }
     for p in selected {
-        let (automatic, _) = doc.project.automatic_orientation(p.image);
-        doc.update_image(p.image, |ov| {
-            ov.orientation = (current != automatic).then_some(current)
-        });
+        doc.update_image(p.image, |ov| ov.orientation = Some(current));
     }
 
     section(ui, tr!("All images"));
@@ -249,16 +268,27 @@ fn split(ui: &mut Ui, doc: &mut Doc) {
     }
     hint(ui, tr!("Drag a line or its ends in the view to move it."));
     let (all, selected) = apply_buttons(ui, doc, Stage::Split, tr!("Apply layout to all images"));
+    // A split line set by hand stays where it is of this layout, and gives way where it is of
+    // another. The automatic layout agrees with any, as in ScanTailor, but the lines of the
+    // images selected are found again.
+    let conflicts = |s: &SplitLayout| s.layout_type() != shown;
     if all {
         doc.set_options(|o| o.layout = shown);
         for i in 0..doc.images.len() {
-            doc.update_image(i, |o| o.layout = None);
+            doc.update_image(i, |o| {
+                o.layout = None;
+                if shown != LayoutType::Auto && o.split.as_ref().is_some_and(conflicts) {
+                    o.split = None;
+                }
+            });
         }
     }
     for p in &selected {
         doc.update_image(p.image, |o| {
             o.layout = (shown != global).then_some(shown);
-            o.split = None;
+            if o.split.as_ref().is_some_and(conflicts) {
+                o.split = None;
+            }
         });
     }
     if let Some(s) = doc
@@ -309,7 +339,8 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     let po = doc.project.page_overrides(id);
     let page = doc.display_page(id).cloned();
     section(ui, tr!("This page"));
-    let mut manual = po.rotation.is_some();
+    // With an angle of its own, or with the one set for all pages.
+    let mut manual = po.rotation.is_some() || doc.project.options.deskew.mode == Mode::Manual;
     let mut angle = doc.rotation_of(id).unwrap_or(0.0);
     let before = (manual, angle);
     ui.horizontal(|ui| {
@@ -319,8 +350,7 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     ui.horizontal(|ui| {
         ui.label(tr!("Rotation:"));
         let r = ui.add(
-            DragValue::new(&mut angle)
-                .range(-45.0..=45.0)
+            number(&mut angle, -45.0..=45.0)
                 .speed(0.02)
                 .fixed_decimals(2)
                 .suffix("°")
@@ -332,7 +362,11 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     });
     if (manual, angle) != before {
         let a = (angle * 100.0).round() / 100.0;
-        doc.update_page(id, |o| o.rotation = manual.then_some(a));
+        if manual {
+            doc.update_page(id, |o| o.rotation = Some(a));
+        } else {
+            doc.deskew_by_text(id);
+        }
     }
     match page
         .as_ref()
@@ -379,18 +413,12 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     let (all, selected) = apply_buttons(ui, doc, Stage::Deskew, tr!("Apply to all pages"));
     if all {
         doc.set_options(|o| {
-            o.deskew.mode = if manual {
-                scantailor_core::Mode::Manual
-            } else {
-                scantailor_core::Mode::Auto
-            };
+            o.deskew.mode = if manual { Mode::Manual } else { Mode::Auto };
             if manual {
                 o.deskew.angle = angle;
             }
         });
-        for p in doc.entries.clone() {
-            doc.update_page(p, |o| o.rotation = None);
-        }
+        doc.update_all_pages(|o| o.rotation = None);
     }
     for p in selected {
         doc.update_page(p, |o| o.rotation = manual.then_some(angle));
@@ -401,8 +429,7 @@ fn deskew(ui: &mut Ui, doc: &mut Doc) {
     ui.horizontal(|ui| {
         ui.label(tr!("Largest angle searched:"));
         ui.add(
-            DragValue::new(&mut max)
-                .range(0.5..=45.0)
+            number(&mut max, 0.5..=45.0)
                 .speed(0.1)
                 .suffix("°")
                 .custom_parser(i18n::parse_number),
@@ -597,8 +624,7 @@ fn content(ui: &mut Ui, doc: &mut Doc) {
     ui.horizontal(|ui| {
         ui.label(tr!("Padding:"));
         ui.add(
-            DragValue::new(&mut padding)
-                .range(0.0..=20.0)
+            number(&mut padding, 0.0..=20.0)
                 .speed(0.05)
                 .fixed_decimals(1)
                 .suffix(" mm")
@@ -626,11 +652,13 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
     section(ui, tr!("This page"));
     let linked_id = egui::Id::unique("margins linked");
     let mut linked = ui.data_mut(|d| *d.get_temp_mut_or(linked_id, true));
+    // Those of a page that differ are not, as in ScanTailor: one changed would take the others
+    // with it.
+    linked &= m == Margins::uniform(m.top);
     Grid::new("margins").num_columns(4).show(ui, |ui| {
         let field = |ui: &mut Ui, v: &mut f64| {
             ui.add(
-                DragValue::new(v)
-                    .range(0.0..=200.0)
+                number(v, 0.0..=200.0)
                     .speed(0.25)
                     .fixed_decimals(1)
                     .suffix(" mm")
@@ -666,6 +694,9 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
         .changed()
     {
         ui.data_mut(|d| d.insert_temp(linked_id, linked));
+        if linked {
+            m = Margins::uniform(m.left.min(m.top).min(m.right).min(m.bottom));
+        }
     }
     if m != before {
         doc.update_page(id, |o| o.margins = (m != global).then_some(m));
@@ -695,12 +726,10 @@ fn margins(ui: &mut Ui, doc: &mut Doc) {
             o.page_layout.margins = m;
             o.page_layout.match_layout = matched;
         });
-        for p in doc.entries.clone() {
-            doc.update_page(p, |o| {
-                o.margins = None;
-                o.match_layout = None;
-            });
-        }
+        doc.update_all_pages(|o| {
+            o.margins = None;
+            o.match_layout = None;
+        });
     }
     for p in selected {
         doc.update_page(p, |o| {
@@ -886,18 +915,23 @@ fn colors_name(c: PageColors) -> &'static str {
 /// The filters of scantailor-experimental: those of the project, in the order they run, each
 /// with its size and coefficient, and a menu that adds one. The names are the fork's, not
 /// translated, like the names of the threshold methods.
-fn filters_ui(ui: &mut Ui, filters: &mut Vec<FilterSetting>) {
+fn filters_ui(ui: &mut Ui, project: &mut Vec<FilterSetting>) {
     // One setting per filter (the last one given, as in the output), in the order they run.
-    let mut kept: Vec<FilterSetting> = Vec::with_capacity(filters.len());
-    for s in filters.iter().rev() {
-        if !kept.iter().any(|k| k.filter == s.filter) {
-            kept.push(*s);
+    let mut filters: Vec<FilterSetting> = Vec::with_capacity(project.len());
+    for s in project.iter().rev() {
+        if !filters.iter().any(|k| k.filter == s.filter) {
+            filters.push(*s);
         }
     }
-    kept.sort_by_key(|s| s.filter);
-    if kept != *filters {
-        *filters = kept;
+    filters.sort_by_key(|s| s.filter);
+    let before = filters.clone();
+    edit_filters(ui, &mut filters);
+    if filters != before {
+        *project = filters;
     }
+}
+
+fn edit_filters(ui: &mut Ui, filters: &mut Vec<FilterSetting>) {
     ui.horizontal(|ui| {
         ui.label(tr!("Filters:")).on_hover_text(tr!(
             "Filters of scantailor-experimental, run on the gray of every page before the rest \
@@ -926,10 +960,9 @@ fn filters_ui(ui: &mut Ui, filters: &mut Vec<FilterSetting>) {
             ui.label(s.filter.label());
             if s.filter.has_size() {
                 let mut size = s.effective_size();
-                ui.add(DragValue::new(&mut size).range(Filter::SIZES))
-                    .on_hover_text(tr!(
-                        "Size: radius in pixels (iterations for Despeckle and UnPaper)"
-                    ));
+                ui.add(number(&mut size, Filter::SIZES)).on_hover_text(tr!(
+                    "Size: radius in pixels (iterations for Despeckle and UnPaper)"
+                ));
                 if size != s.effective_size() {
                     s.size = Some(size);
                 }
@@ -937,8 +970,7 @@ fn filters_ui(ui: &mut Ui, filters: &mut Vec<FilterSetting>) {
                 ui.label("");
             }
             ui.add(
-                DragValue::new(&mut s.coef)
-                    .range(Filter::COEFS)
+                number(&mut s.coef, Filter::COEFS)
                     .speed(0.01)
                     .fixed_decimals(2)
                     .custom_parser(i18n::parse_number),
@@ -1038,15 +1070,13 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         });
     }
     let mut thickness = po.threshold_adjustment.unwrap_or(oo.threshold.adjustment);
-    ui.add_enabled_ui(
-        matches!(color, ColorMode::BlackAndWhite | ColorMode::Auto),
-        |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr!("Thickness:"));
-                ui.add(Slider::new(&mut thickness, -50..=50));
-            });
-        },
-    );
+    // Of the text, in black and white on mixed pages too.
+    ui.add_enabled_ui(color != ColorMode::ColorGrayscale, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tr!("Thickness:"));
+            ui.add(slider(&mut thickness, -50..=50));
+        });
+    });
     if thickness != po.threshold_adjustment.unwrap_or(oo.threshold.adjustment) {
         doc.update_page(id, |o| {
             o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness)
@@ -1123,14 +1153,12 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.output.white_margins |= even;
             o.output.dewarping = dewarp;
         });
-        for p in doc.entries.clone() {
-            doc.update_page(p, |o| {
-                o.color_mode = None;
-                o.threshold_adjustment = None;
-                o.normalize_illumination = None;
-                o.dewarping = None;
-            });
-        }
+        doc.update_all_pages(|o| {
+            o.color_mode = None;
+            o.threshold_adjustment = None;
+            o.normalize_illumination = None;
+            o.dewarping = None;
+        });
     }
     for p in selected {
         doc.update_page(p, |o| {
@@ -1243,17 +1271,23 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     Grid::new("output options").num_columns(2).show(ui, |ui| {
         ui.label(tr!("Resolution:"));
         ui.horizontal(|ui| {
-            let mut dpi = o.dpi.x;
+            // The other programs can set another resolution vertically.
+            let shown = match o.dpi {
+                Dpi { x, y } if x == y => format!("{x} DPI"),
+                Dpi { x, y } => format!("{x} × {y} DPI"),
+            };
             ComboBox::from_id_salt("dpi presets")
-                .selected_text(format!("{dpi} DPI"))
+                .selected_text(shown)
                 .width(90.0)
                 .show_ui(ui, |ui| {
                     for d in [150, 200, 300, 400, 600, 1200] {
-                        ui.selectable_value(&mut dpi, d, format!("{d} DPI"));
+                        ui.selectable_value(&mut o.dpi, Dpi::square(d), format!("{d} DPI"));
                     }
                 });
-            ui.add(DragValue::new(&mut dpi).range(50..=2400).speed(5));
-            o.dpi = Dpi::square(dpi);
+            let mut dpi = o.dpi.x;
+            if ui.add(number(&mut dpi, 50..=2400).speed(5)).changed() {
+                o.dpi = Dpi::square(dpi);
+            }
         });
         ui.end_row();
 
@@ -1270,16 +1304,13 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         ui.label(tr!("Window:"));
         ui.add_enabled(
             local,
-            DragValue::new(&mut o.threshold.window_size)
-                .range(3..=2000)
-                .suffix(" px"),
+            number(&mut o.threshold.window_size, 3..=2000).suffix(" px"),
         );
         ui.end_row();
         ui.label(tr!("Coefficient:"));
         ui.add_enabled(
             local,
-            DragValue::new(&mut o.threshold.coef)
-                .range(0.0..=5.0)
+            number(&mut o.threshold.coef, 0.0..=5.0)
                 .speed(0.01)
                 .fixed_decimals(2)
                 .custom_parser(i18n::parse_number),
@@ -1327,8 +1358,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             if ui
                 .add_enabled(
                     on,
-                    DragValue::new(&mut v)
-                        .range(0.0..=1.0)
+                    number(&mut v, 0.0..=1.0)
                         .speed(0.01)
                         .fixed_decimals(2)
                         .custom_parser(i18n::parse_number),
@@ -1346,8 +1376,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         ui.label(tr!("Depth:"));
         ui.add_enabled(
             !o.dewarping.is_off(),
-            DragValue::new(&mut o.depth_perception)
-                .range(DEPTH_PERCEPTION_RANGE)
+            number(&mut o.depth_perception, DEPTH_PERCEPTION_RANGE)
                 .speed(0.02)
                 .fixed_decimals(1)
                 .custom_parser(i18n::parse_number),
@@ -1398,9 +1427,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         ui.label(tr!("Box sensitivity:"));
         ui.add_enabled(
             o.picture_shape == PictureShape::Rectangular,
-            DragValue::new(&mut o.picture_box_sensitivity)
-                .range(0..=100)
-                .suffix(" %"),
+            number(&mut o.picture_box_sensitivity, 0..=100).suffix(" %"),
         )
         .on_hover_text(tr!(
             "Rectangular pictures: below 100 %, each box is cut down to its first and last rows \
@@ -1423,7 +1450,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                      the page (each letter in one), or in a few of them, black among them."
                 ));
             if o.text_color == TextColor::Reduced {
-                ui.add(DragValue::new(&mut o.text_colors).range(2..=16))
+                ui.add(number(&mut o.text_colors, 2..=16))
                     .on_hover_text(tr!("How many colors, black one of them."));
             }
         });
@@ -1442,7 +1469,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                 o.posterize = on.then(Posterize::default);
             }
             if let Some(p) = &mut o.posterize {
-                ui.add(DragValue::new(&mut p.levels).range(2..=255))
+                ui.add(number(&mut p.levels, 2..=255))
                     .on_hover_text(tr!("Steps a channel."));
                 ui.checkbox(&mut p.normalize, tr!("Stretch"))
                     .on_hover_text(tr!("Stretch the colors to the full range first."));
@@ -1547,7 +1574,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     ui.add_enabled_ui(pdf.image_compression == PdfImageCompression::Jpeg, |ui| {
         ui.horizontal(|ui| {
             ui.label(tr!("JPEG quality:"));
-            ui.add(Slider::new(&mut pdf.jpeg_quality, 10..=100));
+            ui.add(slider(&mut pdf.jpeg_quality, 10..=100));
         });
     });
     let was_on = pdf.ocr;
@@ -1717,4 +1744,310 @@ fn g4_tip() -> &'static str {
         "CCITT Group 4: the smallest files for black-and-white pages. Color and grayscale pages \
          are written with LZW."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use eframe::egui::{
+        Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, vec2,
+    };
+    use scantailor_core::{
+        CutLine, DeskewOptions, ImageOverrides, ProcessingOptions, Project, SubPage,
+    };
+
+    use super::*;
+
+    const FIRST: PageId = PageId {
+        image: 0,
+        sub: SubPage::Single,
+    };
+
+    /// The panel of a stage in a headless egui context, for a project of three images, none
+    /// analyzed.
+    struct Panel {
+        ctx: Context,
+        doc: Doc,
+        stage: Stage,
+        /// The texts of the last frame, and where they are.
+        texts: Vec<(String, Rect)>,
+    }
+
+    impl Panel {
+        fn new(stage: Stage, options: ProcessingOptions) -> Self {
+            let files: Vec<PathBuf> = ["1.png", "2.png", "3.png"].map(PathBuf::from).into();
+            let project = Project::new(&files, Path::new("out"), options);
+            let mut panel = Self {
+                ctx: Context::default(),
+                doc: Doc::new(project, None, 1),
+                stage,
+                texts: Vec::new(),
+            };
+            panel.frame(vec![]);
+            panel
+        }
+
+        fn frame(&mut self, events: Vec<Event>) {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(420.0, 2000.0))),
+                events,
+                ..Default::default()
+            };
+            let (doc, stage) = (&mut self.doc, self.stage);
+            let out = self.ctx.run_ui(input, |ui| {
+                stage_panel(ui, doc, stage);
+            });
+            fn collect(shape: &Shape, texts: &mut Vec<(String, Rect)>) {
+                match shape {
+                    Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, texts)),
+                    Shape::Text(t) => {
+                        texts.push((t.galley.text().to_string(), t.visual_bounding_rect()));
+                    }
+                    _ => {}
+                }
+            }
+            self.texts.clear();
+            for s in &out.shapes {
+                collect(&s.shape, &mut self.texts);
+            }
+            out.drop_without_applying_deltas();
+        }
+
+        /// Where the first text `text` of the panel is.
+        fn find(&self, text: &str) -> Rect {
+            let found = self.texts.iter().find(|(t, _)| t == text);
+            found.unwrap_or_else(|| panic!("no {text:?}")).1
+        }
+
+        /// Presses the primary button at `from` and releases it at `to`.
+        fn drag(&mut self, from: Pos2, to: Pos2) {
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.frame(vec![Event::PointerMoved(from)]);
+            self.frame(vec![button(from, true)]);
+            for k in 1..=4 {
+                self.frame(vec![Event::PointerMoved(
+                    from + (to - from) * (k as f32 / 4.0),
+                )]);
+            }
+            self.frame(vec![button(to, false)]);
+            self.frame(vec![]);
+        }
+
+        fn click(&mut self, text: &str) {
+            let pos = self.find(text).center();
+            self.drag(pos, pos);
+        }
+
+        fn orientation(&self, image: usize) -> Orientation {
+            self.doc.project.orientation_of(image).0
+        }
+    }
+
+    /// The numbers that the panels do not reach, but the other programs do, stay as they are
+    /// until they are changed.
+    #[test]
+    fn looking_at_the_panels_changes_nothing() {
+        let mut o = ProcessingOptions::default();
+        o.deskew.max_angle = 0.1;
+        o.content.padding = 25.0;
+        o.page_layout.margins = Margins::uniform(250.0);
+        o.output.dpi = Dpi { x: 600, y: 300 };
+        o.output.threshold.adjustment = 60;
+        o.output.threshold.window_size = 2500;
+        o.output.threshold.coef = -0.2;
+        o.pdf.jpeg_quality = 5;
+        // Not in the order they run, and one of them twice.
+        for f in [Filter::ALL[3], Filter::ALL[0], Filter::ALL[3]] {
+            o.output.filters.push(FilterSetting::new(f, None, 0.5));
+        }
+        let mut panel = Panel::new(Stage::Orientation, o.clone());
+        panel.doc.update_page(FIRST, |p| p.rotation = Some(90.0));
+        panel.doc.dirty = false;
+        let page = panel.doc.project.page_overrides(FIRST);
+        for stage in Stage::ALL {
+            panel.stage = stage;
+            for _ in 0..3 {
+                panel.frame(vec![]);
+            }
+            assert!(!panel.doc.dirty, "{stage:?}");
+        }
+        assert_eq!(panel.doc.project.options, o);
+        assert_eq!(panel.doc.project.page_overrides(FIRST), page);
+
+        // Changed, the resolution is the same both ways.
+        panel.stage = Stage::Output;
+        panel.frame(vec![]);
+        let pos = panel.find("600").center();
+        panel.drag(pos, pos + vec2(20.0, 0.0));
+        let dpi = panel.doc.project.options.output.dpi;
+        assert!(dpi.x > 600 && dpi.x == dpi.y, "{dpi:?}");
+    }
+
+    #[test]
+    fn margins_that_differ_are_changed_one_by_one() {
+        let margins = |left, top, right, bottom| Margins {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let mut o = ProcessingOptions::default();
+        o.page_layout.margins = margins(12.0, 5.0, 6.0, 7.0);
+        let mut panel = Panel::new(Stage::Margins, o);
+        let current = |panel: &Panel| {
+            let page = panel.doc.project.page_overrides(FIRST);
+            (page.margins).unwrap_or(panel.doc.project.options.page_layout.margins)
+        };
+        let widen = |panel: &mut Panel, text: &str| {
+            let pos = panel.find(text).center();
+            panel.drag(pos, pos + vec2(20.0, 0.0));
+        };
+        widen(&mut panel, "5.0");
+        let m = current(&panel);
+        assert!(m.top > 5.0, "{m:?}");
+        assert_eq!(m, margins(12.0, m.top, 6.0, 7.0));
+
+        // Made the same, that of the narrowest, they change together.
+        panel.click("Same margin on every side");
+        assert_eq!(current(&panel), Margins::uniform(6.0));
+        widen(&mut panel, "6.0");
+        let m = current(&panel);
+        assert!(m.top > 6.0 && m == Margins::uniform(m.top), "{m:?}");
+        // Until they are let go.
+        panel.click("Same margin on every side");
+        widen(&mut panel, &format!("{:.1}", m.top));
+        assert_ne!(current(&panel).top, m.top);
+        assert_eq!(
+            current(&panel),
+            margins(m.left, current(&panel).top, m.left, m.left)
+        );
+    }
+
+    #[test]
+    fn an_image_turned_by_hand_stays_so() {
+        let mut panel = Panel::new(Stage::Orientation, ProcessingOptions::default());
+        // Their text says that they are upside down.
+        for img in &mut panel.doc.project.images {
+            img.detected_orientation = Some(Orientation::UpsideDown);
+        }
+        panel.click("Rotate right");
+        assert_eq!(panel.orientation(0), Orientation::Left);
+        // The same as that of the settings, which its text would take away.
+        panel.click("Rotate right");
+        panel.doc.project.images[0].detected_orientation = None;
+        assert_eq!(
+            panel.doc.project.images[0].overrides.orientation,
+            Some(Orientation::None)
+        );
+
+        // Applied to all, it stays on this image and goes to the other one turned by hand; the
+        // text still tells for the third.
+        let turned = |o: &mut ImageOverrides| o.orientation = Some(Orientation::Right);
+        panel.doc.update_image(1, turned);
+        panel.click("Apply to all images");
+        panel.doc.project.images[0].detected_orientation = Some(Orientation::UpsideDown);
+        assert_eq!(panel.doc.project.options.orientation, Orientation::None);
+        assert_eq!(panel.orientation(0), Orientation::None);
+        assert_eq!(panel.orientation(1), Orientation::None);
+        assert_eq!(panel.orientation(2), Orientation::UpsideDown);
+
+        panel.click("Reset");
+        assert_eq!(panel.orientation(0), Orientation::UpsideDown);
+    }
+
+    #[test]
+    fn a_layout_applied_to_all_takes_away_the_lines_of_others() {
+        let line = CutLine::vertical(0.4);
+        let two = SplitLayout::TwoPages { split: line };
+        let offcut = SplitLayout::SinglePageCut {
+            left: line,
+            right: CutLine::vertical(1.0),
+        };
+        let splits = |panel: &Panel| {
+            let images = &panel.doc.project.images;
+            [1, 2].map(|i| images[i].overrides.split)
+        };
+        let start = || {
+            let mut panel = Panel::new(Stage::Split, ProcessingOptions::default());
+            panel.doc.update_image(1, |o| o.split = Some(two));
+            panel.doc.update_image(2, |o| o.split = Some(offcut));
+            panel
+        };
+        let mut panel = start();
+        panel.click("Two pages");
+        panel.click("Apply layout to all images");
+        assert_eq!(panel.doc.project.options.layout, LayoutType::TwoPages);
+        assert_eq!(splits(&panel), [Some(two), None]);
+
+        // The automatic layout agrees with any line, but finds those of the selected images
+        // again.
+        let mut panel = start();
+        panel.click("Apply layout to all images");
+        assert_eq!(splits(&panel), [Some(two), Some(offcut)]);
+        panel.doc.selection.extend([1, 2].map(|image| PageId {
+            image,
+            sub: SubPage::Single,
+        }));
+        panel.frame(vec![]);
+        panel.click("Apply to 2 selected");
+        assert_eq!(splits(&panel), [None, None]);
+    }
+
+    #[test]
+    fn an_angle_set_for_all_pages_shows_as_manual() {
+        let deskew = DeskewOptions {
+            mode: Mode::Manual,
+            angle: 1.5,
+            ..Default::default()
+        };
+        let mut panel = Panel::new(
+            Stage::Deskew,
+            ProcessingOptions {
+                deskew,
+                ..Default::default()
+            },
+        );
+        panel.find("1.50");
+        assert!(!panel.doc.dirty);
+        // This page by its text again, and the others as they were.
+        panel.click("Automatic");
+        assert_eq!(panel.doc.project.options.deskew.mode, Mode::Auto);
+        assert_eq!(panel.doc.committed_rotation(FIRST), None);
+        for image in [1, 2] {
+            for sub in [SubPage::Single, SubPage::Left, SubPage::Right] {
+                let page = PageId { image, sub };
+                assert_eq!(panel.doc.committed_rotation(page), Some(1.5), "{page}");
+            }
+        }
+        // And all of them by their text, whatever their pages are.
+        panel.click("Apply to all pages");
+        let images = &panel.doc.project.images;
+        let mut pages = images.iter().flat_map(|i| i.pages.values());
+        assert!(pages.all(|p| p.rotation.is_none()));
+    }
+
+    #[test]
+    fn the_thickness_of_the_text_of_mixed_pages() {
+        for (color, on) in [
+            (ColorMode::BlackAndWhite, true),
+            (ColorMode::ColorGrayscale, false),
+            (ColorMode::Mixed, true),
+            (ColorMode::Auto, true),
+        ] {
+            let mut o = ProcessingOptions::default();
+            o.output.color_mode = color;
+            let mut panel = Panel::new(Stage::Output, o);
+            // The right half of the slider, after its name.
+            let pos = panel.find("Thickness:").right_center() + vec2(80.0, 0.0);
+            panel.drag(pos, pos);
+            let thickness = panel.doc.project.page_overrides(FIRST).threshold_adjustment;
+            assert_eq!(thickness.is_some(), on, "{color:?}: {thickness:?}");
+        }
+    }
 }

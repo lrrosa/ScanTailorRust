@@ -208,6 +208,9 @@ pub fn close_brick(src: &BinaryImage, size: (u32, u32), surroundings: BWColor) -
 
 /// Sliding minimum (`is_min`) or maximum over `[i - lo, i + hi]`, with out-of-range = `outside`.
 fn minmax_1d(src: &[u8], dst: &mut [u8], lo: usize, hi: usize, outside: u8, is_min: bool) {
+    // What lies further than the length of the line is `outside` for every pixel of it: a brick
+    // of any size costs no more than one that covers the line.
+    let (lo, hi) = (lo.min(src.len()), hi.min(src.len()));
     let n = src.len() as isize;
     let val = |i: isize| {
         if i < 0 || i >= n {
@@ -383,6 +386,27 @@ mod tests {
         let img = BinaryImage::filled(10, 10, BWColor::Black);
         assert_eq!(erode_brick(&img, (3, 3), BWColor::White).count_black(), 64);
         assert_eq!(erode_brick(&img, (3, 3), BWColor::Black).count_black(), 100);
+    }
+
+    /// A brick larger than the image gives the extreme of all of it and of the surroundings,
+    /// and takes no longer than one of its size.
+    #[test]
+    fn gray_bricks_larger_than_the_image() {
+        let mut img = GrayImage::filled(9, 7, 100);
+        img.set(2, 3, 40);
+        img.set(8, 0, 200);
+        for size in [19, 1000, u32::MAX - 1, u32::MAX] {
+            let max = |outside| erode_gray(&img, (size, size), outside);
+            assert_eq!(max(0), GrayImage::filled(9, 7, 200), "{size}");
+            assert_eq!(max(230), GrayImage::filled(9, 7, 230), "{size}");
+            let min = |outside| dilate_gray(&img, (size, size), outside);
+            assert_eq!(min(255), GrayImage::filled(9, 7, 40), "{size}");
+            assert_eq!(min(10), GrayImage::filled(9, 7, 10), "{size}");
+        }
+        // Along one axis only.
+        let rows = erode_gray(&img, (u32::MAX, 1), 0);
+        assert_eq!(rows.row(0), [200; 9]);
+        assert_eq!(rows.row(3), [100; 9]);
     }
 
     #[test]

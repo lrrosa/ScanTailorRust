@@ -2,19 +2,20 @@
 //! `TiffWriter` of the original). Every page of a multi-page TIFF, of a PDF or of a comic book
 //! archive (cbz, cbr, cb7) is an input image.
 
-use std::collections::HashSet;
 use std::fmt;
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use scantailor_imageproc::{BinaryImage, GrayImage, Rect, RgbImage};
 use serde::{Deserialize, Serialize};
 
-use crate::{archive, finereader};
+use crate::guard::guard;
+use crate::tiff_in::{self, TiffFile};
+use crate::{archive, decode, finereader, memory};
 
 /// Resolution in dots per inch (horizontal, vertical). Deserializes from `{"x": .., "y": ..}` or
 /// from a single number.
@@ -216,37 +217,41 @@ pub fn load_image(path: &Path) -> Result<SourceImage> {
 /// Loads page `page` (counted from 1) of a multi-page TIFF, of a PDF or of a comic book archive,
 /// or an image file or the folder of a page of a FineReader project (`None`).
 pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
+    guard(DECODER_FAILED, || read_page(path, page))
+}
+
+/// What the error is when a decoder panics on a file that it does not expect.
+const DECODER_FAILED: &str = "the decoder failed on this file, which may be damaged";
+
+fn read_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
     let (gray, color, file_dpi) = match (input_kind(path)?, page) {
         (FileKind::Pdf, _) => {
             let p = crate::pdf::read::load_page(path, page.unwrap_or(1))?;
-            let (gray, color) = match p.pixels {
-                crate::pdf::read::Pixels::Gray(g) => (g, None),
-                crate::pdf::read::Pixels::Rgb(c) => split_color(c),
-            };
+            let (gray, color) = p.pixels.split();
             (gray, color, Some(p.dpi))
         }
-        (FileKind::Tiff, Some(n)) => {
+        (FileKind::Tiff, _) => {
+            let n = page.unwrap_or(1);
             let pages = tiff_pages(path)?;
-            let ifd = n
+            let ifd = *n
                 .checked_sub(1)
-                .and_then(|i| pages.ifds.get(i as usize))
-                .copied()
-                .ok_or_else(|| anyhow::anyhow!("{} has no page {n}", path.display()))?;
-            let open = || first_ifd_at(path, &pages, ifd);
-            let reader = image::ImageReader::with_format(open()?, image::ImageFormat::Tiff);
-            let (gray, color) =
-                decode(reader).with_context(|| format!("page {n} of {}", path.display()))?;
-            (gray, color, tiff_dpi(open()?).ok().flatten())
+                .and_then(|i| pages.get(i as usize))
+                .ok_or_else(|| anyhow!("{} has no page {n}", path.display()))?;
+            let mut image = TiffFile::new(BufReader::new(open(path)?))?.page(ifd)?;
+            let dpi = image.dpi();
+            let pixels = image
+                .decode()
+                .with_context(|| format!("page {n} of {}", path.display()))?;
+            let (gray, color) = pixels.split();
+            (gray, color, dpi)
         }
         (FileKind::Archive, _) => {
             let p = archive::read_page(path, page.unwrap_or(1))?;
-            let context = || format!("{} in {}", p.name, path.display());
-            let reader = image::ImageReader::new(std::io::Cursor::new(&p.data))
-                .with_guessed_format()
-                .with_context(context)?;
-            let (gray, color) = decode(reader).with_context(context)?;
-            let dpi = read_dpi_from(std::io::Cursor::new(&p.data)).ok().flatten();
-            (gray, color, dpi)
+            let file = || std::io::Cursor::new(&p.data);
+            let (gray, color) = decode::decode(file(), Path::new(&p.name))
+                .with_context(|| format!("{} in {}", p.name, path.display()))?
+                .split();
+            (gray, color, read_dpi_from(file()).ok().flatten())
         }
         (_, Some(n)) if n != 1 => bail!("{} has no page {n}", path.display()),
         (FileKind::FineReader, _) => {
@@ -254,10 +259,7 @@ pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
             (p.gray, p.color, p.dpi)
         }
         _ => {
-            let reader = image::ImageReader::open(path)
-                .with_context(|| format!("cannot open {}", path.display()))?
-                .with_guessed_format()?;
-            let (gray, color) = decode(reader)?;
+            let (gray, color) = decode::decode(BufReader::new(open(path)?), path)?.split();
             (gray, color, read_dpi(path).ok().flatten())
         }
     };
@@ -274,41 +276,8 @@ pub fn load_page(path: &Path, page: Option<u32>) -> Result<SourceImage> {
     })
 }
 
-fn decode<R: BufRead + Seek>(
-    mut reader: image::ImageReader<R>,
-) -> Result<(GrayImage, Option<RgbImage>)> {
-    // The decoders refuse images above 512 MiB by default, and scans can be larger: an A3 page
-    // in color at 1200 DPI takes 835 MB. Universal lifts Qt 6's allocation limit the same way.
-    reader.no_limits();
-    let img = reader.decode().context("cannot decode the image")?;
-    Ok(match img {
-        image::DynamicImage::ImageLuma8(g) => {
-            let (w, h) = g.dimensions();
-            (GrayImage::from_raw(w, h, g.into_raw()), None)
-        }
-        image::DynamicImage::ImageLuma16(_)
-        | image::DynamicImage::ImageLumaA8(_)
-        | image::DynamicImage::ImageLumaA16(_) => {
-            let g = img.to_luma8();
-            let (w, h) = g.dimensions();
-            (GrayImage::from_raw(w, h, g.into_raw()), None)
-        }
-        other => {
-            let rgb = other.to_rgb8();
-            let (w, h) = rgb.dimensions();
-            split_color(RgbImage::from_raw(w, h, rgb.into_raw()))
-        }
-    })
-}
-
-/// The gray version of an image, and its colors if it has any.
-fn split_color(rgb: RgbImage) -> (GrayImage, Option<RgbImage>) {
-    let gray = rgb.to_gray();
-    if rgb.is_grayscale() {
-        (gray, None)
-    } else {
-        (gray, Some(rgb))
-    }
+fn open(path: &Path) -> Result<File> {
+    File::open(path).with_context(|| format!("cannot open {}", path.display()))
 }
 
 /// The kind of an input file, from its first bytes.
@@ -333,32 +302,31 @@ fn input_kind(path: &Path) -> Result<FileKind> {
 }
 
 fn file_kind(path: &Path) -> Result<FileKind> {
-    let f = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let mut head = Vec::with_capacity(1024);
-    f.take(1024).read_to_end(&mut head)?;
-    Ok(
-        if head.len() >= 4 && matches!(&head[..4], b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+") {
-            FileKind::Tiff
-        } else if archive::Format::detect(&head).is_some() {
-            // Before PDF: an archive may hold a PDF stored near its start.
-            FileKind::Archive
-        } else if head.windows(5).any(|w| w == b"%PDF-") {
-            // A PDF may start with other bytes, up to 1024 of them.
-            FileKind::Pdf
-        } else {
-            FileKind::Other
-        },
-    )
+    open(path)?.take(1024).read_to_end(&mut head)?;
+    Ok(if tiff_in::is_tiff(&head) {
+        FileKind::Tiff
+    } else if archive::Format::detect(&head).is_some() {
+        // Before PDF: an archive may hold a PDF stored near its start.
+        FileKind::Archive
+    } else if head.windows(5).any(|w| w == b"%PDF-") {
+        // A PDF may start with other bytes, up to 1024 of them.
+        FileKind::Pdf
+    } else {
+        FileKind::Other
+    })
 }
 
 /// The number of pages of a file: of a multi-page TIFF, of a PDF or of a comic book archive, else
 /// 1.
 pub fn page_count(path: &Path) -> Result<u32> {
-    Ok(match input_kind(path)? {
-        FileKind::Pdf => crate::pdf::read::page_count(path)?,
-        FileKind::Archive => archive::page_count(path)?,
-        FileKind::Tiff => tiff_pages(path)?.ifds.len() as u32,
-        FileKind::Other | FileKind::FineReader => 1,
+    guard(DECODER_FAILED, || {
+        Ok(match input_kind(path)? {
+            FileKind::Pdf => crate::pdf::read::page_count(path)?,
+            FileKind::Archive => archive::page_count(path)?,
+            FileKind::Tiff => tiff_pages(path)?.len() as u32,
+            FileKind::Other | FileKind::FineReader => 1,
+        })
     })
 }
 
@@ -376,28 +344,17 @@ pub fn input_images(path: &Path) -> Vec<InputImage> {
     }
 }
 
-/// The pages of a TIFF file.
-#[derive(Debug)]
-struct TiffPages {
-    big_endian: bool,
-    /// BigTIFF: 64-bit offsets.
-    big: bool,
-    /// The offsets of the image directories of the pages, leaving out the reduced-resolution
-    /// copies (thumbnails, `NewSubfileType` 1).
-    ifds: Vec<u64>,
-}
-
-/// More image directories than this are taken for a damaged file.
-const MAX_TIFF_PAGES: usize = 100_000;
-
 /// The size and time of a file when it was read.
 type Stamp = (u64, Option<SystemTime>);
 
-/// The pages of the TIFF files read last: the pages of a file are loaded one at a time, and
-/// finding the last ones means reading all the directories before.
-static TIFF_PAGES: Mutex<Vec<(PathBuf, Stamp, Arc<TiffPages>)>> = Mutex::new(Vec::new());
+/// The places of the pages of a TIFF file, with its size and time when they were found.
+type TiffPages = (PathBuf, Stamp, Arc<Vec<u64>>);
 
-fn tiff_pages(path: &Path) -> Result<Arc<TiffPages>> {
+/// Those of the TIFF files read last: the pages of a file are loaded one at a time, and finding
+/// the last ones means reading all the directories before.
+static TIFF_PAGES: Mutex<Vec<TiffPages>> = Mutex::new(Vec::new());
+
+fn tiff_pages(path: &Path) -> Result<Arc<Vec<u64>>> {
     let meta =
         std::fs::metadata(path).with_context(|| format!("cannot open {}", path.display()))?;
     let stamp = (meta.len(), meta.modified().ok());
@@ -408,171 +365,14 @@ fn tiff_pages(path: &Path) -> Result<Arc<TiffPages>> {
         cache.insert(0, c);
         return Ok(pages);
     }
-    let pages = Arc::new(read_tiff_pages(path)?);
+    // Small reads at scattered places: a small buffer.
+    let pages = TiffFile::new(BufReader::with_capacity(512, open(path)?))
+        .and_then(|mut f| f.pages())
+        .with_context(|| path.display().to_string())?;
+    let pages = Arc::new(pages);
     cache.insert(0, (path.to_path_buf(), stamp, pages.clone()));
     cache.truncate(4);
     Ok(pages)
-}
-
-fn read_tiff_pages(path: &Path) -> Result<TiffPages> {
-    // Small reads at scattered places: a small buffer.
-    let mut f = BufReader::with_capacity(
-        512,
-        File::open(path).with_context(|| format!("cannot open {}", path.display()))?,
-    );
-    let mut head = [0u8; 16];
-    f.read_exact(&mut head[..8])
-        .with_context(|| format!("{} is not a TIFF file", path.display()))?;
-    let big_endian = match &head[..2] {
-        b"II" => false,
-        b"MM" => true,
-        _ => bail!("{} is not a TIFF file", path.display()),
-    };
-    let u16_at = |b: &[u8]| {
-        let a = [b[0], b[1]];
-        if big_endian {
-            u16::from_be_bytes(a)
-        } else {
-            u16::from_le_bytes(a)
-        }
-    };
-    let u32_at = |b: &[u8]| {
-        let a = [b[0], b[1], b[2], b[3]];
-        if big_endian {
-            u32::from_be_bytes(a)
-        } else {
-            u32::from_le_bytes(a)
-        }
-    };
-    let u64_at = |b: &[u8]| {
-        let a: [u8; 8] = b[..8].try_into().unwrap();
-        if big_endian {
-            u64::from_be_bytes(a)
-        } else {
-            u64::from_le_bytes(a)
-        }
-    };
-    let big = match u16_at(&head[2..4]) {
-        42 => false,
-        43 => true,
-        _ => bail!("{} is not a TIFF file", path.display()),
-    };
-    let mut next = if big {
-        f.read_exact(&mut head[8..16])?;
-        u64_at(&head[8..16])
-    } else {
-        u32_at(&head[4..8]) as u64
-    };
-    let (count_len, entry_len, offset_len) = if big { (8, 20, 8) } else { (2, 12, 4) };
-    let mut ifds = Vec::new();
-    let mut seen = HashSet::new();
-    while next != 0 && seen.insert(next) && seen.len() <= MAX_TIFF_PAGES {
-        let ifd = next;
-        // A damaged chain ends the pages found so far.
-        let entries = (|| -> std::io::Result<(Vec<u8>, u64)> {
-            f.seek(SeekFrom::Start(ifd))?;
-            let mut n = [0u8; 8];
-            f.read_exact(&mut n[..count_len])?;
-            let n = if big { u64_at(&n) } else { u16_at(&n) as u64 };
-            let mut entries = vec![0u8; (n.min(4096) as usize) * entry_len];
-            f.read_exact(&mut entries)?;
-            if n > 4096 {
-                // A damaged count may be any number: past the end of the file, it ends the chain.
-                let skip = (n - 4096)
-                    .checked_mul(entry_len as u64)
-                    .and_then(|s| i64::try_from(s).ok())
-                    .ok_or_else(|| {
-                        std::io::Error::new(std::io::ErrorKind::InvalidData, "too many entries")
-                    })?;
-                f.seek(SeekFrom::Current(skip))?;
-            }
-            let mut off = [0u8; 8];
-            f.read_exact(&mut off[..offset_len])?;
-            let next = if big {
-                u64_at(&off)
-            } else {
-                u32_at(&off) as u64
-            };
-            Ok((entries, next))
-        })();
-        let Ok((entries, after)) = entries else {
-            if ifds.is_empty() {
-                bail!("{} is not a TIFF file, or is damaged", path.display());
-            }
-            break;
-        };
-        // NewSubfileType (254), a LONG: bit 0 marks a reduced-resolution copy.
-        let reduced = entries.chunks_exact(entry_len).any(|e| {
-            let value = &e[if big { 12 } else { 8 }..];
-            u16_at(e) == 254
-                && match u16_at(&e[2..4]) {
-                    3 => u16_at(value) & 1 != 0,
-                    4 => u32_at(value) & 1 != 0,
-                    // A LONG8, of BigTIFF only: its low bytes come last in a big-endian file.
-                    16 if big => u64_at(value) & 1 != 0,
-                    _ => false,
-                }
-        });
-        if !reduced {
-            ifds.push(ifd);
-        }
-        next = after;
-    }
-    Ok(TiffPages {
-        big_endian,
-        big,
-        ifds,
-    })
-}
-
-/// A TIFF file read as if the image directory at `ifd` were its first: the decoders read the
-/// first page of a file, and this way the page they read is the one at `ifd`.
-fn first_ifd_at(path: &Path, pages: &TiffPages, ifd: u64) -> Result<BufReader<FirstIfdAt<File>>> {
-    let (at, patch) = match (pages.big, pages.big_endian) {
-        (false, false) => (4, (ifd as u32).to_le_bytes().to_vec()),
-        (false, true) => (4, (ifd as u32).to_be_bytes().to_vec()),
-        (true, false) => (8, ifd.to_le_bytes().to_vec()),
-        (true, true) => (8, ifd.to_be_bytes().to_vec()),
-    };
-    let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
-    Ok(BufReader::new(FirstIfdAt {
-        inner: file,
-        pos: 0,
-        at,
-        patch,
-    }))
-}
-
-/// A reader that shows `patch` in place of the bytes at `at` (see [`first_ifd_at`]).
-struct FirstIfdAt<R> {
-    inner: R,
-    pos: u64,
-    at: u64,
-    patch: Vec<u8>,
-}
-
-impl<R: Read> Read for FirstIfdAt<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        let (start, end) = (self.pos, self.pos + n as u64);
-        let (lo, hi) = (
-            start.max(self.at),
-            end.min(self.at + self.patch.len() as u64),
-        );
-        if lo < hi {
-            buf[(lo - start) as usize..(hi - start) as usize]
-                .copy_from_slice(&self.patch[(lo - self.at) as usize..(hi - self.at) as usize]);
-        }
-        self.pos = end;
-        Ok(n)
-    }
-}
-
-impl<R: Seek> Seek for FirstIfdAt<R> {
-    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
-        self.pos = self.inner.seek(to)?;
-        Ok(self.pos)
-    }
 }
 
 /// The size and the modification time of an input, which change when it is written again: those
@@ -606,60 +406,13 @@ pub fn read_dpi_from<R: BufRead + Seek>(mut f: R) -> Result<Option<Dpi>> {
             png::Unit::Unspecified => None,
         }));
     }
-    if n >= 4 && matches!(&magic[..4], b"II*\0" | b"MM\0*" | b"II+\0" | b"MM\0+") {
-        // Classic TIFF and BigTIFF.
-        return tiff_dpi(f);
+    if tiff_in::is_tiff(&magic[..n]) {
+        return Ok(TiffFile::new(f)?.first_page()?.dpi());
     }
     if n >= 2 && magic[0] == 0xFF && magic[1] == 0xD8 {
         return read_jfif_dpi(&mut f);
     }
     Ok(None)
-}
-
-/// The resolution in the first image directory of a TIFF file.
-fn tiff_dpi<R: Read + Seek>(f: R) -> Result<Option<Dpi>> {
-    let mut dec = tiff::decoder::Decoder::new(f)?;
-    let x = dec
-        .get_tag(tiff::tags::Tag::XResolution)
-        .ok()
-        .and_then(tag_as_f64);
-    let y = dec
-        .get_tag(tiff::tags::Tag::YResolution)
-        .ok()
-        .and_then(tag_as_f64);
-    let unit: u16 = dec
-        .find_tag_unsigned(tiff::tags::Tag::ResolutionUnit)
-        .ok()
-        .flatten()
-        .unwrap_or(2);
-    let factor = match unit {
-        2 => 1.0,  // inch
-        3 => 2.54, // centimeter
-        _ => return Ok(None),
-    };
-    Ok(match (x, y) {
-        (Some(x), Some(y)) => Some(Dpi::new(
-            (x * factor).round() as u32,
-            (y * factor).round() as u32,
-        )),
-        (Some(x), None) => Some(Dpi::square((x * factor).round() as u32)),
-        _ => None,
-    })
-}
-
-/// A numeric TIFF tag value (resolutions are usually rationals).
-fn tag_as_f64(v: tiff::decoder::ifd::Value) -> Option<f64> {
-    use tiff::decoder::ifd::Value;
-    match v {
-        Value::Rational(n, d) => (d != 0).then(|| n as f64 / d as f64),
-        Value::SRational(n, d) => (d != 0).then(|| n as f64 / d as f64),
-        Value::Double(v) => Some(v),
-        Value::Float(v) => Some(v as f64),
-        Value::Short(v) => Some(v as f64),
-        Value::Unsigned(v) => Some(v as f64),
-        Value::List(l) => l.into_iter().next().and_then(tag_as_f64),
-        _ => None,
-    }
 }
 
 fn read_jfif_dpi<R: Read>(r: &mut R) -> Result<Option<Dpi>> {
@@ -818,19 +571,7 @@ impl OutputImage {
         match self {
             OutputImage::Bilevel(b) => OutputImage::Bilevel(b.crop(r)),
             OutputImage::Gray(g) => OutputImage::Gray(g.crop(r, 255)),
-            OutputImage::Rgb(c) => {
-                let (x0, x1) = (r.x.max(0) as usize * 3, (r.x + r.w).max(0) as usize * 3);
-                let row = w as usize * 3;
-                let data = (r.y.max(0)..(r.y + r.h).max(0))
-                    .flat_map(|y| &c.data()[y as usize * row + x0..y as usize * row + x1])
-                    .copied()
-                    .collect();
-                OutputImage::Rgb(RgbImage::from_raw(
-                    r.w.max(0) as u32,
-                    r.h.max(0) as u32,
-                    data,
-                ))
-            }
+            OutputImage::Rgb(c) => OutputImage::Rgb(c.crop(r)),
         }
     }
 }
@@ -889,20 +630,43 @@ pub fn save_image(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    // Write to a temporary file first, then rename (like AtomicFileOverwriter).
-    let tmp = path.with_extension(format!("{}.part", format.extension()));
-    {
-        let mut w = BufWriter::new(
-            File::create(&tmp).with_context(|| format!("cannot create {}", tmp.display()))?,
-        );
+    let temporary = format!("{}.part", format.extension());
+    write_whole(path, &temporary, |w| {
         match format {
-            OutputFormat::Png => write_png(img, &mut w, dpi)?,
-            OutputFormat::Tiff => write_tiff(img, &mut w, dpi, compression)?,
+            OutputFormat::Png => write_png(img, w, dpi),
+            OutputFormat::Tiff => write_tiff(img, w, dpi, compression),
         }
-        w.flush()?;
+        .with_context(|| format!("cannot write {}", path.display()))
+    })
+}
+
+/// Writes the file `path` with `write`, by way of a temporary file beside it that has the
+/// extension `temporary` (like AtomicFileOverwriter): `path` is as it was before until the new
+/// file is complete, and nothing is left behind when it cannot be written (`path` may be open in
+/// another program).
+pub(crate) fn write_whole<T>(
+    path: &Path,
+    temporary: &str,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<T>,
+) -> Result<T> {
+    let tmp = path.with_extension(temporary);
+    let file = File::create(&tmp).with_context(|| format!("cannot create {}", tmp.display()))?;
+    let mut w = BufWriter::new(file);
+    let failed = || format!("cannot write {}", path.display());
+    let written = write(&mut w).and_then(|v| {
+        w.flush().with_context(failed)?;
+        Ok(v)
+    });
+    // The file must be closed to be renamed.
+    drop(w);
+    let result = written.and_then(|v| {
+        std::fs::rename(&tmp, path).with_context(failed)?;
+        Ok(v)
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, path).with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(())
+    result
 }
 
 /// Encodes an image as JPEG in memory (previews of color and grayscale pages).
@@ -957,6 +721,22 @@ fn write_png<W: Write>(img: &OutputImage, w: W, dpi: Dpi) -> Result<()> {
     Ok(())
 }
 
+/// Checks that an image that takes `len` bytes in a TIFF file fits there: the offsets of the
+/// file, those of its tags after the image too, have 32 bits.
+fn check_tiff_size(len: usize) -> Result<()> {
+    /// More than the header and the tags take.
+    const REST: u64 = 1 << 16;
+    let len = len as u64;
+    if len > u64::from(u32::MAX) - REST {
+        bail!(
+            "the image takes {}, and a TIFF file holds less than 4.3 GB: write it with another \
+             compression, as PNG or at a lower resolution",
+            memory::gigabytes(len)
+        );
+    }
+    Ok(())
+}
+
 fn write_tiff<W: Write + Seek>(
     img: &OutputImage,
     w: W,
@@ -996,6 +776,7 @@ fn write_tiff<W: Write + Seek>(
             (enc.finish()?, 8)
         }
     };
+    check_tiff_size(data.len())?;
     let mut enc = TiffEncoder::new(w)?;
     let mut dir = enc.image_directory()?;
     let offset = dir.write_data(data.as_slice())?;
@@ -1176,6 +957,37 @@ pub(crate) mod tests {
             }
         }
         b
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_leaves_nothing_behind() {
+        let dir = temp_dir("part");
+        let page = OutputImage::Gray(GrayImage::filled(5, 3, 200));
+        for format in [OutputFormat::Png, OutputFormat::Tiff] {
+            // A folder has the name of the file.
+            let path = dir.join(format!("p.{}", format.extension()));
+            std::fs::create_dir_all(&path).unwrap();
+            let e = save_image(&page, &path, format, Dpi::square(72), TiffCompression::Lzw);
+            assert!(format!("{:#}", e.unwrap_err()).contains("cannot write"));
+        }
+        // A file half written, and one that was there.
+        let path = dir.join("q.json");
+        std::fs::write(&path, "before").unwrap();
+        let stopped = write_whole(&path, "part", |w| -> Result<()> {
+            w.write_all(b"half")?;
+            bail!("stopped")
+        });
+        assert_eq!(stopped.unwrap_err().to_string(), "stopped");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "before");
+        write_whole(&path, "part", |w| Ok(w.write_all(b"after")?)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "after");
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["p.png", "p.tif", "q.json"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn tiff_tag(path: &Path, tag: tiff::tags::Tag) -> Option<u32> {
@@ -1383,6 +1195,15 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn images_too_large_for_a_tiff_file() {
+        assert!(check_tiff_size(4_294_000_000).is_ok());
+        for len in [4_294_967_295, 4_294_967_296, 4_295_000_000, usize::MAX] {
+            let e = check_tiff_size(len).unwrap_err().to_string();
+            assert!(e.contains("another compression"), "{e}");
+        }
     }
 
     /// Every page of a multi-page TIFF (and of a BigTIFF) loads with its own resolution;

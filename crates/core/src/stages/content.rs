@@ -4,6 +4,7 @@
 //! the garbage (shadows, the texture of the paper edge, specks) than to the rest of the
 //! content.
 
+use std::cell::LazyCell;
 use std::collections::VecDeque;
 
 use scantailor_imageproc::binarize::binarize_wolf;
@@ -713,32 +714,37 @@ const PAPER_GAP: usize = 10;
 const PAPER_MIN_BORDER: usize = 6;
 /// Wider dark borders, as a fraction of the page, are left out.
 const PAPER_MAX_BORDER: f64 = 0.3;
-/// The paper is not darker than the threshold over at least this fraction of it, or the borders
-/// are flat; otherwise the borders are the dark parts of a dark page, such as a cover.
-const PAPER_MIN_LIGHT: f64 = 0.5;
-/// Dark borders are flat, as a scanner background is, when at most this fraction of their
-/// pixels reaches a third of the threshold; printed dark areas (a halftone) have more.
-const PAPER_MAX_LIGHT_IN_FLAT_BORDER: f64 = 0.1;
+/// A dark area along an edge is the background of a scanner, flat and close to black, when at most
+/// this fraction of its pixels reaches half the threshold. In 107 bands of real scans, 90% of the
+/// pixels of the backgrounds were below 0.24 of the threshold; those of what is printed dark (a
+/// gray column or frame, the side of a cover) went up to 0.7 of it or more.
+const MAX_LIGHT_IN_BACKGROUND: f64 = 0.1;
+
+/// Whether `area` of `gray`, darker than `threshold` along an edge of the image, is the
+/// background of the scanner rather than something printed on the page.
+pub fn is_background(gray: &GrayImage, threshold: u8, area: Rect) -> bool {
+    let level = threshold.div_ceil(2);
+    let area = area.intersect(&Rect::of_size(gray.width(), gray.height()));
+    let light: usize = (area.y..area.bottom())
+        .map(|y| &gray.row(y as u32)[area.x as usize..area.right() as usize])
+        .map(|row| row.iter().filter(|&&v| v >= level).count())
+        .sum();
+    let light = light as f64 / area.area().max(1) as f64;
+    if light > MAX_LIGHT_IN_BACKGROUND {
+        log::debug!("the dark area {area:?} is printed ({light:.2} of it light)");
+    }
+    light <= MAX_LIGHT_IN_BACKGROUND
+}
 
 /// The paper in `gray150` (a page at 150 DPI, dark outside the image), when there are dark
 /// borders around it, such as the background of the scanner (`PageFinder::detectBorders`):
 /// from each side, the columns or rows of which at least 95% is darker than `threshold`.
-/// Borders narrower than 1 mm or wider than 30% of the page are left out, and so are printed
-/// borders around "paper" that is mostly dark too (a dark cover). `None` without such borders.
+/// Borders narrower than 1 mm or wider than 30% of the page are left out, and so are those that
+/// are printed on the page ([`is_background`]). `None` without such borders.
 pub fn find_paper_box(gray150: &GrayImage, threshold: u8) -> Option<Rect> {
     let (w, h) = (gray150.width() as usize, gray150.height() as usize);
     if w < 3 * PAPER_GAP || h < 3 * PAPER_GAP {
         return None;
-    }
-    let mut cols = vec![0u32; w];
-    let mut rows = vec![0u32; h];
-    for (row, dark_in_row) in gray150.data().chunks_exact(w).zip(rows.iter_mut()) {
-        for (&v, dark_in_col) in row.iter().zip(cols.iter_mut()) {
-            if v < threshold {
-                *dark_in_col += 1;
-                *dark_in_row += 1;
-            }
-        }
     }
     let dark = |counts: &[u32], len: usize, i: usize| counts[i] as f64 >= PAPER_DARK * len as f64;
     // The first column (row) of the paper, from one side.
@@ -768,40 +774,50 @@ pub fn find_paper_box(gray150: &GrayImage, threshold: u8) -> Option<Rect> {
             n
         }
     };
-    let (l, r) = (
-        border(edge(&cols, h, false), w),
-        border(edge(&cols, h, true), w),
-    );
-    let (t, b) = (
-        border(edge(&rows, w, false), h),
-        border(edge(&rows, w, true), h),
-    );
+    // The borders whose pixels are darker than `level`: left, right, top, bottom.
+    let borders = |level: u8| -> [usize; 4] {
+        let mut cols = vec![0u32; w];
+        let mut rows = vec![0u32; h];
+        for (row, dark_in_row) in gray150.data().chunks_exact(w).zip(rows.iter_mut()) {
+            for (&v, dark_in_col) in row.iter().zip(cols.iter_mut()) {
+                if v < level {
+                    *dark_in_col += 1;
+                    *dark_in_row += 1;
+                }
+            }
+        }
+        [
+            border(edge(&cols, h, false), w),
+            border(edge(&cols, h, true), w),
+            border(edge(&rows, w, false), h),
+            border(edge(&rows, w, true), h),
+        ]
+    };
+    let area = |side: usize, n: usize| match side {
+        0 => Rect::new(0, 0, n as i32, h as i32),
+        1 => Rect::new((w - n) as i32, 0, n as i32, h as i32),
+        2 => Rect::new(0, 0, w as i32, n as i32),
+        _ => Rect::new(0, (h - n) as i32, w as i32, n as i32),
+    };
+    // What is printed dark along an edge (a gray column, a frame) belongs to the paper: the
+    // background is only what is black beside it, if anything is.
+    let mut found = borders(threshold);
+    let black = LazyCell::new(|| borders(threshold.div_ceil(2)));
+    for (side, n) in found.iter_mut().enumerate() {
+        if !is_background(gray150, threshold, area(side, *n)) {
+            *n = black[side];
+        }
+    }
+    let [l, r, t, b] = found;
     if l + r + t + b == 0 {
         return None;
     }
-    let paper = Rect::from_ltrb(l as i32, t as i32, (w - r) as i32, (h - b) as i32);
-    // A dark cover on a dark background still has its paper: only borders that look printed
-    // around paper that is dark too belong to the page.
-    let faint = threshold.div_ceil(3);
-    let (mut light, mut border, mut light_in_border) = (0usize, 0usize, 0usize);
-    for y in 0..h {
-        let on_paper = (t..h - b).contains(&y);
-        for (x, &v) in gray150.row(y as u32).iter().enumerate() {
-            if on_paper && (l..w - r).contains(&x) {
-                light += usize::from(v >= threshold);
-            } else {
-                border += 1;
-                light_in_border += usize::from(v >= faint);
-            }
-        }
-    }
-    if (light as f64) < PAPER_MIN_LIGHT * paper.area() as f64
-        && light_in_border as f64 > PAPER_MAX_LIGHT_IN_FLAT_BORDER * border as f64
-    {
-        log::debug!("printed dark borders around a page that is mostly dark too: no paper box");
-        return None;
-    }
-    Some(paper)
+    Some(Rect::from_ltrb(
+        l as i32,
+        t as i32,
+        (w - r) as i32,
+        (h - b) as i32,
+    ))
 }
 
 /// `paper` without the borders that `content` reaches into: what lies there is not the
@@ -1015,6 +1031,22 @@ mod tests {
             }
         }
         assert_eq!(find_paper_box(&g, 128), None);
+        // A gray frame printed around a light page, on the black background of the scanner at the
+        // bottom.
+        let mut g = GrayImage::filled(400, 600, 100);
+        for y in 0..600 {
+            for x in 0..400 {
+                if y >= 560 {
+                    g.set(x, y, 10);
+                } else if (30..370).contains(&x) && (40..500).contains(&y) {
+                    g.set(x, y, 230);
+                }
+            }
+        }
+        assert_eq!(
+            find_paper_box(&g, 128),
+            Some(Rect::from_ltrb(0, 0, 400, 560))
+        );
         // A dark cover on a flat dark background has its paper.
         let mut g = GrayImage::filled(400, 600, 5);
         for y in 30..570 {

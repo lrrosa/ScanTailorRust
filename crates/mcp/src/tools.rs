@@ -1,6 +1,6 @@
 //! Tool definitions: names, descriptions, input schemas and annotations (`tools/list`).
 
-use scantailor_core::{Dpi, Filter, ThresholdMethod};
+use scantailor_core::{Dpi, Filter, Margins, ThresholdMethod};
 use serde_json::{Value, json};
 
 pub struct Tool {
@@ -717,7 +717,7 @@ fn dpi_schema(description: &str) -> Value {
 }
 
 fn margins_schema(description: &str) -> Value {
-    let side = json!({"type": "number", "minimum": 0});
+    let side = json!({"type": "number", "minimum": 0, "maximum": Margins::MAX_MM});
     json!({
         "description": format!("{description} One number for all sides, or per side."),
         "anyOf": [

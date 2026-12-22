@@ -461,8 +461,7 @@ impl Server {
         let id = self.page_arg(a)?;
         self.ensure_analyzed(id.image)?;
         let p = project_mut(&mut self.project)?;
-        p.page_analysis(id)?;
-        let mut o = page_settings(a, p.page_overrides(id))?;
+        let mut o = settings_of_page(a, p, id, p.page_overrides(id))?;
         p.set_page_overrides(id, o.clone())?;
         let reanalyzed = p.images[id.image].analysis.is_none();
         if a.get::<bool>("zones_from_pictures")?.unwrap_or(false) {
@@ -531,9 +530,7 @@ impl Server {
                 Some(o) => o.clone(),
                 None => p.page_overrides(id),
             };
-            let o = p
-                .page_analysis(id)
-                .and_then(|_| page_settings(&args, current))
+            let o = settings_of_page(&args, p, id, current)
                 .with_context(|| format!("nothing was changed: {}", where_(n, Some(id))))?;
             changes.insert(id, o);
         }
@@ -1052,6 +1049,21 @@ fn ocr_info() -> Value {
     }
 }
 
+/// [`page_settings`] for the page `id` of `p`, in which a new content box has to be.
+fn settings_of_page(
+    a: &Args,
+    p: &Project,
+    id: PageId,
+    current: PageOverrides,
+) -> Result<PageOverrides> {
+    p.page_analysis(id)?;
+    let o = page_settings(a, current)?;
+    if a.has("content_box") {
+        p.check_content_box(id, &o)?;
+    }
+    Ok(o)
+}
+
 /// The overrides of a page after the arguments of `set_page` are applied to `current`.
 fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
     let mut o = if a.get::<bool>("reset")?.unwrap_or(false) {
@@ -1082,11 +1094,8 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
     );
     if a.has("content_box") {
         o.content_box = a.get("content_box")?;
-        if let Some(b) = o.content_box {
-            ensure!(
-                b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0,
-                "content_box is [x, y, width, height] with a positive width and height"
-            );
+        if o.content_box.is_some() {
+            // Its size is checked with the other settings, below.
             o.blank = false;
             o.full_page = false;
         }
@@ -1107,14 +1116,6 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
     }
     if a.has("margins") {
         o.margins = a.get("margins")?;
-        if let Some(m) = o.margins {
-            ensure!(
-                [m.left, m.top, m.right, m.bottom]
-                    .iter()
-                    .all(|v| v.is_finite() && *v >= 0.0),
-                "margins cannot be negative"
-            );
-        }
     }
     if a.has("match_layout") {
         o.match_layout = a.get("match_layout")?;
@@ -1180,6 +1181,7 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
                 .push(picture_zone(z).with_context(|| format!("add_picture_zones[{n}]"))?);
         }
     }
+    o.check()?;
     Ok(o)
 }
 

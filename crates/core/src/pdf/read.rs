@@ -4,7 +4,9 @@
 //! OCR, invisible or under the image), gives that image as it is stored in the file, turned
 //! upright as the page shows it, at the resolution it has on the page: its size in pixels
 //! against its size in points. What a clip hides does not count: Adobe Acrobat's Paper Capture
-//! keeps the rules and pictures it found in a scan under an empty clip, over the scan.
+//! keeps the rules and pictures it found in a scan under an empty clip, over the scan. Nor does
+//! what is outside the page, which may show only some of its image (the `CropBox`, with which
+//! programs trim the edges of scans, or make two pages of one spread).
 //! Any other page (text, drawings, several images) is rendered, at the resolution of its
 //! images or else [`RENDER_DPI`]. This is what the ScanTailor Deviant fork does with MuPDF;
 //! here the files are read, their images decoded and the pages rendered by `hayro`.
@@ -30,7 +32,10 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 use scantailor_imageproc::{GrayImage, RgbImage};
 
+use super::limits;
+pub use crate::decode::Pixels;
 use crate::io::Dpi;
+use crate::memory;
 
 /// Resolution at which a page without images is rendered.
 pub const RENDER_DPI: u32 = 300;
@@ -54,11 +59,6 @@ pub struct PdfPage {
     pub dpi: Dpi,
     /// The page was rendered, rather than its image taken as it is.
     pub rendered: bool,
-}
-
-pub enum Pixels {
-    Gray(GrayImage),
-    Rgb(RgbImage),
 }
 
 /// The number of pages of a PDF file.
@@ -94,12 +94,15 @@ pub fn load_page(path: &Path, page: u32) -> Result<PdfPage> {
 
 /// The scan of a page, or else the page rendered and why.
 fn read_page(page: &Page<'_>) -> Result<(PdfPage, Option<String>)> {
-    let survey = survey(page);
+    let mut survey = survey(page);
     let dpi = survey.render_dpi();
-    Ok(match survey.into_scan()? {
-        Ok(scan) => (scan, None),
-        Err(why) => (render(page, dpi), Some(why)),
-    })
+    let too_large = survey.too_large.take();
+    match (survey.into_scan()?, too_large) {
+        (Ok(scan), _) => Ok((scan, None)),
+        // Rendering the page decodes all its images.
+        (Err(_), Some(error)) => Err(error),
+        (Err(why), None) => Ok((render(page, dpi)?, Some(why))),
+    }
 }
 
 /// The bytes of PDF files, shared by the loads of their pages.
@@ -201,6 +204,8 @@ struct Survey {
     first: Option<Pixels>,
     /// The first image covers the page but could not be decoded.
     undecodable: bool,
+    /// Why the first of the images that cannot be decoded for their size cannot be.
+    too_large: Option<anyhow::Error>,
     /// Where text and drawings were drawn before the first image, points of the page as shown:
     /// the images may hide them (OCR programs put the text under the scan, too).
     under: Vec<Rect>,
@@ -226,6 +231,7 @@ fn survey(page: &Page<'_>) -> Survey {
         images: Vec::new(),
         first: None,
         undecodable: false,
+        too_large: None,
         under: Vec::new(),
         other: false,
         clips: Vec::new(),
@@ -273,8 +279,10 @@ impl Survey {
             (x_dpi, y_dpi)
         };
         let dpi = Dpi::new(snap(x_dpi), snap(y_dpi));
+        let place = Rect::new(0.0, 0.0, dw, dh);
+        let place = img.transform.transform_rect_bbox(place);
         Ok(Ok(PdfPage {
-            pixels: pixels.oriented(axes),
+            pixels: pixels.oriented(axes).on_page(place, self.page),
             dpi,
             rendered: false,
         }))
@@ -411,6 +419,14 @@ impl<'a> Device<'a> for Survey {
     }
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        let checked = match &image {
+            Image::Raster(r) => limits::check_image(r.stream()),
+            Image::Stencil(s) => limits::check_image(s.stream()),
+        };
+        let fits = checked.is_ok();
+        if let Err(e) = checked {
+            self.too_large.get_or_insert(e);
+        }
         let size = (image.width(), image.height());
         let bounds =
             props
@@ -421,7 +437,7 @@ impl<'a> Device<'a> for Survey {
         }
         let coverage = self.coverage(&props.transform, size);
         let mut opaque = false;
-        if self.images.is_empty() && !self.other && coverage >= SCAN_COVERAGE {
+        if fits && self.images.is_empty() && !self.other && coverage >= SCAN_COVERAGE {
             let decoded = decode(&image);
             self.undecodable = decoded.is_none();
             if let Some((pixels, solid)) = decoded {
@@ -544,6 +560,22 @@ impl Pixels {
         }
     }
 
+    /// The part of the image that is on the page. `place` is where it is drawn, upright.
+    fn on_page(self, place: Rect, page: Rect) -> Pixels {
+        let (w, h) = self.size();
+        let (x0, x1) = on_page(place.x0, place.x1, page.width(), w);
+        let (y0, y1) = on_page(place.y0, place.y1, page.height(), h);
+        if (x0, y0, x1, y1) == (0, 0, w, h) {
+            return self;
+        }
+        let part = [x0, y0, x1 - x0, y1 - y0].map(|v| v as i32);
+        let part = scantailor_imageproc::Rect::new(part[0], part[1], part[2], part[3]);
+        match self {
+            Pixels::Gray(g) => Pixels::Gray(g.crop(part, 255)),
+            Pixels::Rgb(c) => Pixels::Rgb(c.crop(part)),
+        }
+    }
+
     /// The image as the page shows it.
     fn oriented(self, axes: Axes) -> Pixels {
         if axes == Axes::UPRIGHT {
@@ -561,6 +593,21 @@ impl Pixels {
             }
         }
     }
+}
+
+/// The pixels of a row or column of `n`, drawn from `start` to `end`, that are on the page, from
+/// 0 to `side`: the first of them, and the one after the last.
+fn on_page(start: f64, end: f64, side: f64, n: u32) -> (u32, u32) {
+    // The size of a page is often rounded: what it leaves out of its image for that is less than
+    // this part of it.
+    const ROUNDING: f64 = 0.005;
+    let part = |p: f64| (p - start) / (end - start);
+    let pixel = |part: f64| (part * n as f64).round() as u32;
+    let (from, to) = (part(0.0), part(side));
+    let first = if from > ROUNDING { pixel(from) } else { 0 };
+    let last = if to < 1.0 - ROUNDING { pixel(to) } else { n };
+    let first = first.min(n - 1);
+    (first, last.clamp(first + 1, n))
 }
 
 /// Moves the pixels of a `w x h` image of `C` bytes per pixel along `axes`.
@@ -597,16 +644,16 @@ fn orient<const C: usize>(data: &[u8], w: u32, h: u32, axes: Axes) -> (Vec<u8>, 
 
 // ---- rendering ------------------------------------------------------------------------------
 
-fn render(page: &Page<'_>, dpi: u32) -> PdfPage {
+fn render(page: &Page<'_>, dpi: u32) -> Result<PdfPage> {
     let (w, h) = page.render_dimensions();
     let longest = w.max(h).max(1.0) as f64;
     let dpi = dpi.min((MAX_RENDER_SIDE * 72.0 / longest).floor().max(1.0) as u32);
+    let pixels = |side: f32| (side as f64 * dpi as f64 / 72.0).round().max(1.0);
+    // The pixels with their opacity, and the colors alone.
+    memory::check_image(pixels(w) as u64, pixels(h) as u64, 4, 4 + 3)?;
     // The size in pixels rounded, not cut by the error of f32: 216 pt at 300 DPI is 900 pixels,
     // not 899.
-    let scale = |side: f32| {
-        let pixels = (side as f64 * dpi as f64 / 72.0).round().max(1.0);
-        ((pixels + 0.01) / side.max(1e-3) as f64) as f32
-    };
+    let scale = |side: f32| ((pixels(side) + 0.01) / side.max(1e-3) as f64) as f32;
     let pixmap = hayro::render(
         page,
         &RenderCache::new(),
@@ -627,11 +674,11 @@ fn render(page: &Page<'_>, dpi: u32) -> PdfPage {
         .iter()
         .flat_map(|p| [p[0], p[1], p[2]])
         .collect();
-    PdfPage {
+    Ok(PdfPage {
         pixels: Pixels::Rgb(RgbImage::from_raw(pw, ph, data)),
         dpi: Dpi::square(dpi),
         rendered: true,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -696,6 +743,116 @@ mod tests {
         assert_eq!(page.dpi, Dpi::square(10));
         assert_eq!(gray(&page).data(), &data[..]);
         assert!(load_page(&path, 2).is_err());
+    }
+
+    /// A page that shows only some of its scan is that part of it, and one whose size is rounded
+    /// is all of it.
+    #[test]
+    fn the_part_of_a_scan_that_the_page_shows() {
+        let (w, h) = (200u32, 100u32);
+        // 72 DPI: a point is a pixel.
+        let size = (w as f64, h as f64);
+        let data = pattern(w, h);
+        let page = |rotate| TestPage {
+            size,
+            rotate,
+            images: vec![TestImage {
+                width: w,
+                height: h,
+                color_space: "/DeviceGray",
+                bits: 8,
+                filter: Some("/FlateDecode"),
+                decode_parms: None,
+                extra: "",
+                data: flate(&data),
+            }],
+            content: full_page(size),
+        };
+        let part = |x: u32, y: u32, w1: u32, h1: u32| -> Vec<u8> {
+            let row = |y: u32| (y * w + x) as usize..(y * w + x + w1) as usize;
+            (y..y + h1).flat_map(|y| data[row(y)].to_vec()).collect()
+        };
+        let load = |name: &str, rotate, crop: [f64; 4]| {
+            let path = write(name, &pdf_with_crop_box(&[page(rotate)], crop));
+            let page = load_page(&path, 1).unwrap();
+            assert!(!page.rendered);
+            assert_eq!(page.dpi, Dpi::square(72));
+            (gray(&page).size(), gray(&page).data().to_vec())
+        };
+        // The right half of a spread. The points of a PDF go up from the bottom of the page.
+        let half = load("half.pdf", 0, [100.0, 0.0, 200.0, 100.0]);
+        assert_eq!(half, ((100, 100), part(100, 0, 100, 100)));
+        // The edges off: 10 points on the left, 20 above, 30 on the right and 5 below.
+        let trimmed = load("trimmed.pdf", 0, [10.0, 5.0, 170.0, 80.0]);
+        assert_eq!(trimmed, ((160, 75), part(10, 20, 160, 75)));
+        // Turned a quarter clockwise: the left of the scan is the top of the page.
+        let turned = load("turned.pdf", 90, [10.0, 0.0, 200.0, 100.0]);
+        assert_eq!(turned.0, (100, 190));
+        assert_eq!(
+            turned.1[..3],
+            [99, 98, 97].map(|y| data[(y * w + 10) as usize])
+        );
+        // A page rounded down to whole points hides nothing.
+        let whole = load("rounded.pdf", 0, [0.0, 0.4, 199.6, 100.0]);
+        assert_eq!(whole, ((w, h), data.clone()));
+    }
+
+    /// A damaged file may give an image any size: its page is an error that says so, and the
+    /// other pages load.
+    #[test]
+    fn images_too_large_for_their_file() {
+        let (w, h) = (40u32, 30u32);
+        let size = (w as f64 * 72.0 / 100.0, h as f64 * 72.0 / 100.0);
+        let page = |width: u32, filter, parms: &str, content: String| TestPage {
+            size,
+            rotate: 0,
+            images: vec![TestImage {
+                width,
+                height: h,
+                color_space: "/DeviceGray",
+                bits: 1,
+                filter: Some(filter),
+                decode_parms: Some(parms.into()),
+                extra: "",
+                data: flate(&[0; 5 * 30]),
+            }],
+            content,
+        };
+        let fax = |columns: u32, content| {
+            let parms = format!("<< /K -1 /Columns {columns} /Rows {h} >>");
+            page(w, "/CCITTFaxDecode", &parms, content)
+        };
+        let small = String::from("q 9 0 0 9 0 0 cm /Im0 Do Q");
+        let pages = [
+            // The scan of a page, a small image of a page that is rendered, and an image wider
+            // than any; then a page like the first one, not damaged.
+            fax(999_990_720, full_page(size)),
+            fax(999_990_720, small.clone()),
+            page(4_000_000_000, "/FlateDecode", "<< >>", small),
+            page(w, "/FlateDecode", "<< >>", full_page(size)),
+        ];
+        let path = write("huge.pdf", &pdf(&pages));
+        let error = |page| format!("{:#}", load_page(&path, page).err().unwrap());
+        for (page, what) in [
+            (1, "999990720x30 pixels is too large (30.0 GB)"),
+            (2, "999990720x30 pixels is too large (30.0 GB)"),
+            (3, "4000000000x30 pixels is too large (120.0 GB)"),
+        ] {
+            let e = error(page);
+            assert!(
+                e.contains(what) && e.contains(&format!("page {page} of")),
+                "{e}"
+            );
+        }
+        assert_eq!(gray(&load_page(&path, 4).unwrap()).size(), (w, h));
+
+        // A page of 20 km, drawn at one pixel per point at least.
+        let mut page = page(w, "/FlateDecode", "<< >>", "0 0 9 9 re f".into());
+        page.images.clear();
+        page.size = (56_000_000.0, 56_000_000.0);
+        let path = write("huge_page.pdf", &pdf(&[page]));
+        let e = format!("{:#}", load_page(&path, 1).err().unwrap());
+        assert!(e.contains("pixels is too large"), "{e}");
     }
 
     /// A JPEG is decoded as it is; a page turned by `/Rotate` turns its image.
