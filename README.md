@@ -228,8 +228,10 @@ cargo run --release --manifest-path packaging/icons/make-icons/Cargo.toml
 ```
 
 Each build also processes a sample page with `scantailor-cli`. To publish a release, set the
-version in `Cargo.toml` (`[workspace.package]`), commit, and push a tag `v` followed by that
-version:
+version in `Cargo.toml` (`[workspace.package]`), write what is new at the top of
+[`packaging/release-notes.md`](packaging/release-notes.md), in place of what was new in the last
+release (one line for each paragraph: GitHub keeps the line breaks), commit, and push a tag `v`
+followed by that version:
 
 ```sh
 git tag v0.1.0
@@ -237,9 +239,8 @@ git push origin v0.1.0
 ```
 
 The workflow checks that the tag matches the version, builds, and creates the release with the
-downloads, their SHA-256 checksums and the notes of
-[`packaging/release-notes.md`](packaging/release-notes.md). Started by hand (Actions > Release >
-Run workflow), it only builds: the downloads are then in the artifacts of the run.
+downloads, their SHA-256 checksums and these notes. Started by hand (Actions > Release > Run
+workflow), it only builds: the downloads are then in the artifacts of the run.
 
 The workflow sets `SCANTAILOR_SELF_UPDATE` when it builds: the application of these builds
 installs the next releases itself ([Updates](#updates)). It finds its download in a release by
