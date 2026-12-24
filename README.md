@@ -594,6 +594,11 @@ Long operations (`analyze`, `process`, `export_pdf`) report progress notificatio
 client asks for them and stop when the request is cancelled. Tool calls run one at a time; pings
 are answered while they run. Errors are tool results with `isError`, so that the agent can correct itself.
 
+MCP clients start the server with every session and leave it running, used or not, often
+several at once. So it opens the [GPU](#gpu) only when a tool needs it, and after two minutes
+without a tool call it closes it and drops the last image it read. The project stays open, and
+the next call that needs the GPU opens it again, in about half a second.
+
 Register it as a stdio server. `scantailor-mcp --register claude` (Claude Code, for all your
 projects) or `--register codex` (OpenAI Codex) does it, with the path of the program and the
 other options given, by running the client's own command (`claude mcp add`, `codex mcp add`);
@@ -659,9 +664,9 @@ changed later in the extension's settings.
 With `--accel auto` (the default) the GPU is used when one is available, and every GPU
 operation falls back to the CPU if it fails (for instance on an image larger than the GPU's
 buffer limit, or when the GPU has no memory left); a GPU lost on the way, as when its driver is
-reset, is not used again in that run. `--accel gpu` fails when there is no GPU and runs every
-accelerated operation on it; `--accel cpu` never touches it. `scantailor-cli --gpu-info` shows
-the adapter.
+reset, is not used again in that run (the MCP server tries it again after two minutes without a
+tool call). `--accel gpu` fails when there is no GPU and runs every accelerated operation on it;
+`--accel cpu` never touches it. `scantailor-cli --gpu-info` shows the adapter.
 
 On the GPU: the deskew and output warps (gray and color), illumination normalization, and
 the Wolf threshold. Sauvola and Bradley run on the GPU only with `--accel gpu`. They are a

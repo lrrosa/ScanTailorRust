@@ -58,6 +58,13 @@ impl Server {
         }
     }
 
+    /// Gives back the memory that only a server at work needs: the GPU and the last source
+    /// image. The project stays open, and the calls that need the others get them again.
+    pub fn release(&mut self) {
+        self.accel.release();
+        self.cache = SourceCache::default();
+    }
+
     pub fn call(&mut self, name: &str, args: &Value, ctx: &Ctx) -> Result<Vec<Value>> {
         let tool = tools::find(name).with_context(|| format!("unknown tool {name:?}"))?;
         let empty = json!({});
@@ -1662,7 +1669,25 @@ impl SourceCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scantailor_core::{DewarpMode, TextColor};
+    use scantailor_core::{DewarpMode, TextColor, sample};
+
+    /// An idle server lets go of the last image, and loads it again when it is needed.
+    #[test]
+    fn release_drops_the_image() {
+        let scan = std::env::temp_dir().join(format!("st-release-{}.png", std::process::id()));
+        let page = OutputImage::Gray(sample::spread(50, 0.0, false).to_gray());
+        let (format, dpi) = (io::OutputFormat::Png, Dpi::square(50));
+        io::save_image(&page, &scan, format, dpi, io::TiffCompression::Lzw).unwrap();
+        let input = InputImage::from(scan.as_path());
+
+        let mut s = Server::new(Accelerator::cpu(), 1, &[]);
+        let image = Arc::downgrade(&s.cache.get(&input).unwrap());
+        assert!(image.upgrade().is_some());
+        s.release();
+        assert!(image.upgrade().is_none());
+        assert!(s.cache.get(&input).is_ok());
+        std::fs::remove_file(&scan).unwrap();
+    }
 
     #[test]
     fn options_patch() {

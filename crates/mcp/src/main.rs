@@ -1,6 +1,9 @@
 //! MCP (Model Context Protocol) server for the ScanTailor Universal Rust port: JSON-RPC 2.0
 //! over stdio, one message per line. Tool calls run one at a time on a worker thread, so pings
 //! and cancellations are answered while a long batch runs. Logs go to stderr.
+//!
+//! Clients start the server with every session and leave it running, used or not. So it opens
+//! the GPU when a tool needs it, and gives its memory back after [`IDLE`] without a tool call.
 
 mod prompts;
 mod server;
@@ -13,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use scantailor_core::{AccelMode, Accelerator};
@@ -58,6 +61,10 @@ Options:
 Register it in an MCP client as a stdio server, for example:
   scantailor-mcp --register claude --allow-dir D:\\scans
 ";
+
+/// How long the server waits for a tool call before it gives its memory back. Opening the GPU
+/// again takes about half a second.
+const IDLE: Duration = Duration::from_secs(120);
 
 /// The name of this server in MCP clients.
 const SERVER_NAME: &str = "scantailor";
@@ -455,17 +462,11 @@ fn main() -> ExitCode {
 }
 
 fn run(cfg: Config) -> Result<()> {
-    let accel = Accelerator::new(cfg.accel)?;
-    match accel.gpu_info() {
-        Some(g) => log::info!("GPU: {} ({})", g.name, g.backend),
-        None => log::info!(
-            "GPU: not used{}",
-            accel
-                .init_error()
-                .map(|e| format!(" ({e})"))
-                .unwrap_or_default()
-        ),
-    }
+    let accel = match cfg.accel {
+        // Fails here when there is no GPU.
+        AccelMode::Gpu => Accelerator::new(cfg.accel)?,
+        AccelMode::Auto | AccelMode::Cpu => Accelerator::lazy(cfg.accel),
+    };
     let mut server = Server::new(accel, cfg.jobs, &cfg.allow);
     if let Some(file) = &cfg.project {
         server
@@ -601,8 +602,21 @@ impl Ctx<'_> {
     }
 }
 
+/// The next tool call; `None` when there will be no more. `idle` runs once if none comes for
+/// `wait`.
+fn next_call(rx: &mpsc::Receiver<Call>, wait: Duration, idle: impl FnOnce()) -> Option<Call> {
+    match rx.recv_timeout(wait) {
+        Ok(call) => Some(call),
+        Err(mpsc::RecvTimeoutError::Disconnected) => None,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            idle();
+            rx.recv().ok()
+        }
+    }
+}
+
 fn run_tools(mut server: Server, rx: mpsc::Receiver<Call>, shared: &Shared) {
-    for call in rx {
+    while let Some(call) = next_call(&rx, IDLE, || server.release()) {
         if shared.is_cancelled(&call.id) {
             shared.finish(&call.id);
             continue;
@@ -776,5 +790,46 @@ fn send(msg: &Value) {
     let mut out = std::io::stdout().lock();
     if let Err(e) = out.write_all(line.as_bytes()).and_then(|()| out.flush()) {
         log::debug!("cannot write to stdout: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The server gives its memory back once each time it is left alone, and never between
+    /// calls that follow each other.
+    #[test]
+    fn idle_between_calls() {
+        let call = |name: &str| Call {
+            id: json!(1),
+            name: name.into(),
+            args: Value::Null,
+            progress_token: None,
+        };
+        let (tx, rx) = mpsc::channel();
+        let idle = Cell::new(0);
+        let next = |ms| {
+            next_call(&rx, Duration::from_millis(ms), || idle.set(idle.get() + 1)).map(|c| c.name)
+        };
+        tx.send(call("a")).unwrap();
+        tx.send(call("b")).unwrap();
+        assert_eq!(next(60_000).as_deref(), Some("a"));
+        assert_eq!(next(60_000).as_deref(), Some("b"));
+        assert_eq!(idle.get(), 0);
+        // A call that comes after many times the wait.
+        let late = tx.clone();
+        let call = call("late");
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            late.send(call).unwrap();
+        });
+        assert_eq!(next(5).as_deref(), Some("late"));
+        assert_eq!(idle.get(), 1);
+        sender.join().unwrap();
+        // The client is gone.
+        drop(tx);
+        assert_eq!(next(60_000), None);
+        assert_eq!(idle.get(), 1);
     }
 }

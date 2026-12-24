@@ -426,6 +426,48 @@ fn session() {
     assert!(status.success());
 }
 
+/// Clients start the server with every session, used or not: the GPU, which takes hundreds of
+/// MB, is not even looked for before a tool needs it.
+#[test]
+fn unused_server_leaves_the_gpu_alone() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"))
+        .env_remove("RUST_LOG")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the server");
+    let mut stdin = child.stdin.take().unwrap();
+    let methods = ["initialize", "tools/list", "prompts/list"];
+    for (id, method) in methods.iter().enumerate() {
+        let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {}});
+        writeln!(stdin, "{msg}").unwrap();
+    }
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{log}");
+    let answers = String::from_utf8_lossy(&out.stdout).lines().count();
+    assert_eq!(answers, methods.len());
+    assert!(log.contains("ready on stdio"), "{log}");
+    assert!(!log.contains("GPU"), "{log}");
+}
+
+/// `server_info` tells which GPU is used, or why none is, before any tool needed one.
+#[test]
+fn server_info_tells_the_gpu() {
+    let mut s = Session::start(&[]);
+    let info = s.call_json("server_info", json!({}));
+    let a = &info["accelerator"];
+    assert_ne!(
+        a["gpu"].is_null(),
+        a["gpu_unavailable_because"].is_null(),
+        "{a}"
+    );
+    drop(s.stdin);
+    assert!(s.child.wait().unwrap().success());
+}
+
 #[test]
 fn print_config() {
     let dir = std::env::temp_dir().join("my scans");
