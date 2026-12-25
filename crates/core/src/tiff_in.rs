@@ -277,7 +277,7 @@ impl<R: Read + Seek> TiffFile<R> {
     /// The first number of the value of a tag, of any type.
     fn real(&mut self, e: &Entry) -> Option<f64> {
         let v = self.value(e).ok()?;
-        let quotient = |n: f64, d: f64| (d != 0.0).then(|| n / d);
+        let quotient = |n: f64, d: f64| (d != 0.0).then_some(n / d);
         match e.kind {
             5 => {
                 let (n, d) = (v.get(..4)?, v.get(4..8)?);
