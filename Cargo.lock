@@ -4342,8 +4342,11 @@ dependencies = [
  "env_logger",
  "log",
  "scantailor-core",
+ "semver",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
+ "winreg",
 ]
 
 [[package]]

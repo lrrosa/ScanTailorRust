@@ -5,12 +5,14 @@
 //! Clients start the server with every session and leave it running, used or not. So it opens
 //! the GPU when a tool needs it, and gives its memory back after [`IDLE`] without a tool call.
 
+mod installed;
 mod prompts;
 mod server;
 mod tools;
 
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -55,6 +57,10 @@ Options:
   --print-config          Print the commands that register this server, with the other
                           options given, in Claude Code and Codex, and its entry for the
                           configuration files of Claude Desktop, Codex and other clients
+  --prefer-installed      Let the server of the ScanTailor Rust installed on this computer
+                          (by its Windows installer, or in an Applications folder of
+                          macOS) serve instead, with the other options given, when it is
+                          newer than this one: for the Claude Desktop extension
   -h, --help              Print this help
   -V, --version           Print the version
 
@@ -209,6 +215,8 @@ fn parse_args() -> Result<Option<Config>> {
             "--print-config" => print_config = true,
             "--register" => register.push(Client::parse(&value()?)?),
             "--unregister" => unregister.push(Client::parse(&value()?)?),
+            // `main` has seen to it; a server registered with it needs it again.
+            installed::OPTION => cfg.server_args.push(key),
             "-v" | "--verbose" => cfg.verbose += 1,
             "-vv" => cfg.verbose += 2,
             other => bail!("unknown argument {other:?} (see --help)"),
@@ -443,6 +451,12 @@ fn init_logging(verbose: u8) {
 }
 
 fn main() -> ExitCode {
+    let given = std::env::args_os().skip(1);
+    let (prefer_installed, others): (Vec<OsString>, Vec<OsString>) =
+        given.partition(|arg| arg == installed::OPTION);
+    if !prefer_installed.is_empty() {
+        installed::serve_instead(&others);
+    }
     let cfg = match parse_args() {
         Ok(Some(cfg)) => cfg,
         Ok(None) => return ExitCode::SUCCESS,

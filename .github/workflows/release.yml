@@ -124,6 +124,10 @@ jobs:
           if ($p.ExitCode) { Get-Content $log; throw "setup failed with code $($p.ExitCode)" }
           & "$dir\scantailor-cli.exe" --version
           & "$dir\scantailor-mcp.exe" --version
+          # The Claude Desktop extension finds the application, whose server serves instead of its
+          # own when it is newer (crates/mcp/src/installed.rs): here it is of the same version.
+          $found = (& build\mcpb\server\scantailor-mcp.exe --prefer-installed --version 2>&1) -join "`n"
+          if ($found -notlike "*the installed $env:VERSION is not newer: $dir\scantailor-mcp.exe*") { throw "the extension did not find the application: $found" }
           if (-not (Test-Path "$dir\scantailor-gui.exe")) { throw 'scantailor-gui.exe was not installed' }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ScanTailor Rust.lnk")) { throw 'no Start menu shortcut' }
           if ((Get-UserPath) -notcontains $dir) { throw "$dir was not added to the PATH" }
@@ -282,6 +286,17 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           codesign --force --sign - "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
+
+          # The Claude Desktop extension finds the application in the Applications folder of the
+          # user, here a link in a home folder made for it. Its server serves instead of that of
+          # the extension when it is newer (crates/mcp/src/installed.rs): here it is of the same
+          # version.
+          mkdir -p build/home
+          ln -s "$PWD/build/dmg" build/home/Applications
+          HOME="$PWD/build/home" build/mcpb/server/scantailor-mcp --prefer-installed --version > build/found.txt 2>&1
+          cat build/found.txt
+          grep -F "the installed $VERSION is not newer: $PWD/build/home/Applications/ScanTailor Rust.app/" build/found.txt
+
           ln -s /Applications build/dmg/Applications
 
           dmg=dist/ScanTailorRust-$VERSION-macos-universal.dmg

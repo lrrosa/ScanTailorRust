@@ -349,6 +349,9 @@ unsaved changes):
   (the MCP server of an agent, say);
 - the macOS application: the application of the new disk image replaces it.
 
+The first and the last also update the MCP server that the [Claude Desktop](#claude-desktop)
+extension runs.
+
 Skip This Version stops offering a version when the application starts. A copy in a folder the
 user cannot write to, and a build from the sources, only open the page of the release: only the
 builds of the release workflow install updates. Debug builds read the list of releases from
@@ -635,7 +638,8 @@ In other clients, or in Claude Desktop without the extension (`claude_desktop_co
 
 Server options: `--accel auto|cpu|gpu`, `-j/--jobs`, `--project <file>` (open at startup),
 `--allow-dir <dir>...` (one or more directories, up to the next option; repeatable), `-v`,
-`--register <client>`, `--unregister <client>` and `--print-config`. Logs go to stderr.
+`--register <client>`, `--unregister <client>`, `--print-config` and `--prefer-installed` (see
+[Claude Desktop](#claude-desktop)). Logs go to stderr.
 
 **`--allow-dir` is recommended**: the tools read images and project files and write output
 files and projects at paths chosen by the agent. With `--allow-dir`, only paths inside the
@@ -656,8 +660,25 @@ Settings > Extensions; choose the folders the server may use (those of the scans
 the pages and PDFs) and enable it. Nothing else needs installing, and the folders can be
 changed later in the extension's settings.
 
+The extension has a server of its own, which Claude Desktop does not update. But when the
+ScanTailor Rust installed on the computer is newer, the extension runs the server that came with
+it, in the same folders: updating the application ([Updates](#updates)) updates the extension
+too, the next time Claude Desktop starts it. The application is looked for where the Windows
+installer put it, or in the Applications folders of macOS (that of the computer and that of the
+user). Without a newer one, or when its server does not start, the extension runs its own. The
+version Claude Desktop shows is always that of the extension; the one that runs is in
+`server_info` and in the log of the extension.
+
+**The extensions of version 0.3.1 and earlier do not do this**: install the `.mcpb` of a newer
+release once more, and from then on the extension follows the application.
+
 `packaging/mcpb` has its manifest: `stage.sh` lays out a bundle for `mcpb pack`, and
-`check.py` tries a packed bundle the way Claude Desktop runs it.
+`check.py` tries a packed bundle the way Claude Desktop runs it. The manifest starts the server
+with `--prefer-installed`; the server of the application gets the other options, from an
+extension that may be much older. So every later version has to accept them, and to begin the
+answer to `--version` with `scantailor-mcp` and the version. Debug builds take the program in
+`SCANTAILOR_INSTALLED_MCP`, when it is set, for the server of the application, to try this with
+nothing installed.
 
 ## GPU
 

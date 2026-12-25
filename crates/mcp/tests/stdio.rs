@@ -20,11 +20,15 @@ struct Session {
 
 impl Session {
     fn start(args: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"))
-            .args(args)
+        let mut command = Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"));
+        Self::of(command.args(args).stderr(Stdio::null()))
+    }
+
+    /// With the server that `command` starts.
+    fn of(command: &mut Command) -> Self {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
             .spawn()
             .expect("start the server");
         let stdin = child.stdin.take().unwrap();
@@ -525,8 +529,8 @@ fn print_config() {
     );
 }
 
-/// The manifest of the MCP bundle (packaging/mcpb) lists the tools of the server, and passes
-/// the folders the user picks to --allow-dir.
+/// The manifest of the MCP bundle (packaging/mcpb) lists the tools of the server, lets the
+/// installed one serve when it is newer, and passes the folders the user picks to --allow-dir.
 #[test]
 fn mcpb_manifest() {
     let path = concat!(
@@ -566,11 +570,170 @@ fn mcpb_manifest() {
     );
     assert_eq!(
         server["mcp_config"]["args"],
-        json!(["--allow-dir", "${user_config.allowed_directories}"])
+        json!([
+            "--prefer-installed",
+            "--allow-dir",
+            "${user_config.allowed_directories}"
+        ])
     );
+    // The installed server may have tools of its own.
+    assert_eq!(manifest["tools_generated"], true);
     let folders = &manifest["user_config"]["allowed_directories"];
     assert_eq!(folders["type"], "directory");
     assert_eq!(folders["multiple"], true);
+}
+
+/// The server as the Claude Desktop extension starts it (src/installed.rs), with a program that
+/// stands in for the server of the installed application: only debug builds take one.
+#[cfg(debug_assertions)]
+mod extension {
+    use std::io::Read;
+    use std::path::Path;
+
+    use super::*;
+
+    const SERVER: &str = env!("CARGO_BIN_EXE_scantailor-mcp");
+    /// Names the program that stands in for the installed server.
+    const INSTALLED: &str = "SCANTAILOR_INSTALLED_MCP";
+
+    fn start(installed: &Path, args: &[&str]) -> Session {
+        Session::of(
+            Command::new(SERVER)
+                .arg("--prefer-installed")
+                .args(args)
+                .env(INSTALLED, installed)
+                .env_remove("RUST_LOG")
+                .stderr(Stdio::piped()),
+        )
+    }
+
+    /// Closes the standard input, as a client that is done. The exit code and the log.
+    fn close(mut s: Session) -> (Option<i32>, String) {
+        drop(s.stdin);
+        let mut log = String::new();
+        let mut stderr = s.child.stderr.take().unwrap();
+        stderr.read_to_string(&mut log).unwrap();
+        (s.child.wait().unwrap().code(), log)
+    }
+
+    /// A program that runs `commands` of the shell, in the new folder `dir`.
+    fn program(dir: &Path, commands: &str) -> PathBuf {
+        let (name, first_line) = if cfg!(windows) {
+            ("mcp.cmd", "@echo off\r\n")
+        } else {
+            ("mcp", "#!/bin/sh\n")
+        };
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, format!("{first_line}{commands}")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path
+    }
+
+    /// Stands in for an installed server: it tells its `version`, or writes its arguments in
+    /// args.txt, has the server under test do the work, and ends with the code 7. That server
+    /// must not find the stand-in again, even if it is told to look for it.
+    fn installed(dir: &Path, version: &str) -> PathBuf {
+        let commands = if cfg!(windows) {
+            format!(
+                "if \"%~1\"==\"--version\" (echo scantailor-mcp {version}& exit /b)\r\n\
+                 echo %*> \"%~dp0args.txt\"\r\n\
+                 set {INSTALLED}=\r\n\
+                 \"{SERVER}\" %*\r\n\
+                 exit /b 7\r\n"
+            )
+        } else {
+            format!(
+                "if [ \"$1\" = --version ]; then echo scantailor-mcp {version}; exit; fi\n\
+                 echo \"$@\" > \"${{0%/*}}/args.txt\"\n\
+                 unset {INSTALLED}\n\
+                 \"{SERVER}\" \"$@\"\n\
+                 exit 7\n"
+            )
+        };
+        program(dir, &commands)
+    }
+
+    fn temp_dir(name: &str) -> TempDir {
+        TempDir(std::env::temp_dir().join(format!("st-{name}-{}", std::process::id())))
+    }
+
+    #[test]
+    fn a_newer_installed_server_serves() {
+        let tmp = temp_dir("newer");
+        let newer = installed(&tmp.0.join("Program Files"), "999.0.0");
+        let (scans, pages) = (tmp.0.join("my scans"), tmp.0.join("pages"));
+        let folders = [scans.to_str().unwrap(), pages.to_str().unwrap()];
+        let mut s = start(
+            &newer,
+            &["--accel", "cpu", "--allow-dir", folders[0], folders[1]],
+        );
+        let (init, _) = s.request("initialize", json!({"protocolVersion": "2025-06-18"}));
+        assert_eq!(init["result"]["serverInfo"]["name"], "scantailor-mcp");
+        // It got the folders, and works on both messages and answers.
+        for (folder, allowed) in [(&scans, true), (&pages, true), (&tmp.0, false)] {
+            let file = folder.join("book.json");
+            let (content, is_error) = s.call("open_project", json!({"path": file}));
+            let text = content[0]["text"].as_str().unwrap();
+            assert!(is_error && text.contains("outside") != allowed, "{text}");
+        }
+        let (code, log) = close(s);
+        assert_eq!(code, Some(7), "{log}");
+        assert!(log.contains("the installed 999.0.0 serves"), "{log}");
+        assert_eq!(log.matches("ready on stdio").count(), 1, "{log}");
+        let args = std::fs::read_to_string(newer.with_file_name("args.txt")).unwrap();
+        assert!(args.starts_with("--accel cpu --allow-dir "), "{args}");
+        assert!(!args.contains("--prefer-installed"), "{args}");
+    }
+
+    #[test]
+    fn the_extension_serves_itself_otherwise() {
+        let tmp = temp_dir("otherwise");
+        let dir = |name: &str| tmp.0.join(name);
+        let older = installed(&dir("older"), "0.0.1");
+        let not_a_program = dir("older").join(if cfg!(windows) { "text.exe" } else { "text" });
+        std::fs::write(&not_a_program, "not a program").unwrap();
+        for (installed, why) in [
+            (dir("nothing").join("mcp"), "is not installed"),
+            (older.clone(), "the installed 0.0.1 is not newer"),
+            // The same version.
+            (PathBuf::from(SERVER), "is not newer"),
+            (not_a_program, "does not start"),
+            (program(&dir("fails"), "exit 3\n"), "does not start: exit"),
+            (
+                program(&dir("other"), "echo 999.0.0\n"),
+                "does not start: unexpected answer",
+            ),
+        ] {
+            let mut s = start(&installed, &["--accel", "cpu"]);
+            let (init, _) = s.request("initialize", json!({}));
+            let version = env!("CARGO_PKG_VERSION");
+            assert_eq!(init["result"]["serverInfo"]["version"], version);
+            let (code, log) = close(s);
+            assert_eq!(code, Some(0), "{log}");
+            assert!(log.contains(why), "{why}: {log}");
+            assert!(log.contains(&format!("this {version} serves")), "{log}");
+        }
+        assert!(!older.with_file_name("args.txt").exists());
+    }
+
+    /// On Windows the installed server is a second process, and a client may end the one it
+    /// started, without closing the standard input.
+    #[cfg(windows)]
+    #[test]
+    fn the_installed_server_ends_with_the_extension() {
+        let tmp = temp_dir("ends");
+        let mut s = start(&installed(&tmp.0, "999.0.0"), &["--accel", "cpu"]);
+        s.request("initialize", json!({}));
+        s.child.kill().unwrap();
+        // The standard output closes when the last process that has it ends.
+        let end = s.rx.recv_timeout(Duration::from_secs(30));
+        assert_eq!(end, Err(mpsc::RecvTimeoutError::Disconnected));
+    }
 }
 
 /// `--register` runs the command line of the client: here a stand-in that writes down what it

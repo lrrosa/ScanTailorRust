@@ -1,6 +1,7 @@
 """Checks an MCP bundle (.mcpb) of scantailor-mcp the way Claude Desktop uses it: the files in
 it, its manifest, and the server started with the command and arguments of the manifest, with
-two folders picked by the user.
+two folders picked by the user. That may start the server of a newer ScanTailor Rust installed on
+this computer (crates/mcp/src/installed.rs), so the server of the bundle is tried by itself first.
 
     python3 packaging/mcpb/check.py <bundle.mcpb>
 """
@@ -16,6 +17,18 @@ import zipfile
 from pathlib import Path
 
 FOLDERS = "${user_config.allowed_directories}"
+PREFER_INSTALLED = "--prefer-installed"
+# Stands in for the server of an application newer than any other: it gives back its arguments and
+# its input.
+NEWER_SERVER = """#!/bin/sh
+if [ "$1" = --version ]; then
+  echo scantailor-mcp 999.0.0
+  exit
+fi
+printf '%s\\n' "$@"
+cat
+exit 7
+"""
 
 
 def fail(message):
@@ -116,30 +129,62 @@ def check(tmp):
         command += [str(f) for f in folders] if arg == FOLDERS else [arg.replace("${__dirname}", str(root))]
     if Path(command[0]).resolve() != (root / entry).resolve():
         fail(f"the command {config['command']} is not the entry point {entry}")
+    if PREFER_INSTALLED not in command:
+        fail(f"the server is started without {PREFER_INSTALLED}: {config['args']}")
 
-    s = Server(command)
-    init = s.request(
-        "initialize",
-        {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}},
-    )
-    if init["serverInfo"]["version"] != manifest["version"]:
-        fail(f"the server is version {init['serverInfo']['version']}, the manifest {manifest['version']}")
+    s = Server([arg for arg in command if arg != PREFER_INSTALLED])
+    version = initialize(s)
+    if version != manifest["version"]:
+        fail(f"the server is version {version}, the manifest {manifest['version']}")
     tools = [t["name"] for t in s.request("tools/list")["tools"]]
     listed = [t["name"] for t in manifest["tools"]]
     if tools != listed:
         fail(f"the manifest lists the tools {listed}, the server has {tools}")
     if manifest.get("prompts_generated") and not s.request("prompts/list")["prompts"]:
         fail("prompts_generated, but the server has no prompts")
-    # Both folders may be used, and nothing else.
+    check_folders(s, folders, tmp)
+    s.close()
+
+    # As Claude Desktop starts it, whichever server that is.
+    s = Server(command)
+    serving = initialize(s)
+    check_folders(s, folders, tmp)
+    s.close()
+    if platforms == ["darwin"]:
+        check_newer_application(command, tmp / "home")
+    print(f"{sys.argv[1]}: {len(names)} files, {len(tools)} tools, server {version} ({serving} serves here): ok")
+
+
+def initialize(server):
+    """The version of the server."""
+    client = {"name": "check", "version": "1"}
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
+    return server.request("initialize", params)["serverInfo"]["version"]
+
+
+def check_folders(server, folders, other):
+    """The server may use the folders, and nothing else."""
     for f in folders:
-        text, is_error = s.call("open_project", {"path": str(f / "book.json")})
+        text, is_error = server.call("open_project", {"path": str(f / "book.json")})
         if not is_error or "outside" in text:
             fail(f"{f} was not allowed: {text}")
-    text, is_error = s.call("open_project", {"path": str(tmp / "book.json")})
+    text, is_error = server.call("open_project", {"path": str(other / "book.json")})
     if not is_error or "outside" not in text:
         fail(f"a file outside the folders was not refused: {text}")
-    s.close()
-    print(f"{sys.argv[1]}: {len(names)} files, {len(tools)} tools, server {init['serverInfo']['version']}: ok")
+
+
+def check_newer_application(command, home):
+    """The server of a newer application, in the Applications folder of the user, takes the place of
+    the one of the bundle."""
+    program = home / "Applications/ScanTailor Rust.app/Contents/MacOS/scantailor-mcp"
+    program.parent.mkdir(parents=True)
+    program.write_text(NEWER_SERVER)
+    program.chmod(0o755)
+    env = {**os.environ, "HOME": str(home)}
+    done = subprocess.run(command, input="a message\n", env=env, capture_output=True, encoding="utf-8", timeout=60)
+    expected = [arg for arg in command[1:] if arg != PREFER_INSTALLED] + ["a message"]
+    if done.stdout.splitlines() != expected or done.returncode != 7:
+        fail(f"a newer application did not serve: code {done.returncode}, {done.stdout!r}, {done.stderr!r}")
 
 
 if __name__ == "__main__":

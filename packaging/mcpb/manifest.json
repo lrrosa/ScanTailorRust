@@ -4,7 +4,7 @@
   "display_name": "ScanTailor Rust",
   "version": "@VERSION@",
   "description": "Clean up scanned book pages: fix the orientation, split two-page spreads, deskew, find the content, add margins, write black-and-white or color pages and a PDF.",
-  "long_description": "The MCP server of [ScanTailor Rust](https://github.com/lrrosa/ScanTailorRust), a Rust port of ScanTailor Universal. Claude can process a scanned book, look at the pages (contact sheets of many pages, previews of a page as it will be written, the analysis drawn over a scan) and correct what the detection got wrong, then write TIFF or PNG pages and one PDF of the book.\n\nIt reads images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files whose pages are images, comic book archives (cbz, cbr, cb7) and ABBYY FineReader 12 and 14 projects. It only reads and writes files inside the folders you choose.\n\nThe prompts *Process a scanned book*, *Review and correct pages* and *Tune the output* walk Claude through a whole job.",
+  "long_description": "The MCP server of [ScanTailor Rust](https://github.com/lrrosa/ScanTailorRust), a Rust port of ScanTailor Universal. Claude can process a scanned book, look at the pages (contact sheets of many pages, previews of a page as it will be written, the analysis drawn over a scan) and correct what the detection got wrong, then write TIFF or PNG pages and one PDF of the book.\n\nIt reads images (TIFF, PNG, JPEG, BMP, ...), multi-page TIFFs, PDF files whose pages are images, comic book archives (cbz, cbr, cb7) and ABBYY FineReader 12 and 14 projects. It only reads and writes files inside the folders you choose.\n\nThe prompts *Process a scanned book*, *Review and correct pages* and *Tune the output* walk Claude through a whole job.\n\nWhen the ScanTailor Rust installed on this computer is newer than this extension, the extension runs the server that came with it. So updating the application is enough: the extension follows it, although the version shown here stays the same.",
   "author": {
     "name": "ScanTailor Rust contributors",
     "url": "https://github.com/lrrosa/ScanTailorRust"
@@ -22,7 +22,7 @@
     "entry_point": "server/scantailor-mcp@EXE@",
     "mcp_config": {
       "command": "${__dirname}/server/scantailor-mcp@EXE@",
-      "args": ["--allow-dir", "${user_config.allowed_directories}"]
+      "args": ["--prefer-installed", "--allow-dir", "${user_config.allowed_directories}"]
     }
   },
   "tools": [
@@ -44,6 +44,7 @@
     { "name": "process", "description": "Write the output files of the pages." },
     { "name": "export_pdf", "description": "Put the written pages in one PDF, in the order of the book." }
   ],
+  "tools_generated": true,
   "prompts_generated": true,
   "keywords": ["scan", "scanner", "book", "pages", "pdf", "deskew", "binarization", "scantailor", "finereader"],
   "license": "GPL-3.0-or-later",
