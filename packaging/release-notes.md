@@ -1,31 +1,14 @@
-This version corrects errors, some of which could cut off part of a page or replace a scan. Update if you process magazines, or write the pages in the folder of the scans.
+This version is for those who use ScanTailor Rust from Claude or another MCP client: the server takes next to no memory while nobody uses it, and the Claude Desktop extension follows the application. The application and the command line work as in 0.3.1.
 
-## What's new in 0.3.1
+## What's new in 0.3.2
 
-- **Split pages**: the outer column of a magazine page, or part of a photograph or of a title, could be cut off as a piece of the next page. A strip is now cut off only when it looks like one: of 358 scans of single pages that 0.3.0 cut, 324 are cut at the same place and 34 stay whole.
-- **Scans are not replaced**: an output page, the exported PDF or a project could be written over a scan of the same name in the same folder. Nothing is written over an input file any more.
-- **Every page has a file of its own**: `a/scan.png`, `b/scan.png` and `b/scan_1.png` gave two files for three pages.
-- **Damaged files**: a damaged image or PDF could end the program, or keep it busy without writing anything. It now costs its own pages only, and the message says why.
-- **Graphics card**: the program ended when the card had no memory left. The processor now takes over.
-- **TIFF**: files with a color palette, fax Group 3 or Huffman, LZMA, or gray of 2 or 4 bits are read, and a thumbnail is not taken for the page.
-- **Transparent images and cropped PDF pages**: transparency is put on white paper instead of black, and a page cropped in a PDF editor is read as it was cropped.
-- **Output files**: a file that cannot be written leaves no `.part` behind, and the pages stay up to date when the folder of the project moves.
-- **Application**: opening a panel no longer changes settings outside its limits. *Apply to all images* keeps the rotation just given, *Thickness* works on mixed pages, and margins that differ change one by one. The application no longer ends when a page is zoomed too far.
-- **Settings**: margins go from 0 to 1000 mm, and extreme threshold settings no longer hang or end the program. A project file with impossible page settings is refused, naming the page; a damaged analysis in it is made again.
-- **Blur**: it is now exact with large windows too, so dewarped pages and pages in Robust, Grain or GrainEM may differ a little from those of 0.3.0.
+- **Memory of the MCP server**: Claude starts a server with every session and leaves it running, used or not. Each one opened the graphics card at its start, and held about 220 MB of memory and 150 MB of the card. It now opens the card when a tool needs it; after two minutes without a call it closes it and drops the last image it read. A server that was never used takes about 2 MB, and one that was used about 80 MB (on Windows, with a GeForce GTX 1650). The project stays open, and the next call that needs the card takes about half a second longer.
+- **Updates of the Claude Desktop extension**: Claude Desktop does not update this extension. When the ScanTailor Rust installed on the computer is newer, the extension now runs the server that came with it, so updating the application is enough. In all other cases it runs its own, as before.
 
-### Projects you already have
+### After updating
 
-They keep the splits that the earlier version found. To find them again, and write only the pages that change:
-
-- in the application, in *Split Pages*, set *Find the cut* to *At lines* and back to *In the whitespace*, then use *Tools > Write Changed Pages*;
-- or in the command line:
-
-  ```sh
-  scantailor-cli --project=book.json --start-filter=2 --only-changed --output-project=book.json
-  ```
-
-Splits set by hand stay as they are. If the left edge of a page changes, look again at the content box and the zones set by hand on it: they are measured from that edge.
+- Servers that are running stay as they are until their session ends: start Claude again to have the new one.
+- If you use the **Claude Desktop extension**, install the `.mcpb` of this version once more: the extensions of 0.3.1 and earlier do not follow the application. From then on this one does, when the application was installed with the Windows installer or is in an *Applications* folder of macOS. Claude Desktop goes on showing the version of the extension; the one that runs is in `server_info`.
 
 ## Downloads
 
