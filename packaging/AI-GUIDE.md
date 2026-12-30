@@ -23,7 +23,7 @@ path and the name of the application you run in:
 | Application | Command |
 |---|---|
 | Claude Code | `scantailor-mcp --register claude` |
-| Claude Desktop | `scantailor-mcp --register claude-desktop` (Claude opens; the user accepts the extension and chooses its folders) |
+| Claude Desktop | `scantailor-mcp --register claude-desktop` (Claude opens; the user accepts the extension, chooses its folders and turns it on: see below) |
 | Codex | `scantailor-mcp --register codex` |
 | VS Code (GitHub Copilot) | `scantailor-mcp --register vscode` |
 | Cursor | `scantailor-mcp --register cursor` |
@@ -37,6 +37,9 @@ path and the name of the application you run in:
   example `scantailor-mcp --register codex --allow-dir D:\scans --allow-dir D:\books`. The server
   then reads and writes files nowhere else. Ask the user which folders. Registering again
   replaces the folders.
+- Claude Desktop installs the extension **turned off**, because it needs its folders first. After
+  choosing them, the user has to turn it on in Settings > Extensions > ScanTailor Rust. If the
+  tools do not appear there, check this first.
 - The tools appear in a **new session**: tell the user to start one, or to restart the
   application.
 - For any other MCP client, `scantailor-mcp --print-config` prints the entry of its configuration
