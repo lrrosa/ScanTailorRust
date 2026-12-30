@@ -21,7 +21,7 @@ ready to run:
 
 | Download | |
 |---|---|
-| `…-windows-x64-setup.exe` | Windows 10 and 11: installer, for all users or for the current user only. It adds ScanTailor Rust to the Start menu, can add `scantailor-cli` and `scantailor-mcp` to the `PATH`, and can register the MCP server in Claude Code and in OpenAI Codex (when they are installed) |
+| `…-windows-x64-setup.exe` | Windows 10 and 11: installer, for all users or for the current user only. It adds ScanTailor Rust to the Start menu, can add `scantailor-cli` and `scantailor-mcp` to the `PATH`, and can set up the AI applications it finds on the computer (Claude Desktop, Claude Code, Codex, VS Code, Cursor, LM Studio, Gemini CLI) to use it: see [MCP server](#mcp-server) |
 | `…-windows-x64.zip` | Windows, portable |
 | `…-macos-universal.dmg` | macOS 11 or newer, Apple silicon and Intel: the application, with `scantailor-cli` and `scantailor-mcp` in `ScanTailor Rust.app/Contents/MacOS/` |
 | `…-macos-universal.tar.gz` | macOS, the programs without the application |
@@ -602,11 +602,27 @@ several at once. So it opens the [GPU](#gpu) only when a tool needs it, and afte
 without a tool call it closes it and drops the last image it read. The project stays open, and
 the next call that needs the GPU opens it again, in about half a second.
 
-Register it as a stdio server. `scantailor-mcp --register claude` (Claude Code, for all your
-projects) or `--register codex` (OpenAI Codex) does it, with the path of the program and the
-other options given, by running the client's own command (`claude mcp add`, `codex mcp add`);
-`--unregister` takes it out again. The Windows installer offers both. `scantailor-mcp
---print-config` prints those commands, and the entries for the configuration files of other
+The Windows installer offers to register the server in the AI applications it finds on the
+computer (an update made by the application itself does not ask: it keeps the choices of
+before). It can be done at any time, on every system, with `scantailor-mcp --register
+<application>`, which uses the path of the program and the other options given:
+
+| Application | `--register` | |
+|---|---|---|
+| Claude Code | `claude` | For all your projects, with `claude mcp add` |
+| Claude Desktop | `claude-desktop` | Claude opens and asks to install an [extension](#claude-desktop) (Windows, macOS) |
+| Codex | `codex` | With `codex mcp add`: the command line or the application |
+| VS Code (GitHub Copilot) | `vscode` | In `mcp.json` of the user's settings (default profile) |
+| Cursor | `cursor` | In `~/.cursor/mcp.json` |
+| LM Studio | `lmstudio` | In `~/.lmstudio/mcp.json` |
+| Gemini CLI | `gemini` | In `~/.gemini/settings.json` |
+
+It replaces an earlier registration, or, with `--keep-registered`, leaves one of the same program
+as it is, with its options, as the installer does. The rest of a configuration file stays as it
+was; a file with comments is not changed, and the entry to add is printed. `--unregister
+<application>` takes the server out again, as uninstalling does (the extension of Claude Desktop is
+removed in its settings). The tools appear in the next session of the application.
+`scantailor-mcp --print-config` prints all this for the options given, and the entry for other
 clients:
 
 ```sh
@@ -638,13 +654,18 @@ In other clients, or in Claude Desktop without the extension (`claude_desktop_co
 
 Server options: `--accel auto|cpu|gpu`, `-j/--jobs`, `--project <file>` (open at startup),
 `--allow-dir <dir>...` (one or more directories, up to the next option; repeatable), `-v`,
-`--register <client>`, `--unregister <client>`, `--print-config` and `--prefer-installed` (see
-[Claude Desktop](#claude-desktop)). Logs go to stderr.
+`--register <client>`, `--keep-registered`, `--unregister <client>`, `--print-config`,
+`--extension <file>` and `--prefer-installed` (for both, see [Claude Desktop](#claude-desktop)).
+Logs go to stderr.
 
 **`--allow-dir` is recommended**: the tools read images and project files and write output
 files and projects at paths chosen by the agent. With `--allow-dir`, only paths inside the
 given directories are accepted. The check is on the path as written (`.` and `..` resolved),
 not on where symbolic links point.
+
+The server tells the agent how to use it when they connect. For an agent that is not connected
+yet, [`AI-GUIDE.md`](packaging/AI-GUIDE.md), in the folder of the programs, explains how to connect
+and how to process a book: give it that file.
 
 A typical session: `new_project` → `analyze` → `preview_sheet`, `list_pages`,
 `preview_analysis` and `preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
@@ -653,12 +674,19 @@ correct → `process` → `export_pdf` → `save_project`. Pages are named by th
 
 ### Claude Desktop
 
-The releases have the server as an extension of Claude Desktop (an
-[MCP bundle](https://github.com/modelcontextprotocol/mcpb)): `…-windows-x64.mcpb` for Windows,
-`…-macos-universal.mcpb` for macOS. Open the file with Claude Desktop, or install it in
-Settings > Extensions; choose the folders the server may use (those of the scans and those for
-the pages and PDFs) and enable it. Nothing else needs installing, and the folders can be
-changed later in the extension's settings.
+Claude Desktop runs the server as an extension (an
+[MCP bundle](https://github.com/modelcontextprotocol/mcpb)). With ScanTailor Rust installed, choose
+Claude Desktop in the Windows installer, or run `scantailor-mcp --register claude-desktop`: the
+server writes the extension from itself, and Claude opens to install it. Choose the folders it may
+use (those of the scans and those for the pages and PDFs) and enable it; they can be changed later
+in the extension's settings.
+
+Without ScanTailor Rust, take the extension from the
+[releases](https://github.com/lrrosa/ScanTailorRust/releases): `…-windows-x64.mcpb` for Windows,
+`…-macos-universal.mcpb` for macOS. It is a download of its own, not in the installation folder;
+nothing else needs installing. Install it in Settings > Extensions of Claude Desktop (opening the
+file does it only where Windows or macOS opens `.mcpb` files with Claude). `scantailor-mcp
+--extension <file.mcpb>` writes the same extension.
 
 The extension has a server of its own, which Claude Desktop does not update. But when the
 ScanTailor Rust installed on the computer is newer, the extension runs the server that came with
@@ -672,7 +700,8 @@ version Claude Desktop shows is always that of the extension; the one that runs 
 **The extensions of version 0.3.1 and earlier do not do this**: install the `.mcpb` of a newer
 release once more, and from then on the extension follows the application.
 
-`packaging/mcpb` has its manifest: `stage.sh` lays out a bundle for `mcpb pack`, and
+`packaging/mcpb` has its manifest, also for the extension that the server writes
+(`crates/mcp/src/extension.rs`): `stage.sh` lays out a bundle for `mcpb pack`, and
 `check.py` tries a packed bundle the way Claude Desktop runs it. The manifest starts the server
 with `--prefer-installed`; the server of the application gets the other options, from an
 extension that may be much older. So every later version has to accept them, and to begin the

@@ -348,12 +348,20 @@ mod tests {
         const VERBS: &[&str] = &[
             "new_", "open_", "save_", "get_", "set_", "list_", "preview_", "export_",
         ];
-        for p in PROMPTS {
-            let text = (p.text)(&Arguments(Map::new()));
+        // The guide that comes with the programs names them too.
+        let guide = include_str!("../../../packaging/AI-GUIDE.md");
+        let texts = PROMPTS
+            .iter()
+            .map(|p| (p.name, (p.text)(&Arguments(Map::new()))))
+            .chain([("AI-GUIDE.md", guide.to_string())]);
+        for (name, text) in texts {
             let words = text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
             for w in words.filter(|w| VERBS.iter().any(|v| w.starts_with(v))) {
-                assert!(tools::find(w).is_some(), "{}: no tool {w}", p.name);
+                assert!(tools::find(w).is_some(), "{name}: no tool {w}");
             }
+        }
+        for p in PROMPTS {
+            assert!(guide.contains(p.name), "AI-GUIDE.md: no {}", p.name);
         }
         assert!(tools::INSTRUCTIONS.contains("process_book"));
     }

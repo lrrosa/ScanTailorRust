@@ -85,7 +85,7 @@ jobs:
         run: |
           $name = "ScanTailorRust-$env:VERSION-windows-x64"
           New-Item -ItemType Directory -Force dist, "build\$name" | Out-Null
-          Copy-Item target\release\scantailor-gui.exe, target\release\scantailor-cli.exe, target\release\scantailor-mcp.exe, NOTICE-ScanTailor.txt, README.md "build\$name"
+          Copy-Item target\release\scantailor-gui.exe, target\release\scantailor-cli.exe, target\release\scantailor-mcp.exe, NOTICE-ScanTailor.txt, README.md, packaging\AI-GUIDE.md "build\$name"
           Copy-Item LICENSE "build\$name\LICENSE.txt"
           Compress-Archive -Path "build\$name" -DestinationPath "dist\$name.zip"
 
@@ -96,6 +96,9 @@ jobs:
           bash packaging/mcpb/stage.sh "$VERSION" win32 target/release/scantailor-mcp.exe build/mcpb
           npx --yes "$MCPB" pack build/mcpb "$bundle"
           python packaging/mcpb/check.py "$bundle"
+          # The one that the server writes itself, for the installer (crates/mcp/src/extension.rs).
+          target/release/scantailor-mcp.exe --extension build/own.mcpb
+          python packaging/mcpb/check.py build/own.mcpb
 
       - name: Installer
         run: |
@@ -119,8 +122,20 @@ jobs:
           $env:PATH = "$stub;$env:PATH"
           function Get-Calls { @(Get-Content "$stub\calls.txt" -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() }) }
           $mcpKey = 'HKCU:\Software\ScanTailor Rust'
+          # A stand-in for Claude Desktop, that writes down the file it is given, and the settings
+          # of LM Studio: the setup only offers the applications it finds (HasClient).
+          $desktop = "$env:LOCALAPPDATA\Microsoft\WindowsApps\claude-desktop.exe"
+          $opened = Join-Path $env:RUNNER_TEMP 'opened.txt'
+          $source = "class P { static void Main(string[] a) { System.IO.File.WriteAllLines(@`"$opened`", a); } }"
+          Set-Content "$env:RUNNER_TEMP\desktop.cs" $source
+          New-Item -ItemType Directory -Force (Split-Path $desktop) | Out-Null
+          powershell.exe -NoProfile -Command "Add-Type -TypeDefinition (Get-Content -Raw '$env:RUNNER_TEMP\desktop.cs') -OutputAssembly '$desktop' -OutputType WindowsApplication"
+          $lmStudio = "$env:USERPROFILE\.lmstudio\mcp.json"
+          New-Item -ItemType Directory -Force (Split-Path $lmStudio) | Out-Null
+          Set-Content $lmStudio '{"mcpServers": {"other": {"command": "other"}}}'
+          function Get-LmStudio { (Get-Content -Raw $lmStudio | ConvertFrom-Json -AsHashtable).mcpServers }
 
-          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath,registerclaude', "/DIR=`"$dir`"", "/LOG=`"$log`""
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/TASKS=addtopath,registerclaude,registerclaudedesktop,registerlmstudio', "/DIR=`"$dir`"", "/LOG=`"$log`""
           if ($p.ExitCode) { Get-Content $log; throw "setup failed with code $($p.ExitCode)" }
           & "$dir\scantailor-cli.exe" --version
           & "$dir\scantailor-mcp.exe" --version
@@ -134,6 +149,16 @@ jobs:
           if (Select-String -Path $log -SimpleMatch '-- Run entry --' -Quiet) { throw 'the installation started a program' }
           if (-not (Get-Calls | Where-Object { $_ -like 'mcp add --scope user scantailor -- *' })) { Get-Content $log; throw "the MCP server was not registered: $(Get-Calls)" }
           if ((Get-ItemProperty "$mcpKey\Mcp" -ErrorAction SilentlyContinue).claude -ne 1) { throw 'the registration of the MCP server was not recorded' }
+          if (-not (Test-Path "$dir\AI-GUIDE.md")) { throw 'AI-GUIDE.md was not installed' }
+          if ((Get-LmStudio).scantailor.command -ne "$dir\scantailor-mcp.exe") { throw "the MCP server is not in LM Studio: $(Get-Content -Raw $lmStudio)" }
+          # The setup does not wait for Claude Desktop.
+          for ($i = 0; $i -lt 30 -and -not (Test-Path $opened); $i++) { Start-Sleep 1 }
+          if ((Get-Content $opened -ErrorAction SilentlyContinue) -notlike '*.mcpb') { Get-Content $log; throw 'Claude Desktop did not open the extension' }
+          Remove-Item $opened
+          # The user lets the server use one folder only: an update leaves that.
+          $config = Get-Content -Raw $lmStudio | ConvertFrom-Json -AsHashtable
+          $config.mcpServers.scantailor.args = @('--allow-dir', 'D:\scans')
+          $config | ConvertTo-Json -Depth 9 | Set-Content $lmStudio
 
           # An update as the application runs it (crates/gui/src/update.rs): the same folder, the
           # PATH as it was, and the application started again. Meanwhile the MCP server runs, as
@@ -157,6 +182,8 @@ jobs:
           if (-not (Select-String -Path $updateLog -SimpleMatch '-- Run entry --' -Quiet)) { Get-Content $updateLog; throw 'the update did not start scantailor-gui again' }
           if ($mcp.HasExited) { Get-Content $updateLog; throw 'the update closed the MCP server' }
           if (-not (Test-Path "$dir\scantailor-mcp.exe.update-old")) { Get-Content $updateLog; throw 'the running MCP server was not renamed aside' }
+          if ((Get-LmStudio).scantailor.args -notcontains 'D:\scans') { throw "the update changed the registration in LM Studio: $(Get-Content -Raw $lmStudio)" }
+          if (Test-Path $opened) { throw 'the update opened Claude Desktop' }
           $mcp.Kill()
           $mcp.WaitForExit()
           # Without OpenGL it waits in a message box.
@@ -171,6 +198,7 @@ jobs:
           if (Test-Path "$dir\*.update-old*") { throw "the uninstaller left $((Get-Item "$dir\*.update-old*").Name)" }
           if ((Get-UserPath) -contains $dir) { throw "$dir was not removed from the PATH" }
           if ((Get-Calls)[-1] -ne 'mcp remove --scope user scantailor') { throw "the MCP server was not taken out of Claude Code: $(Get-Calls)" }
+          if ((Get-LmStudio).Keys -join ',' -ne 'other') { throw "the uninstaller left LM Studio with: $(Get-Content -Raw $lmStudio)" }
           if (Test-Path $mcpKey) { throw "$mcpKey was left behind" }
 
       - uses: actions/upload-artifact@v7
@@ -211,7 +239,7 @@ jobs:
         run: |
           name=ScanTailorRust-$VERSION-linux-x86_64
           mkdir -p dist build/$name
-          cp target/release/scantailor-{gui,cli,mcp} LICENSE NOTICE-ScanTailor.txt README.md build/$name/
+          cp target/release/scantailor-{gui,cli,mcp} LICENSE NOTICE-ScanTailor.txt README.md packaging/AI-GUIDE.md build/$name/
           tar -C build -czf dist/$name.tar.gz $name
 
       - uses: actions/upload-artifact@v7
@@ -262,7 +290,7 @@ jobs:
         run: |
           name=ScanTailorRust-$VERSION-macos-universal
           mkdir -p dist build/$name
-          cp build/universal/* LICENSE NOTICE-ScanTailor.txt README.md build/$name/
+          cp build/universal/* LICENSE NOTICE-ScanTailor.txt README.md packaging/AI-GUIDE.md build/$name/
           tar -C build -czf dist/$name.tar.gz $name
 
       - name: Claude Desktop extension
@@ -272,13 +300,16 @@ jobs:
           bash packaging/mcpb/stage.sh "$VERSION" darwin build/universal/scantailor-mcp build/mcpb
           npx --yes "$MCPB" pack build/mcpb "$bundle"
           python3 packaging/mcpb/check.py "$bundle"
+          # The one that the server writes itself (crates/mcp/src/extension.rs).
+          build/universal/scantailor-mcp --extension build/own.mcpb
+          python3 packaging/mcpb/check.py build/own.mcpb
 
       - name: Application and disk image
         run: |
           app="build/dmg/ScanTailor Rust.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp build/universal/* "$app/Contents/MacOS/"
-          cp LICENSE NOTICE-ScanTailor.txt packaging/icons/scantailor-rust.icns "$app/Contents/Resources/"
+          cp LICENSE NOTICE-ScanTailor.txt packaging/AI-GUIDE.md packaging/icons/scantailor-rust.icns "$app/Contents/Resources/"
           # The icon, as macOS reads it.
           iconutil --convert iconset --output build/icon.iconset packaging/icons/scantailor-rust.icns
           ls build/icon.iconset

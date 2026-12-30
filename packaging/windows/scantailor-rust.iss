@@ -23,6 +23,14 @@
 ; Registry keys of the installation (under HKLM or HKCU).
 #define AppKey "Software\" + AppName
 #define McpKey AppKey + "\Mcp"
+; The AI applications that HasClient looks for, a bit each.
+#define HasClaudeDesktop 1
+#define HasClaude 2
+#define HasCodex 4
+#define HasVsCode 8
+#define HasCursor 16
+#define HasLmStudio 32
+#define HasGemini 64
 
 [Setup]
 ; Identifies the application for upgrades and the uninstaller: never change it.
@@ -62,23 +70,29 @@ english.CommandLine=Command line:
 english.AddToPath=Add the command-line programs (scantailor-cli, scantailor-mcp) to the PATH
 brazilianportuguese.CommandLine=Linha de comando:
 brazilianportuguese.AddToPath=Adicionar os programas de linha de comando (scantailor-cli, scantailor-mcp) ao PATH
-english.Mcp=MCP server (scantailor-mcp), for AI agents:
-english.RegisterClaude=Register it in Claude Code (claude mcp add)
-english.RegisterCodex=Register it in Codex (codex mcp add)
-english.RegisterFailed=The MCP server could not be registered in %1 (is it installed?). You can do it later with:%n%n"%2" --register %3
+english.Mcp=Let the AI applications of this computer use ScanTailor Rust (MCP server):
+english.RegisterClaudeDesktop=Claude Desktop (at the end, Claude opens to install the extension)
+english.RegisterFailed=The MCP server could not be registered in %1. You can try again later with:%n%n"%2" --register %3
 english.UnregisterFailed=The MCP server could not be removed from %1 for this account. If it was registered for another account, remove it there with:%n%n%2
-brazilianportuguese.Mcp=Servidor MCP (scantailor-mcp), para agentes de IA:
-brazilianportuguese.RegisterClaude=Registrar no Claude Code (claude mcp add)
-brazilianportuguese.RegisterCodex=Registrar no Codex (codex mcp add)
-brazilianportuguese.RegisterFailed=Falha ao registrar o servidor MCP no %1: confira se ele foi instalado. Para registrar depois, use:%n%n"%2" --register %3
+english.UnregisterFileFailed=The MCP server could not be removed from %1 for this account. If it was registered for another account, take "scantailor" out of this file there:%n%n%2
+brazilianportuguese.Mcp=Permitir que as IAs deste computador usem o ScanTailor Rust (servidor MCP):
+brazilianportuguese.RegisterClaudeDesktop=Claude Desktop (no fim, o Claude abre para instalar a extensão)
+brazilianportuguese.RegisterFailed=Falha ao registrar o servidor MCP no %1. Para tentar de novo depois, use:%n%n"%2" --register %3
 brazilianportuguese.UnregisterFailed=Falha ao remover o servidor MCP do %1 nesta conta. Se ele foi registrado em outra conta, remova-o nela com:%n%n%2
+brazilianportuguese.UnregisterFileFailed=Falha ao remover o servidor MCP do %1 nesta conta. Se ele foi registrado em outra conta, tire nela "scantailor" deste arquivo:%n%n%2
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:CommandLine}"; Flags: unchecked
-; See RegisterMcp below; the uninstaller takes the registration out again (UnregisterMcp).
-Name: "registerclaude"; Description: "{cm:RegisterClaude}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked
-Name: "registercodex"; Description: "{cm:RegisterCodex}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked
+; Only the applications found on this computer are offered (HasClient). See RegisterMcp below; the
+; uninstaller takes the registrations out again (UnregisterMcp).
+Name: "registerclaudedesktop"; Description: "{cm:RegisterClaudeDesktop}"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasClaudeDesktop})
+Name: "registerclaude"; Description: "Claude Code"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasClaude})
+Name: "registercodex"; Description: "Codex (OpenAI)"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasCodex})
+Name: "registervscode"; Description: "VS Code (GitHub Copilot)"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasVsCode})
+Name: "registercursor"; Description: "Cursor"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasCursor})
+Name: "registerlmstudio"; Description: "LM Studio"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasLmStudio})
+Name: "registergemini"; Description: "Gemini CLI"; GroupDescription: "{cm:Mcp}"; Flags: unchecked; Check: HasClient({#HasGemini})
 
 [Files]
 Source: "{#BinDir}\scantailor-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -87,6 +101,7 @@ Source: "{#BinDir}\scantailor-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\NOTICE-ScanTailor.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\AI-GUIDE.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [UninstallDelete]
 ; The programs an update renamed because they were running (see MoveProgramAside below).
@@ -99,10 +114,15 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; The PATH of the user, or of the system for an installation for all users (HKA).
 Root: HKA; Subkey: "{code:EnvironmentKey}"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath('{app}')
-; The clients the MCP server was registered in, for the uninstaller (UnregisterMcp).
-Root: HKA; Subkey: "{#AppKey}"; Flags: uninsdeletekeyifempty; Tasks: registerclaude or registercodex
+; The clients the MCP server was registered in, for the uninstaller (UnregisterMcp). Not Claude
+; Desktop, whose extension has a server of its own.
+Root: HKA; Subkey: "{#AppKey}"; Flags: uninsdeletekeyifempty; Tasks: registerclaude or registercodex or registervscode or registercursor or registerlmstudio or registergemini
 Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "claude"; ValueData: 1; Flags: uninsdeletekey; Tasks: registerclaude
 Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "codex"; ValueData: 1; Flags: uninsdeletekey; Tasks: registercodex
+Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "vscode"; ValueData: 1; Flags: uninsdeletekey; Tasks: registervscode
+Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "cursor"; ValueData: 1; Flags: uninsdeletekey; Tasks: registercursor
+Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "lmstudio"; ValueData: 1; Flags: uninsdeletekey; Tasks: registerlmstudio
+Root: HKA; Subkey: "{#McpKey}"; ValueType: dword; ValueName: "gemini"; ValueData: 1; Flags: uninsdeletekey; Tasks: registergemini
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
@@ -193,16 +213,81 @@ begin
   MoveProgramAside('scantailor-mcp.exe');
 end;
 
-// Registers the MCP server in the client Client (claude or codex), as the user who ran the
-// installer: an installation for all users runs as administrator, maybe of another account.
+var
+  // What HasClient found, once it looked.
+  Clients: Integer;
+  ClientsKnown: Boolean;
+  // The command that looks for them.
+  LookCommand: String;
+  // Whether the tasks were shown already.
+  TasksShown: Boolean;
+
+// Has HasClient tell that Client was found when Condition, the start of a command, is met.
+procedure Look(Condition: String; Client: Integer);
+begin
+  LookCommand := LookCommand + Format(' & (%s set /a "found|=%d" >nul)', [Condition, Client]);
+end;
+
+// Whether an AI application is on this computer: Client is its bit (see the top of this file).
+// They are looked for where scantailor-mcp looks for them (crates/mcp/src/clients.rs). An
+// installation for all users runs as administrator, maybe of another account, and the
+// applications are in the folders of the user who ran it: so the command interpreter looks for
+// them, as that user, and tells what it found in its exit code.
+function HasClient(Client: Integer): Boolean;
+begin
+  if not ClientsKnown then
+  begin
+    ClientsKnown := True;
+    Look('if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\claude-desktop.exe"', {#HasClaudeDesktop});
+    Look('if exist "%LOCALAPPDATA%\AnthropicClaude\claude.exe"', {#HasClaudeDesktop});
+    Look('where /q claude &&', {#HasClaude});
+    Look('if exist "%USERPROFILE%\.local\bin\claude.exe"', {#HasClaude});
+    Look('if exist "%APPDATA%\npm\claude.cmd"', {#HasClaude});
+    Look('where /q codex &&', {#HasCodex});
+    Look('if exist "%APPDATA%\npm\codex.cmd"', {#HasCodex});
+    Look('dir /s /b "%LOCALAPPDATA%\OpenAI\Codex\bin\codex.exe" >nul 2>nul &&', {#HasCodex});
+    Look('if exist "%APPDATA%\Code\User\"', {#HasVsCode});
+    Look('if exist "%USERPROFILE%\.cursor\"', {#HasCursor});
+    Look('if exist "%USERPROFILE%\.lmstudio\"', {#HasLmStudio});
+    Look('if exist "%USERPROFILE%\.gemini\settings.json"', {#HasGemini});
+    if not ExecAsOriginalUser(ExpandConstant('{cmd}'),
+        '/v:on /s /c "set "found=0"' + LookCommand + ' & exit !found!"', '', SW_HIDE,
+        ewWaitUntilTerminated, Clients) or (Clients < 0) or (Clients > 127) then
+    begin
+      Log(Format('Looking for the AI applications failed (%d): all are offered', [Clients]));
+      Clients := 127;
+    end;
+    Log(Format('AI applications found: %d', [Clients]));
+  end;
+  Result := (Clients and Client) <> 0;
+end;
+
+// The tasks chosen in the last installation are chosen again in an upgrade, silent or not. The
+// extension of Claude Desktop is not, unless the command line asks for it: it follows the
+// application by itself (crates/mcp/src/installed.rs), and each update would open Claude. Setup
+// goes through this page in a silent installation too.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID <> wpSelectTasks) or TasksShown then
+    exit;
+  TasksShown := True;
+  if Pos('registerclaudedesktop', Lowercase(ExpandConstant('{param:tasks|}') + ',' +
+      ExpandConstant('{param:mergetasks|}'))) = 0 then
+    WizardSelectTasks('!registerclaudedesktop');
+end;
+
+// Registers the MCP server in the client Client, as scantailor-mcp names it, for the user who
+// ran the installer: an installation for all users runs as administrator, maybe of another
+// account. A registration of this same program stays as it is: the user may have given it
+// options, such as the folders it may use.
 procedure RegisterMcp(Client, Name: String);
 var
   Exe: String;
   ResultCode: Integer;
 begin
   Exe := ExpandConstant('{app}\scantailor-mcp.exe');
-  if not ExecAsOriginalUser(Exe, '--register ' + Client, '', SW_HIDE, ewWaitUntilTerminated,
-      ResultCode) or (ResultCode <> 0) then
+  if not ExecAsOriginalUser(Exe, '--register ' + Client + ' --keep-registered', '', SW_HIDE,
+      ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
   begin
     Log(Format('Registering the MCP server in %s failed (%d)', [Name, ResultCode]));
     if not WizardSilent then
@@ -211,14 +296,26 @@ begin
   end;
 end;
 
+procedure RegisterTask(Client, Name: String);
+begin
+  if WizardIsTaskSelected('register' + Client) then
+    RegisterMcp(Client, Name);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep <> ssPostInstall then
-    exit;
-  if WizardIsTaskSelected('registerclaude') then
-    RegisterMcp('claude', 'Claude Code');
-  if WizardIsTaskSelected('registercodex') then
-    RegisterMcp('codex', 'Codex');
+  if CurStep = ssPostInstall then
+  begin
+    RegisterTask('claude', 'Claude Code');
+    RegisterTask('codex', 'Codex');
+    RegisterTask('vscode', 'VS Code');
+    RegisterTask('cursor', 'Cursor');
+    RegisterTask('lmstudio', 'LM Studio');
+    RegisterTask('gemini', 'Gemini CLI');
+  end;
+  // Claude opens over the other windows: after the last page of the installer.
+  if (CurStep = ssDone) and WizardIsTaskSelected('registerclaudedesktop') then
+    RegisterMcp('claude-desktop', 'Claude Desktop');
 end;
 
 function EnvironmentRoot: Integer;
@@ -247,12 +344,12 @@ begin
   Result := Pos(';' + Uppercase(ExpandConstant(Param)) + ';', ';' + Uppercase(Path) + ';') = 0;
 end;
 
-// Takes the MCP server out of the client Client (claude or codex) when the installation
-// registered it there, with Command telling how to do it by hand. The uninstaller runs as the
-// account that started it, as an administrator for an installation for all users, and Inno
-// Setup cannot run anything as the original user then: when the server was registered for
-// another account, the user is told how to take it out there.
-procedure UnregisterMcp(Client, Name, Command: String);
+// Takes the MCP server out of the client Client when the installation registered it there. The
+// uninstaller runs as the account that started it, as an administrator for an installation for
+// all users, and Inno Setup cannot run anything as the original user then: when the server was
+// registered for another account, Message tells the user to take it out there, with How: a
+// command, or the file to change.
+procedure UnregisterMcp(Client, Name, Message, How: String);
 var
   ResultCode: Integer;
 begin
@@ -263,7 +360,7 @@ begin
     exit;
   Log(Format('Removing the MCP server from %s failed (%d)', [Name, ResultCode]));
   if IsAdminInstallMode and not UninstallSilent then
-    MsgBox(FmtMessage(CustomMessage('UnregisterFailed'), [Name, Command]), mbInformation, MB_OK);
+    MsgBox(FmtMessage(CustomMessage(Message), [Name, How]), mbInformation, MB_OK);
 end;
 
 // Takes the MCP server out of its clients before the files go, and the installation folder out
@@ -275,8 +372,15 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    UnregisterMcp('claude', 'Claude Code', 'claude mcp remove --scope user scantailor');
-    UnregisterMcp('codex', 'Codex', 'codex mcp remove scantailor');
+    UnregisterMcp('claude', 'Claude Code', 'UnregisterFailed',
+      'claude mcp remove --scope user scantailor');
+    UnregisterMcp('codex', 'Codex', 'UnregisterFailed', 'codex mcp remove scantailor');
+    UnregisterMcp('vscode', 'VS Code', 'UnregisterFileFailed', '%APPDATA%\Code\User\mcp.json');
+    UnregisterMcp('cursor', 'Cursor', 'UnregisterFileFailed', '%USERPROFILE%\.cursor\mcp.json');
+    UnregisterMcp('lmstudio', 'LM Studio', 'UnregisterFileFailed',
+      '%USERPROFILE%\.lmstudio\mcp.json');
+    UnregisterMcp('gemini', 'Gemini CLI', 'UnregisterFileFailed',
+      '%USERPROFILE%\.gemini\settings.json');
     exit;
   end;
   if CurUninstallStep <> usPostUninstall then

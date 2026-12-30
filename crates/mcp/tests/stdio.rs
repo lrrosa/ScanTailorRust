@@ -768,6 +768,7 @@ fn register_runs_the_client() {
             .env("HOME", &dir)
             .env("USERPROFILE", &dir)
             .env("APPDATA", &dir)
+            .env("LOCALAPPDATA", &dir)
             .output()
             .unwrap()
     };
@@ -810,5 +811,82 @@ fn register_runs_the_client() {
     );
     let out = run(&["--unregister", "claude"]);
     assert!(out.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The clients that have the server in a JSON file: only that entry of the file changes.
+#[test]
+fn register_in_configuration_files() {
+    let dir = std::env::temp_dir().join(format!("st-clients-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_scantailor-mcp"))
+            .args(args)
+            .env("HOME", &dir)
+            .env("USERPROFILE", &dir)
+            .env("APPDATA", dir.join("settings"))
+            .env("XDG_CONFIG_HOME", dir.join("settings"))
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.success(), text(&out.stdout) + &text(&out.stderr))
+    };
+    let code = if cfg!(target_os = "macos") {
+        "Library/Application Support/Code/User/mcp.json"
+    } else {
+        "settings/Code/User/mcp.json"
+    };
+    for (client, file, key) in [
+        ("vscode", code, "servers"),
+        ("cursor", ".cursor/mcp.json", "mcpServers"),
+        ("lmstudio", ".lmstudio/mcp.json", "mcpServers"),
+        ("gemini", ".gemini/settings.json", "mcpServers"),
+    ] {
+        let file = dir.join(file);
+        let config =
+            || -> Value { serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+        // Without its folder the client is not there: nothing is made for it.
+        let (ok, text) = run(&["--register", client]);
+        assert!(
+            !ok && text.contains("by hand") && text.contains(key),
+            "{text}"
+        );
+        assert!(!file.parent().unwrap().exists());
+
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let (ok, text) = run(&["--register", client]);
+        assert!(ok, "{text}");
+        assert_eq!(config()[key]["scantailor"]["args"], json!([]));
+
+        let mut other = config();
+        other["other"] = json!({"kept": true});
+        std::fs::write(&file, other.to_string()).unwrap();
+        let (ok, text) = run(&["--register", client, "--jobs", "2"]);
+        assert!(ok, "{text}");
+        let registered = config();
+        let server = &registered[key]["scantailor"];
+        let command = server["command"].as_str().unwrap();
+        assert!(command.contains("scantailor-mcp"), "{command}");
+        assert_eq!(server["args"], json!(["--jobs", "2"]));
+        assert_eq!(registered["other"], json!({"kept": true}));
+
+        // The installer leaves the options that the user gave.
+        let (ok, text) = run(&["--register", client, "--keep-registered"]);
+        assert!(ok && text.contains("left as it is"), "{text}");
+        assert_eq!(config(), registered);
+
+        let (ok, text) = run(&["--unregister", client]);
+        assert!(ok, "{text}");
+        assert_eq!(config()[key], json!({}));
+        assert!(!run(&["--unregister", client]).0);
+
+        // Comments would be lost: the file is left alone.
+        let comment = "{\n  // mine\n}\n";
+        std::fs::write(&file, comment).unwrap();
+        let (ok, text) = run(&["--register", client]);
+        assert!(!ok && text.contains("by hand"), "{text}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), comment);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

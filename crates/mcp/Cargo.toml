@@ -17,8 +17,10 @@ base64.workspace = true
 env_logger.workspace = true
 log.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 semver = "1"
+# The Claude Desktop extension (src/extension.rs).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # The installed application (src/installed.rs): where the Windows installer put it, and a server
 # that ends with the process that started it.
