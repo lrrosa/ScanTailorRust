@@ -286,20 +286,25 @@ impl Server {
     /// ended. A cancelled call stops the work.
     fn wait(&mut self, wait: Duration, ctx: &Ctx) -> Result<bool> {
         let until = Instant::now() + wait;
+        let tell = |job: &Job| {
+            let p = job.progress();
+            if p.total > 0 {
+                ctx.notify(p.done, p.total, &p.message);
+            }
+        };
         while let Some(job) = &self.job {
             if ctx.check().is_err() {
                 self.stop_work();
                 break;
             }
-            let p = job.progress();
-            if p.total > 0 {
-                ctx.notify(p.done, p.total, &p.message);
-            }
+            tell(job);
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(false);
             }
             if let Some(event) = job.next(left.min(POLL)) {
+                // This may be the end, right after steps not told yet.
+                tell(job);
                 self.take(event);
             }
         }
@@ -2365,6 +2370,29 @@ mod tests {
         let (bytes, mime, (w, h)) = encode(false, 20_000);
         assert!(bytes.len() <= 20_000 && mime == "image/jpeg");
         assert!(w < 600 && h < 400 && w.abs_diff(h * 3 / 2) <= 2, "{w}x{h}");
+    }
+
+    /// The last steps of the work are told also when its end comes right after them.
+    #[test]
+    fn the_last_progress_is_told() {
+        let (shared, id, token) = (crate::Shared::default(), json!(1), json!(7));
+        let ctx = Ctx {
+            shared: &shared,
+            id: &id,
+            progress_token: Some(&token),
+            last_progress: Default::default(),
+        };
+        let mut s = Server::new(Accelerator::cpu(), 1, &[]);
+        let job = Job::start("process", |work| {
+            work.send(Event::Written(Vec::new()));
+            // The server looks at the progress after that event, and waits for the next one.
+            std::thread::sleep(POLL / 2);
+            work.progress(1, 1, "wrote the pages".into());
+            Ok(json!({}))
+        });
+        s.job = Some(job.unwrap());
+        assert!(s.wait(Duration::from_secs(30), &ctx).unwrap());
+        assert_eq!(ctx.last_progress.get(), Some(1));
     }
 
     #[test]
