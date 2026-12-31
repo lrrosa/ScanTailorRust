@@ -1,5 +1,5 @@
 //! The main view: the current image or page of a stage, zoom and pan, and the handles that
-//! edit it (split lines, deskew rotation, content box, fill zones).
+//! edit it (split lines, deskew rotation, content box, zones of the output).
 
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
@@ -9,16 +9,19 @@ use scantailor_core::imageproc::dewarp::geom::V2;
 use scantailor_core::imageproc::dewarp::model::Curve;
 use scantailor_core::imageproc::dewarp::surface::{CylindricalSurfaceDewarper, State};
 use scantailor_core::imageproc::{PointF, RectF};
-use scantailor_core::project::{FillZone, PictureZone};
+use scantailor_core::project::{FillZone, OcrIgnoreZone, PictureZone};
 use scantailor_core::{
-    CutLine, DewarpCurves, DewarpMode, OutputImage, PageId, PictureZoneKind, SplitLayout,
+    CutLine, DewarpCurves, DewarpMode, OutputImage, PageId, PageOverrides, PictureZoneKind,
+    SplitLayout,
 };
 
-use crate::doc::{Doc, ZoneTool};
+use crate::doc::{Doc, ZoneList, ZoneTool};
 use crate::i18n::{self, tr};
-use crate::scene::{self, CONTENT, CURVE, FILL_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE};
+use crate::scene::{
+    self, CONTENT, CURVE, FILL_ZONE, OCR_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE,
+};
 use crate::stage::Stage;
-use crate::view::Xf;
+use crate::view::{Xf, paint_hatch};
 use crate::worker::Workers;
 
 /// Shows the main view of `stage` for the current page.
@@ -787,14 +790,81 @@ fn zone_color(tool: ZoneTool) -> Color32 {
         ZoneTool::Fill => FILL_ZONE,
         ZoneTool::Picture => PICTURE_ZONE,
         ZoneTool::Text => TEXT_ZONE,
+        ZoneTool::OcrIgnore => OCR_ZONE,
     }
 }
 
-/// The fill zones and the picture zones of the current page, as polygons: drawn, removed with
-/// a right click; their corners shown near the pointer, dragged, removed with a right click, and
-/// added with Ctrl and a click on a side. A new zone (of the kind of `doc.live.zone_tool`) is a
-/// rectangle dragged with Ctrl held, or a polygon of corners clicked with Ctrl held, closed by a
-/// click on its first corner or Enter (Esc drops it).
+/// The outline of a zone, over lines across it if OCR does not read it: the page still shows
+/// under them, as the output does.
+fn paint_zone(painter: &egui::Painter, pts: Vec<Pos2>, color: Color32, hatched: bool) {
+    if hatched {
+        let lines = Stroke::new(1.0, color.gamma_multiply(0.45));
+        paint_hatch(painter, &pts, painter.clip_rect(), 9.0, lines);
+    }
+    painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, color)));
+}
+
+/// The zones of a page: the list each is in, its place there, its corners and its color.
+fn zones_of(o: &PageOverrides) -> Vec<(ZoneList, usize, Vec<[f64; 2]>, Color32)> {
+    let fill = o.fill_zones.iter().enumerate();
+    let pictures = o.picture_zones.iter().enumerate();
+    let ignored = o.ocr_ignore_zones.iter().enumerate();
+    fill.map(|(n, z)| (ZoneList::Fill, n, z.polygon.clone(), FILL_ZONE))
+        .chain(pictures.map(|(n, z)| {
+            let color = match z.kind {
+                PictureZoneKind::Picture => PICTURE_ZONE,
+                PictureZoneKind::Text => TEXT_ZONE,
+            };
+            (ZoneList::Picture, n, z.polygon.clone(), color)
+        }))
+        .chain(ignored.map(|(n, z)| (ZoneList::OcrIgnore, n, z.polygon.clone(), OCR_ZONE)))
+        .collect()
+}
+
+/// Adds a zone of what `tool` draws.
+fn add_zone(o: &mut PageOverrides, tool: ZoneTool, polygon: Vec<[f64; 2]>) {
+    let picture = |kind| PictureZone {
+        polygon: polygon.clone(),
+        kind,
+    };
+    match tool {
+        ZoneTool::Fill => o.fill_zones.push(FillZone {
+            polygon,
+            color: FillZone::WHITE,
+        }),
+        ZoneTool::Picture => o.picture_zones.push(picture(PictureZoneKind::Picture)),
+        ZoneTool::Text => o.picture_zones.push(picture(PictureZoneKind::Text)),
+        ZoneTool::OcrIgnore => o.ocr_ignore_zones.push(OcrIgnoreZone { polygon }),
+    }
+}
+
+fn remove_zone(o: &mut PageOverrides, list: ZoneList, n: usize) {
+    fn remove<T>(zones: &mut Vec<T>, n: usize) {
+        if n < zones.len() {
+            zones.remove(n);
+        }
+    }
+    match list {
+        ZoneList::Fill => remove(&mut o.fill_zones, n),
+        ZoneList::Picture => remove(&mut o.picture_zones, n),
+        ZoneList::OcrIgnore => remove(&mut o.ocr_ignore_zones, n),
+    }
+}
+
+/// The corners of a zone.
+fn polygon_mut(o: &mut PageOverrides, list: ZoneList, n: usize) -> Option<&mut Vec<[f64; 2]>> {
+    match list {
+        ZoneList::Fill => o.fill_zones.get_mut(n).map(|z| &mut z.polygon),
+        ZoneList::Picture => o.picture_zones.get_mut(n).map(|z| &mut z.polygon),
+        ZoneList::OcrIgnore => o.ocr_ignore_zones.get_mut(n).map(|z| &mut z.polygon),
+    }
+}
+
+/// The zones of the current page (filled, pictures, not read by OCR), as polygons: drawn,
+/// removed with a right click; their corners shown near the pointer, dragged, removed with a
+/// right click, and added with Ctrl and a click on a side. A new zone (of the kind of
+/// `doc.zone_tool`) is a rectangle dragged with Ctrl held, or a polygon of corners clicked
+/// with Ctrl held, closed by a click on its first corner or Enter (Esc drops it).
 fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rect) {
     let id = doc.current;
     let Some(plan) = doc.plan(id) else { return };
@@ -816,31 +886,19 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
         doc.live.polygon = None;
     }
     let po = doc.project.page_overrides(id);
-    // (fill zone?, index, corners, color), the zone whose corner is dragged as moved.
-    let mut all: Vec<(bool, usize, Vec<[f64; 2]>, Color32)> = po
-        .fill_zones
-        .iter()
-        .enumerate()
-        .map(|(n, z)| (true, n, z.polygon.clone(), FILL_ZONE))
-        .chain(po.picture_zones.iter().enumerate().map(|(n, z)| {
-            let tool = match z.kind {
-                PictureZoneKind::Picture => ZoneTool::Picture,
-                PictureZoneKind::Text => ZoneTool::Text,
-            };
-            (false, n, z.polygon.clone(), zone_color(tool))
-        }))
-        .collect();
-    if let Some((_, fill, n, moved, _)) = &doc.live.zone_drag
-        && let Some(z) = all.iter_mut().find(|z| z.0 == *fill && z.1 == *n)
+    // The zone whose corner is dragged as moved.
+    let mut all = zones_of(&po);
+    if let Some((_, list, n, moved, _)) = &doc.live.zone_drag
+        && let Some(z) = all.iter_mut().find(|z| z.0 == *list && z.1 == *n)
     {
         z.2 = moved.clone();
     }
     // The fill color of a zone picked from the page: the next click.
     if let Some((page, n)) = doc.live.eyedropper {
         if page == id {
-            for (_, _, polygon, color) in &all {
+            for (list, _, polygon, color) in &all {
                 let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
-                painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, *color)));
+                paint_zone(painter, pts, *color, *list == ZoneList::OcrIgnore);
             }
             let shown = Rect::from_two_pos(
                 to_screen(ox, oy),
@@ -861,30 +919,27 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
     let mut remove = None;
     let mut pick = None;
     let mut whiten = None;
-    let mut changed: Option<(bool, usize, Vec<[f64; 2]>)> = None;
+    let mut changed: Option<(ZoneList, usize, Vec<[f64; 2]>)> = None;
     let mut drag = None;
     let mut released = false;
-    for (fill, n, polygon, color) in &all {
-        let (fill, n, color) = (*fill, *n, *color);
+    for (list, n, polygon, color) in &all {
+        let (list, n, color) = (*list, *n, *color);
         let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
-        painter.add(egui::Shape::closed_line(
-            pts.clone(),
-            Stroke::new(1.5, color),
-        ));
+        paint_zone(painter, pts.clone(), color, list == ZoneList::OcrIgnore);
         let bounds = Rect::from_points(&pts);
         let shown = bounds.intersect(viewport);
         if !shown.is_positive() {
             continue;
         }
         let resp = ui
-            .interact(shown, Id::unique(("zone", id, fill, n)), Sense::click())
+            .interact(shown, Id::unique(("zone", id, list, n)), Sense::click())
             .on_hover_text(tr!("Right click to remove this area"));
         resp.context_menu(|ui| {
             if ui.button(tr!("Remove this area")).clicked() {
-                remove = Some((fill, n));
+                remove = Some((list, n));
                 ui.close();
             }
-            if fill {
+            if list == ZoneList::Fill {
                 if ui
                     .button(tr!("Pick the fill color from the page"))
                     .clicked()
@@ -907,7 +962,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             .live
             .zone_drag
             .as_ref()
-            .is_some_and(|d| d.1 == fill && d.2 == n);
+            .is_some_and(|d| d.1 == list && d.2 == n);
         let near = [hover, origin]
             .into_iter()
             .flatten()
@@ -926,7 +981,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             let resp = ui
                 .interact(
                     Rect::from_center_size(at, vec2(14.0, 14.0)),
-                    Id::unique(("zone corner", id, fill, n, i)),
+                    Id::unique(("zone corner", id, list, n, i)),
                     Sense::click_and_drag(),
                 )
                 .on_hover_cursor(CursorIcon::Grab);
@@ -938,7 +993,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
                 let mut moved = polygon.clone();
                 let p = from_screen(pos);
                 moved[i] = [p.x, p.y];
-                drag = Some((fill, n, moved, i));
+                drag = Some((list, n, moved, i));
             }
             if resp.drag_stopped() {
                 released = true;
@@ -946,22 +1001,22 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             if resp.secondary_clicked() && polygon.len() > 3 {
                 let mut fewer = polygon.clone();
                 fewer.remove(i);
-                changed = Some((fill, n, fewer));
+                changed = Some((list, n, fewer));
             }
         }
     }
-    if let Some((fill, n, moved, i)) = drag {
-        doc.live.zone_drag = Some((id, fill, n, moved, i));
+    if let Some((list, n, moved, i)) = drag {
+        doc.live.zone_drag = Some((id, list, n, moved, i));
     }
     if released
-        && let Some((page, fill, n, moved, _)) = doc.live.zone_drag.take()
+        && let Some((page, list, n, moved, _)) = doc.live.zone_drag.take()
         && page == id
     {
-        changed = Some((fill, n, moved));
+        changed = Some((list, n, moved));
     }
 
     // Clicks: the corners of a new polygon, or with Ctrl a corner on the side of a zone.
-    let tool = doc.live.zone_tool;
+    let tool = doc.zone_tool;
     let (clicked, pos, enter) = ui.input(|i| {
         (
             i.pointer.primary_clicked(),
@@ -984,7 +1039,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
                 corners.push(from_screen(pos));
             }
         } else if command {
-            let side = all.iter().find_map(|(fill, n, polygon, _)| {
+            let side = all.iter().find_map(|(list, n, polygon, _)| {
                 let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
                 // Not on a corner, which is there already.
                 if pts.iter().any(|&c| (c - pos).length() < 8.0) {
@@ -992,14 +1047,14 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
                 }
                 (0..pts.len())
                     .find(|&k| distance_to_segment(pos, pts[k], pts[(k + 1) % pts.len()]) < 8.0)
-                    .map(|k| (*fill, *n, polygon, k))
+                    .map(|k| (*list, *n, polygon, k))
             });
             match side {
-                Some((fill, n, polygon, k)) => {
+                Some((list, n, polygon, k)) => {
                     let mut more = polygon.clone();
                     let p = from_screen(pos);
                     more.insert(k + 1, [p.x, p.y]);
-                    changed = Some((fill, n, more));
+                    changed = Some((list, n, more));
                 }
                 None => doc.live.polygon = Some((id, vec![from_screen(pos)])),
             }
@@ -1024,20 +1079,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
     }
     if let Some(corners) = closed {
         let polygon: Vec<[f64; 2]> = corners.iter().map(|p| [p.x, p.y]).collect();
-        doc.update_page(id, |o| match tool {
-            ZoneTool::Fill => o.fill_zones.push(FillZone {
-                polygon,
-                color: FillZone::WHITE,
-            }),
-            ZoneTool::Picture | ZoneTool::Text => o.picture_zones.push(PictureZone {
-                polygon,
-                kind: if tool == ZoneTool::Text {
-                    PictureZoneKind::Text
-                } else {
-                    PictureZoneKind::Picture
-                },
-            }),
-        });
+        doc.update_page(id, |o| add_zone(o, tool, polygon));
     }
     if let Some(n) = pick {
         doc.live.eyedropper = Some((id, n));
@@ -1050,20 +1092,12 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             }
         });
     }
-    if let Some((fill, n)) = remove {
+    if let Some((list, n)) = remove {
+        doc.update_page(id, |o| remove_zone(o, list, n));
+    } else if let Some((list, n, polygon)) = changed {
         doc.update_page(id, |o| {
-            if fill && n < o.fill_zones.len() {
-                o.fill_zones.remove(n);
-            } else if !fill && n < o.picture_zones.len() {
-                o.picture_zones.remove(n);
-            }
-        });
-    } else if let Some((fill, n, polygon)) = changed {
-        doc.update_page(id, |o| {
-            if fill && let Some(z) = o.fill_zones.get_mut(n) {
-                z.polygon = polygon;
-            } else if !fill && let Some(z) = o.picture_zones.get_mut(n) {
-                z.polygon = polygon;
+            if let Some(corners) = polygon_mut(o, list, n) {
+                *corners = polygon;
             }
         });
     }
@@ -1084,33 +1118,25 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             return;
         }
         let r = Rect::from_two_pos(to_screen(a.x, a.y), to_screen(b.x, b.y));
-        let fill = match tool {
-            ZoneTool::Fill => Color32::from_white_alpha(120),
-            _ => Color32::TRANSPARENT,
-        };
-        painter.rect(
-            r,
-            0.0,
-            fill,
-            Stroke::new(1.5, zone_color(tool)),
-            StrokeKind::Middle,
-        );
+        if tool == ZoneTool::Fill {
+            painter.rect_filled(r, 0.0, Color32::from_white_alpha(120));
+        }
+        let corners = vec![
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+        ];
+        let hatched = tool == ZoneTool::OcrIgnore;
+        paint_zone(painter, corners, zone_color(tool), hatched);
         if released || !down {
             doc.live.fill = None;
             let zone = RectF::from_ltrb(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
                 .intersect(&bounds);
             // Less than about 2 screen pixels: a click, not an area.
             if zone.w * xf.scale >= 2.0 && zone.h * xf.scale >= 2.0 {
-                let r = [zone.x, zone.y, zone.w, zone.h];
-                doc.update_page(id, |o| match tool {
-                    ZoneTool::Fill => o.fill_zones.push(FillZone::rect(r, FillZone::WHITE)),
-                    ZoneTool::Picture => o
-                        .picture_zones
-                        .push(PictureZone::rect(r, PictureZoneKind::Picture)),
-                    ZoneTool::Text => o
-                        .picture_zones
-                        .push(PictureZone::rect(r, PictureZoneKind::Text)),
-                });
+                let corners = zone.corners().iter().map(|p| [p.x, p.y]).collect();
+                doc.update_page(id, |o| add_zone(o, tool, corners));
             }
         }
     }
@@ -1129,7 +1155,7 @@ mod tests {
 
     use super::*;
     use crate::doc::Pick;
-    use crate::view::FIT_MARGIN;
+    use crate::view::{FIT_MARGIN, texts_in};
     use crate::worker::{BatchPages, Phase};
 
     /// A project with one analyzed spread, shown in a headless egui context.
@@ -1139,6 +1165,8 @@ mod tests {
         workers: Workers,
         /// Where the last frame put the main view.
         view: Rect,
+        /// The texts of the last frame, and where they are.
+        texts: Vec<(String, Rect)>,
         dir: PathBuf,
     }
 
@@ -1185,6 +1213,7 @@ mod tests {
             ctx,
             workers,
             view: Rect::NOTHING,
+            texts: Vec::new(),
             dir,
         }
     }
@@ -1210,6 +1239,7 @@ mod tests {
                 *view = ui.available_rect_before_wrap();
                 main_view(ui, doc, stage, workers);
             });
+            self.texts = texts_in(&out);
             out.drop_without_applying_deltas();
         }
 
@@ -1437,7 +1467,7 @@ mod tests {
         assert_eq!(zones[0].color, FillZone::WHITE);
 
         // With the picture tool, the same drag adds a picture zone.
-        f.doc.live.zone_tool = ZoneTool::Picture;
+        f.doc.zone_tool = ZoneTool::Picture;
         f.frame(
             Stage::Output,
             vec![Event::ModifiersChanged(Modifiers::COMMAND)],
@@ -1559,6 +1589,187 @@ mod tests {
         );
         assert!(f.doc.live.polygon.is_none());
         assert_eq!(f.doc.project.page_overrides(id).fill_zones.len(), 1);
+    }
+
+    /// A click of the secondary button at `at`.
+    fn right_click(f: &mut Fixture, at: Pos2) {
+        f.frame(Stage::Output, vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            f.frame(
+                Stage::Output,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Secondary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        f.frame(Stage::Output, vec![]);
+    }
+
+    #[test]
+    fn areas_ocr_does_not_read_are_drawn_on_a_written_page() {
+        let mut f = fixture("ocr-ignore");
+        let id = f.doc.current;
+        let accel = Accelerator::cpu();
+        let plans = f.doc.project.plan();
+        let report = f.doc.project.render_pages(&accel, &plans, 1);
+        assert_eq!(report.outputs.len(), 2, "{:?}", report.errors);
+        f.doc.project.record_outputs(&report.outputs);
+        assert!(f.doc.changed_pages().is_empty());
+        let job = |f: &mut Fixture| {
+            let plan = f.doc.plan(id).unwrap();
+            format!("{:?}", f.doc.project.render_job(&plan, None).unwrap())
+        };
+        let written = job(&mut f);
+
+        let (scene, xf) = f.shown(Stage::Output);
+        let r = f.doc.plan(id).expect("a plan").page_rect;
+        let screen = |p: [f64; 2]| xf.pos(PointF::new(p[0] - r.x, p[1] - r.y));
+        let zones = |f: &Fixture| f.doc.project.page_overrides(id).ocr_ignore_zones;
+        // A rectangle dragged with Ctrl.
+        f.doc.zone_tool = ZoneTool::OcrIgnore;
+        let c = xf.rect(&scene.rect).center();
+        let ctrl = |on| {
+            let m = if on {
+                Modifiers::COMMAND
+            } else {
+                Modifiers::NONE
+            };
+            vec![Event::ModifiersChanged(m)]
+        };
+        f.frame(Stage::Output, ctrl(true));
+        f.drag(Stage::Output, c, c + vec2(60.0, 40.0));
+        f.frame(Stage::Output, ctrl(false));
+        assert_eq!(zones(&f).len(), 1);
+        let near = |a: Pos2, b: Pos2| (a - b).length() < 1.0;
+        let polygon = |f: &Fixture, n: usize| zones(f)[n].polygon.clone();
+        assert!(near(screen(polygon(&f, 0)[0]), c));
+        assert!(near(screen(polygon(&f, 0)[2]), c + vec2(60.0, 40.0)));
+        // A corner dragged, one added on the bottom side, and removed.
+        f.doc.skip_frames(2);
+        let from = screen(polygon(&f, 0)[1]);
+        f.drag(Stage::Output, from, from + vec2(20.0, -10.0));
+        assert!(near(screen(polygon(&f, 0)[1]), from + vec2(20.0, -10.0)));
+        f.doc.skip_frames(2);
+        let at = c + vec2(30.0, 40.0);
+        click_with(&mut f, at, Modifiers::COMMAND);
+        assert_eq!(polygon(&f, 0).len(), 5);
+        assert!(near(screen(polygon(&f, 0)[3]), at));
+        f.doc.skip_frames(2);
+        right_click(&mut f, at);
+        assert_eq!(polygon(&f, 0).len(), 4);
+        // A triangle clicked with Ctrl.
+        f.doc.skip_frames(2);
+        let t = c + vec2(-90.0, -90.0);
+        let corners = [t, t + vec2(40.0, 0.0), t + vec2(20.0, 30.0)];
+        for p in corners {
+            click_with(&mut f, p, Modifiers::COMMAND);
+        }
+        click_with(&mut f, corners[0], Modifiers::NONE);
+        assert_eq!(polygon(&f, 1).len(), 3);
+        assert!(zones(&f).iter().all(OcrIgnoreZone::is_valid));
+
+        // Nothing of the output changes, nor is it out of date.
+        assert_eq!(f.doc.output_status(id), OutputStatus::UpToDate);
+        f.doc
+            .update_page(id, |o| o.ocr_languages = Some("por".into()));
+        assert!(f.doc.changed_pages().is_empty());
+        assert_eq!(job(&mut f), written);
+        assert!(f.doc.dirty);
+        let o = f.doc.project.page_overrides(id);
+        assert!(o.fill_zones.is_empty() && o.picture_zones.is_empty());
+
+        // Saved and opened again.
+        let file = f.dir.join("book.json");
+        f.doc.save(&file).unwrap();
+        let again = Doc::new(Project::load(&file).unwrap(), Some(file), 2);
+        assert_eq!(again.project.page_overrides(id), o);
+
+        // Removed from the menu of a right click inside it, then undone and redone.
+        f.doc.skip_frames(2);
+        right_click(&mut f, c + vec2(30.0, 20.0));
+        f.frame(Stage::Output, vec![]);
+        let item = f.texts.iter().rfind(|(t, _)| t == "Remove this area");
+        let item = item.expect("a menu").1.center();
+        click_with(&mut f, item, Modifiers::NONE);
+        assert_eq!(zones(&f), o.ocr_ignore_zones[1..]);
+        f.doc.undo();
+        assert_eq!(zones(&f), o.ocr_ignore_zones);
+        while f.doc.can_undo() {
+            f.doc.undo();
+        }
+        assert_eq!(f.doc.project.page_overrides(id), Default::default());
+        while f.doc.can_redo() {
+            f.doc.redo();
+        }
+        assert_eq!(zones(&f), o.ocr_ignore_zones[1..]);
+    }
+
+    /// Going back to white areas on each page would hide what is marked for OCR on the next.
+    #[test]
+    fn the_zone_tool_stays_on_the_next_page() {
+        let mut f = fixture("zone-tool");
+        let first = f.doc.current;
+        f.doc.zone_tool = ZoneTool::OcrIgnore;
+        let (scene, xf) = f.shown(Stage::Output);
+        // A polygon not closed is dropped with the page, the tool is not.
+        click_with(&mut f, xf.rect(&scene.rect).center(), Modifiers::COMMAND);
+        assert!(f.doc.live.polygon.is_some());
+        f.doc.step(1, Stage::Output);
+        let second = f.doc.current;
+        assert_ne!(second, first);
+        assert!(f.doc.live.polygon.is_none());
+
+        let (scene, xf) = f.shown(Stage::Output);
+        let c = xf.rect(&scene.rect).center();
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::COMMAND)],
+        );
+        f.drag(Stage::Output, c, c + vec2(60.0, 40.0));
+        f.frame(
+            Stage::Output,
+            vec![Event::ModifiersChanged(Modifiers::NONE)],
+        );
+        let o = f.doc.project.page_overrides(second);
+        assert_eq!((o.ocr_ignore_zones.len(), o.fill_zones.len()), (1, 0));
+        assert_eq!(f.doc.project.page_overrides(first), Default::default());
+    }
+
+    #[test]
+    fn an_image_that_may_be_upside_down_is_told() {
+        let mut f = fixture("upside-down");
+        let told = |f: &mut Fixture| {
+            let doc = &mut f.doc;
+            let out = f.ctx.run_ui(RawInput::default(), |ui| {
+                crate::panels::stage_panel(ui, doc, Stage::Orientation);
+            });
+            let told = texts_in(&out)
+                .iter()
+                .any(|(t, _)| t.starts_with("Its text looks upside down"));
+            out.drop_without_applying_deltas();
+            assert_eq!(told, f.doc.maybe_upside_down(0));
+            told
+        };
+        assert!(!told(&mut f));
+        let analysis = f.doc.images[0].display.as_mut().unwrap();
+        analysis.maybe_upside_down = true;
+        assert!(told(&mut f));
+        // Turned, or left as it is, by hand: settled, even before it is analyzed again.
+        for o in [
+            scantailor_core::Orientation::UpsideDown,
+            scantailor_core::Orientation::None,
+        ] {
+            f.doc.update_image(0, |i| i.orientation = Some(o));
+            assert!(!told(&mut f), "{o:?}");
+        }
+        f.doc.update_image(0, |i| i.orientation = None);
+        assert!(told(&mut f));
+        // The text is not looked at.
+        f.doc.set_options(|o| o.detect_orientation = false);
+        assert!(!told(&mut f));
     }
 
     #[test]

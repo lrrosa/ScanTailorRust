@@ -176,6 +176,15 @@ fn orientation(ui: &mut Ui, doc: &mut Doc) {
             ),
         );
     }
+    if doc.maybe_upside_down(idx) {
+        ui.colored_label(
+            WARNING,
+            tr!(
+                "Its text looks upside down, but there is too little of it to turn the image \
+                 for it: check its orientation."
+            ),
+        );
+    }
     // An orientation set by hand is the image's own even where the automatic one is the same:
     // the next analysis, which looks at the text only without one, could find another.
     if let Some(o) = new {
@@ -883,6 +892,7 @@ fn zone_tool_name(t: ZoneTool) -> &'static str {
         ZoneTool::Fill => tr!("An area filled with white"),
         ZoneTool::Picture => tr!("A picture"),
         ZoneTool::Text => tr!("An area of text"),
+        ZoneTool::OcrIgnore => tr!("An area OCR does not read"),
     }
 }
 
@@ -1206,13 +1216,22 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         "Pictures and areas of text (mixed pages): {count}",
         count = po.picture_zones.len()
     ));
+    ui.label(tr!(
+        "Areas OCR does not read (logos, handwriting): {count}",
+        count = po.ocr_ignore_zones.len()
+    ));
     ui.horizontal(|ui| {
         ui.label(tr!("Ctrl+drag adds:"));
-        let tool = &mut doc.live.zone_tool;
+        let tool = &mut doc.zone_tool;
         ComboBox::from_id_salt("zone tool")
             .selected_text(zone_tool_name(*tool))
             .show_ui(ui, |ui| {
-                for t in [ZoneTool::Fill, ZoneTool::Picture, ZoneTool::Text] {
+                for t in [
+                    ZoneTool::Fill,
+                    ZoneTool::Picture,
+                    ZoneTool::Text,
+                    ZoneTool::OcrIgnore,
+                ] {
                     ui.selectable_value(tool, t, zone_tool_name(t));
                 }
             })
@@ -1222,6 +1241,12 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                  gray, an area of text is written in black and white, whatever is found there."
             ));
     });
+    if doc.zone_tool == ZoneTool::OcrIgnore {
+        ui.small(tr!(
+            "The text of these areas is left out of the searchable PDF; the page still shows \
+             them."
+        ));
+    }
     ui.small(tr!(
         "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a \
          polygon (a click on the first corner or Enter closes it, Esc drops it)."
@@ -1230,11 +1255,14 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         "Drag the corners of an area to move them; Ctrl and a click on a side adds a corner, \
          a right click on a corner removes it, elsewhere the area."
     ));
-    let any = !po.fill_zones.is_empty() || !po.picture_zones.is_empty();
+    let any = !po.fill_zones.is_empty()
+        || !po.picture_zones.is_empty()
+        || !po.ocr_ignore_zones.is_empty();
     if any && ui.button(tr!("Remove the areas of this page")).clicked() {
         doc.update_page(id, |o| {
             o.fill_zones.clear();
             o.picture_zones.clear();
+            o.ocr_ignore_zones.clear();
         });
     }
     if matches!(color, ColorMode::Mixed | ColorMode::Auto) {
@@ -1265,6 +1293,8 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             action = Some(Action::FindPictures(id));
         }
     }
+    ui.add_space(6.0);
+    page_ocr_languages(ui, doc);
 
     section(ui, tr!("All pages"));
     let mut o = oo.clone();
@@ -1657,6 +1687,123 @@ fn interface_language() -> Option<&'static str> {
     .map(|(_, t)| *t)
 }
 
+/// Says that Tesseract is not there, because of `error`, and how to get it.
+fn no_tesseract(ui: &mut Ui, error: &str) {
+    ui.colored_label(
+        WARNING,
+        tr!(
+            "Tesseract was not found: install it, with the languages of your books, to read the \
+             text of the pages."
+        ),
+    )
+    .on_hover_text(error);
+    ui.horizontal(|ui| {
+        ui.hyperlink_to(tr!("How to install Tesseract"), ocr::tesseract::INSTALL_URL);
+        if ui.small_button(tr!("Look again")).clicked() {
+            forget_tesseract();
+        }
+    });
+}
+
+/// Says which of the languages `chosen` Tesseract does not have, if any.
+fn missing_languages(ui: &mut Ui, chosen: &[String], installed: &Installed) {
+    let missing: Vec<&str> = chosen
+        .iter()
+        .filter(|l| !installed.languages.contains(l))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        ui.colored_label(
+            WARNING,
+            tr!("Not installed: {languages}", languages = missing.join(", ")),
+        );
+    }
+}
+
+/// The languages of `text`, as Tesseract names them.
+fn language_names(text: &str) -> Vec<String> {
+    let names = ocr::tesseract::split_languages(text);
+    names.into_iter().map(String::from).collect()
+}
+
+/// The languages of the text of the current page for OCR, where they are not those of the book:
+/// chosen as those are, and given to the other selected pages. With none chosen, the page is
+/// read in the languages of the book again: it has no empty list.
+fn page_ocr_languages(ui: &mut Ui, doc: &mut Doc) {
+    let id = doc.current;
+    let own = doc.project.page_overrides(id).ocr_languages;
+    let mut chosen = own.as_deref().map(language_names).unwrap_or_default();
+    let before = chosen.clone();
+    let book = language_names(&doc.project.options.pdf.ocr_languages).join(" + ");
+    let as_book = tr!("As the book ({languages})", languages = book);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr!("OCR languages:"));
+        let shown = if chosen.is_empty() {
+            as_book.clone()
+        } else {
+            chosen.join(" + ")
+        };
+        ComboBox::from_id_salt("page ocr languages")
+            .selected_text(shown)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .height(320.0)
+            .show_ui(ui, |ui| {
+                if ui.radio(chosen.is_empty(), as_book).clicked() {
+                    chosen.clear();
+                }
+                // Looked for only once the list is open: OCR may never be used.
+                let state = tesseract();
+                let installed = match &*state {
+                    Ok(t) => t.languages.as_slice(),
+                    Err(e) => {
+                        no_tesseract(ui, e);
+                        &[]
+                    }
+                };
+                // Those of the page that Tesseract does not have, to be taken away.
+                let others = before.iter().filter(|l| !installed.contains(l));
+                for l in installed.iter().chain(others) {
+                    let mut on = chosen.contains(l);
+                    if ui.checkbox(&mut on, l.as_str()).changed() {
+                        if on {
+                            chosen.push(l.clone());
+                        } else {
+                            chosen.retain(|c| c != l);
+                        }
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr!(
+                "The languages of the text of this page, for the searchable PDF, where they are \
+                 not those of the book, such as a cover in another language."
+            ));
+    });
+    if !chosen.is_empty()
+        && let Ok(installed) = &*tesseract()
+    {
+        missing_languages(ui, &chosen, installed);
+    }
+    let languages = (!chosen.is_empty()).then(|| chosen.join("+"));
+    if chosen != before {
+        doc.update_page(id, |o| o.ocr_languages = languages.clone());
+    }
+    let others = selected_others(doc, Stage::Output);
+    if !others.is_empty()
+        && ui
+            .button(trn!(
+                "Same languages on {n} selected page",
+                "Same languages on {n} selected pages",
+                others.len()
+            ))
+            .clicked()
+    {
+        for p in others {
+            doc.update_page(p, |o| o.ocr_languages = languages.clone());
+        }
+    }
+}
+
 /// The languages of the text of OCR, chosen among those Tesseract has; with `just_on` (OCR
 /// just turned on) and the default languages, the language of the interface and English.
 fn ocr_languages(ui: &mut Ui, pdf: &mut PdfOptions, just_on: bool) {
@@ -1664,20 +1811,7 @@ fn ocr_languages(ui: &mut Ui, pdf: &mut PdfOptions, just_on: bool) {
     let installed = match &*state {
         Ok(t) => t,
         Err(e) => {
-            ui.colored_label(
-                WARNING,
-                tr!(
-                    "Tesseract was not found: install it, with the languages of your books, to \
-                     read the text of the pages."
-                ),
-            )
-            .on_hover_text(e);
-            ui.horizontal(|ui| {
-                ui.hyperlink_to(tr!("How to install Tesseract"), ocr::tesseract::INSTALL_URL);
-                if ui.small_button(tr!("Look again")).clicked() {
-                    forget_tesseract();
-                }
-            });
+            no_tesseract(ui, e);
             return;
         }
     };
@@ -1688,10 +1822,7 @@ fn ocr_languages(ui: &mut Ui, pdf: &mut PdfOptions, just_on: bool) {
     {
         pdf.ocr_languages = format!("{l}+{DEFAULT_OCR_LANGUAGES}");
     }
-    let mut chosen: Vec<String> = ocr::tesseract::split_languages(&pdf.ocr_languages)
-        .into_iter()
-        .map(String::from)
-        .collect();
+    let mut chosen = language_names(&pdf.ocr_languages);
     ui.horizontal(|ui| {
         ui.label(tr!("Languages:"));
         let shown = if chosen.is_empty() {
@@ -1720,17 +1851,7 @@ fn ocr_languages(ui: &mut Ui, pdf: &mut PdfOptions, just_on: bool) {
                 }
             });
     });
-    let missing: Vec<&str> = chosen
-        .iter()
-        .map(String::as_str)
-        .filter(|l| !has(l))
-        .collect();
-    if !missing.is_empty() {
-        ui.colored_label(
-            WARNING,
-            tr!("Not installed: {languages}", languages = missing.join(", ")),
-        );
-    }
+    missing_languages(ui, &chosen, installed);
     if chosen.is_empty() {
         ui.colored_label(WARNING, tr!("Choose the languages of the text."));
     }
@@ -1750,14 +1871,13 @@ fn g4_tip() -> &'static str {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use eframe::egui::{
-        Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, vec2,
-    };
+    use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
     use scantailor_core::{
         CutLine, DeskewOptions, ImageOverrides, ProcessingOptions, Project, SubPage,
     };
 
     use super::*;
+    use crate::view::texts_in;
 
     const FIRST: PageId = PageId {
         image: 0,
@@ -1798,19 +1918,7 @@ mod tests {
             let out = self.ctx.run_ui(input, |ui| {
                 stage_panel(ui, doc, stage);
             });
-            fn collect(shape: &Shape, texts: &mut Vec<(String, Rect)>) {
-                match shape {
-                    Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, texts)),
-                    Shape::Text(t) => {
-                        texts.push((t.galley.text().to_string(), t.visual_bounding_rect()));
-                    }
-                    _ => {}
-                }
-            }
-            self.texts.clear();
-            for s in &out.shapes {
-                collect(&s.shape, &mut self.texts);
-            }
+            self.texts = texts_in(&out);
             out.drop_without_applying_deltas();
         }
 
@@ -1844,9 +1952,90 @@ mod tests {
             self.drag(pos, pos);
         }
 
+        /// Clicks the last text `text`: that of a list open over the panel.
+        fn click_in_list(&mut self, text: &str) {
+            let found = self.texts.iter().rfind(|(t, _)| t == text);
+            let pos = found.unwrap_or_else(|| panic!("no {text:?}")).1.center();
+            self.drag(pos, pos);
+        }
+
         fn orientation(&self, image: usize) -> Orientation {
             self.doc.project.orientation_of(image).0
         }
+    }
+
+    /// Takes Tesseract as installed with English, French and Portuguese, whatever is here.
+    fn install_languages() {
+        *TESSERACT.lock().unwrap() = Some(Arc::new(Ok(Installed {
+            version: "5.0.0".into(),
+            languages: ["eng", "fra", "por"].map(String::from).into(),
+        })));
+    }
+
+    #[test]
+    fn a_page_has_ocr_languages_of_its_own() {
+        install_languages();
+        let page = |image| PageId { image, ..FIRST };
+        let languages =
+            |panel: &Panel, image| panel.doc.project.page_overrides(page(image)).ocr_languages;
+        let mut panel = Panel::new(Stage::Output, ProcessingOptions::default());
+        panel.click("As the book (eng)");
+        panel.click_in_list("por");
+        assert_eq!(languages(&panel, 0).as_deref(), Some("por"));
+        panel.doc.skip_frames(2);
+        // The list stays open, for more than one; the first is the main one.
+        panel.click_in_list("eng");
+        assert_eq!(languages(&panel, 0).as_deref(), Some("por+eng"));
+        assert_eq!(panel.doc.project.options.pdf.ocr_languages, "eng");
+        panel.doc.skip_frames(2);
+        panel.click_in_list("por");
+        assert_eq!(languages(&panel, 0).as_deref(), Some("eng"));
+        // Without any, those of the book again, not an empty list.
+        panel.doc.skip_frames(2);
+        panel.click_in_list("eng");
+        assert_eq!(languages(&panel, 0), None);
+        panel.doc.undo();
+        panel.doc.undo();
+        assert_eq!(languages(&panel, 0).as_deref(), Some("por+eng"));
+        panel.doc.skip_frames(2);
+        panel.click_in_list("As the book (eng)");
+        assert_eq!(languages(&panel, 0), None);
+        panel.doc.undo();
+
+        // The list, which hides what is under it, closes with a click elsewhere.
+        panel.click("OCR languages:");
+        // The other selected pages get them too, but only when asked.
+        panel.doc.selection.extend([1, 2].map(page));
+        panel.frame(vec![]);
+        assert_eq!(languages(&panel, 1), None);
+        panel.click("Same languages on 2 selected pages");
+        for image in [1, 2] {
+            assert_eq!(languages(&panel, image).as_deref(), Some("por+eng"));
+        }
+        let checked = |p: &PageOverrides| p.check().is_ok();
+        let images = &panel.doc.project.images;
+        assert!(images.iter().flat_map(|i| i.pages.values()).all(checked));
+    }
+
+    /// A language that Tesseract does not have is told, and can be taken away.
+    #[test]
+    fn a_missing_ocr_language_of_a_page_is_shown() {
+        install_languages();
+        let mut panel = Panel::new(Stage::Output, ProcessingOptions::default());
+        // As the other programs may write them.
+        let own = Some("deu, por".to_string());
+        panel
+            .doc
+            .update_page(FIRST, |o| o.ocr_languages = own.clone());
+        panel.doc.dirty = false;
+        panel.frame(vec![]);
+        panel.find("Not installed: deu");
+        panel.click("deu + por");
+        let page = |panel: &Panel| panel.doc.project.page_overrides(FIRST);
+        assert_eq!(page(&panel).ocr_languages, own);
+        assert!(!panel.doc.dirty);
+        panel.click_in_list("deu");
+        assert_eq!(page(&panel).ocr_languages.as_deref(), Some("por"));
     }
 
     /// The numbers that the panels do not reach, but the other programs do, stay as they are

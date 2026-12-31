@@ -14,9 +14,9 @@ use scantailor_core::stages::color::PageColors;
 use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
     AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
-    InputImage, Mode, OrientationSource, OutputImage, OutputStatus, PageAnalysis, PageId,
-    PageOverrides, PagePlan, PdfReport, PictureShape, ProcessingOptions, Project, SplitLayout,
-    SubPage,
+    InputImage, Mode, Orientation, OrientationSource, OutputImage, OutputStatus, PageAnalysis,
+    PageId, PageOverrides, PagePlan, PdfReport, PictureShape, ProcessingOptions, Project,
+    SplitLayout, SubPage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -138,6 +138,16 @@ pub enum ZoneTool {
     Picture,
     /// An area of a mixed page written in black and white (a picture zone of text).
     Text,
+    /// An area whose text OCR does not read (an OCR ignore zone).
+    OcrIgnore,
+}
+
+/// The list of a page that a zone is in ([`PageOverrides`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ZoneList {
+    Fill,
+    Picture,
+    OcrIgnore,
 }
 
 /// The settings of a project that undo and redo bring back: the options, and those of every
@@ -151,9 +161,9 @@ struct Settings {
 /// The most edits undo goes back.
 const UNDO_LIMIT: usize = 200;
 
-/// A corner of a zone being dragged: the page, whether a fill zone (else a picture zone), the
-/// zone, its corners as moved, and the corner.
-pub type ZoneDrag = (PageId, bool, usize, Vec<[f64; 2]>, usize);
+/// A corner of a zone being dragged: the page, the list of the zone, the zone in it, its corners
+/// as moved, and the corner.
+pub type ZoneDrag = (PageId, ZoneList, usize, Vec<[f64; 2]>, usize);
 
 /// Values being dragged in the main view, not committed yet.
 #[derive(Default)]
@@ -167,8 +177,6 @@ pub struct Live {
     pub content: Option<(PageId, scantailor_core::imageproc::RectF)>,
     /// The content box when its drag started.
     pub content_base: Option<scantailor_core::imageproc::RectF>,
-    /// What a drag with Ctrl held draws.
-    pub zone_tool: ZoneTool,
     /// The curves of the manual dewarping are being set: the page is shown without it.
     pub edit_curves: bool,
     /// A point of a curve being dragged: the page, its curves, the curve (0 top, 1 bottom)
@@ -211,6 +219,9 @@ pub struct Doc {
     pub preview: Option<Preview>,
     pub batch: Option<Batch>,
     pub live: Live,
+    /// What a drag with Ctrl held draws on the output: kept from page to page, to mark areas of
+    /// the same kind on many.
+    pub zone_tool: ZoneTool,
     /// The settings before each edit, the latest last.
     undo: Vec<Settings>,
     /// The settings undone, the latest last.
@@ -294,6 +305,7 @@ impl Doc {
             preview: None,
             batch: None,
             live: Live::default(),
+            zone_tool: ZoneTool::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             edited: None,
@@ -733,6 +745,15 @@ impl Doc {
             let known = self.project.orientation_of(i).1 != OrientationSource::Settings;
             Some((i, g.aspect(), known))
         }))
+    }
+
+    /// Whether the text of image `idx` looks upside down with too little of it to turn the image
+    /// for it, by its last analysis. Not once its orientation is set, which settles it.
+    pub fn maybe_upside_down(&self, idx: usize) -> bool {
+        let analysis = self.images.get(idx).and_then(|s| s.display.as_ref());
+        analysis.is_some_and(|a| a.maybe_upside_down)
+            && self.project.options.detect_orientation
+            && self.project.orientation_of(idx) == (Orientation::None, OrientationSource::Settings)
     }
 
     pub fn display_page(&self, id: PageId) -> Option<&PageAnalysis> {

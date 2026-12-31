@@ -2365,9 +2365,11 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
     ui.separator();
     let list = doc.list(stage);
     let current = doc.current_in(&list, stage);
-    // Images that may be in the wrong orientation.
-    let odd: HashSet<usize> = if stage == Stage::Orientation {
-        doc.aspect_outliers().iter().map(|o| o.image).collect()
+    // Images that may be in the wrong orientation, by their proportions or by their text.
+    let doubtful: HashSet<usize> = if stage == Stage::Orientation {
+        let odd = doc.aspect_outliers().into_iter().map(|o| o.image);
+        let by_text = (0..doc.images.len()).filter(|&i| doc.maybe_upside_down(i));
+        odd.chain(by_text).collect()
     } else {
         HashSet::new()
     };
@@ -2404,7 +2406,7 @@ fn page_list(ui: &mut Ui, doc: &mut Doc, stage: Stage) {
                     rect,
                     Some(i) == current,
                     selected,
-                    odd.contains(&entry.image),
+                    doubtful.contains(&entry.image),
                     &resp,
                 );
             }
@@ -2513,7 +2515,7 @@ fn paint_row(
     rect: Rect,
     current: bool,
     selected: bool,
-    odd_aspect: bool,
+    doubtful: bool,
     resp: &Response,
 ) {
     let painter = ui.painter_at(rect);
@@ -2620,8 +2622,9 @@ fn paint_row(
             10.0,
             Stroke::new(2.0, Color32::from_gray(150)),
         );
-    } else if odd_aspect {
-        // Its proportions differ from those of most images: the panel tells.
+    } else if doubtful {
+        // Its proportions differ from those of most images, or its text looks upside down: the
+        // panel tells.
         painter.circle_filled(mark, 8.0, WARNING);
         painter.text(
             mark,

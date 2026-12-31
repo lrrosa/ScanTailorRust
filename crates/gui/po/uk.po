@@ -1386,3 +1386,30 @@ msgstr "По лініях"
 
 msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
 msgstr "Як у ScanTailor: спершу вертикальні лінії (згин, краї паперу), потім проміжок."
+
+msgid "An area OCR does not read"
+msgstr "Ділянка, яку OCR не читає"
+
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr "Ділянки, які OCR не читає (логотипи, рукописний текст): {count}"
+
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr "Текст цих ділянок не потрапляє до PDF із пошуком; на сторінці їх і далі видно."
+
+msgid "As the book ({languages})"
+msgstr "Як у книги ({languages})"
+
+msgid "OCR languages:"
+msgstr "Мови OCR:"
+
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr "Мови тексту цієї сторінки для PDF із пошуком, якщо вони не ті самі, що в книги, наприклад для обкладинки іншою мовою."
+
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] "Ті самі мови для виділених ({n})"
+msgstr[1] "Ті самі мови для виділених ({n})"
+msgstr[2] "Ті самі мови для виділених ({n})"
+
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr "Його текст виглядає перевернутим догори ногами, але його замало, щоб повернути за ним зображення: перевірте орієнтацію."

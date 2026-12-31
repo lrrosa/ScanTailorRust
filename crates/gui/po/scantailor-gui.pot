@@ -960,6 +960,10 @@ msgid "Its width/height ({aspect}) differs from that of most images ({median}): 
 msgstr ""
 
 #: panels.rs
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr ""
+
+#: panels.rs
 msgid "Apply to all images"
 msgstr ""
 
@@ -1306,6 +1310,10 @@ msgid "An area of text"
 msgstr ""
 
 #: panels.rs
+msgid "An area OCR does not read"
+msgstr ""
+
+#: panels.rs
 msgid "Free shape"
 msgstr ""
 
@@ -1450,11 +1458,19 @@ msgid "Pictures and areas of text (mixed pages): {count}"
 msgstr ""
 
 #: panels.rs
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr ""
+
+#: panels.rs
 msgid "Ctrl+drag adds:"
 msgstr ""
 
 #: panels.rs
 msgid "Pictures and areas of text count on mixed pages: a picture is kept in color or gray, an area of text is written in black and white, whatever is found there."
+msgstr ""
+
+#: panels.rs
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr ""
 
 #: panels.rs
@@ -1678,11 +1694,29 @@ msgid "Look again"
 msgstr ""
 
 #: panels.rs
-msgid "Languages:"
+msgid "Not installed: {languages}"
 msgstr ""
 
 #: panels.rs
-msgid "Not installed: {languages}"
+msgid "As the book ({languages})"
+msgstr ""
+
+#: panels.rs
+msgid "OCR languages:"
+msgstr ""
+
+#: panels.rs
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr ""
+
+#: panels.rs
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: panels.rs
+msgid "Languages:"
 msgstr ""
 
 #: panels.rs

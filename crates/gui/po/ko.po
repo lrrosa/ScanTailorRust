@@ -1342,3 +1342,28 @@ msgstr "선에서"
 
 msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
 msgstr "ScanTailor처럼 먼저 세로선(접힌 선, 종이 가장자리), 그다음 여백."
+
+msgid "An area OCR does not read"
+msgstr "OCR이 읽지 않는 영역"
+
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr "OCR이 읽지 않는 영역(로고, 손글씨): {count}"
+
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr "이 영역의 텍스트는 검색 가능한 PDF에 들어가지 않습니다. 페이지에는 그대로 보입니다."
+
+msgid "As the book ({languages})"
+msgstr "책과 같음({languages})"
+
+msgid "OCR languages:"
+msgstr "OCR 언어:"
+
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr "검색 가능한 PDF를 위한 이 페이지 텍스트의 언어입니다. 다른 언어로 된 표지처럼 책의 언어와 다를 때 선택합니다."
+
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] "선택한 {n}페이지에 같은 언어 적용"
+
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr "글자가 위아래로 뒤집힌 것처럼 보이지만, 이미지를 회전하기에는 글자가 너무 적습니다. 방향을 확인하세요."

@@ -286,7 +286,10 @@ the progress and the GPU in use at the bottom.
   a polygon (closed by a click on its first corner or Enter, dropped with Esc); near the pointer
   the corners of an area show, to be dragged, removed with a right click, or added with Ctrl and
   a click on a side; a right click elsewhere on an area removes it, or picks its fill color from
-  the page (with the next click, the color around it as written) or makes it white again;
+  the page (with the next click, the color around it as written) or makes it white again; the
+  panel chooses what is added: such an area, a picture or an area of text of a
+  [mixed page](#mixed-pages-and-picture-zones), or an area that [OCR](#searchable-pdfs-ocr) does
+  not read, hatched because the page still shows it; the choice stays from page to page;
   in the panel, Even out the illumination turns it on or off for this color page (off for a
   cover or a photograph). After writing, an orange mark in the list shows the pages with ink
   just outside their content box, which may cut text; a check mark the pages written, gray when
@@ -304,7 +307,9 @@ the progress and the GPU in use at the bottom.
   one or all. The list can be sorted by deskew angle, skew confidence, or content width or
   height, to find the pages that need a look. In Fix Orientation, a question mark marks the
   images whose proportions differ from those of most images and whose orientation was neither
-  found in their text nor set by hand: often a scan in the wrong orientation.
+  found in their text nor set by hand: often a scan in the wrong orientation. It also marks those
+  whose text looks upside down but is too little to turn them for it, until their orientation is
+  set by hand; the panel tells which of the two it is.
 - **Writing.** The button next to a stage analyzes all images (stages 1 to 5) or writes all
   pages (stage 6), in the background, with progress and a Cancel button. Tools > Write Changed
   Pages writes only the pages never written, or changed since. File > Export PDF (or the button
@@ -312,7 +317,7 @@ the progress and the GPU in use at the bottom.
   chosen) puts the written pages in one PDF, in the background too. Searchable text (OCR), in
   the same section, reads the text of the pages with Tesseract, in the languages chosen among
   those it has (when it is first turned on, the language of the interface, if Tesseract has
-  it, and English).
+  it, and English); a page can have languages of its own (OCR languages, in its options).
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
   prepared by an agent and checked in the GUI, or the other way round.
 
@@ -1283,9 +1288,12 @@ Homebrew, `/usr/bin`, ...); the languages are those of `tesseract --list-langs`,
 A page can have its own languages, such as the cover in Portuguese of a book in English
 (`ocr_languages` of the page), and areas that are not read, such as logos and handwriting
 (`ocr_ignore_zones`, in the pixels of its content box): Tesseract gets the page with those areas
-white, and the output shows them as they are. They are set with `set_page` or `set_pages` in the
-MCP server, or in the project file (`images[].pages`); the GUI keeps them, and has no controls
-for them yet.
+white, and the output shows them as they are. In the GUI's Output stage, OCR languages, in the
+options of the page, chooses its languages among those Tesseract has (As the book gives it those
+of the book again), for the other selected pages too; the areas are drawn on the page like the
+fill zones, after choosing An area OCR does not read in the panel, and are shown hatched in
+violet. In the MCP server they are set with `set_page` or `set_pages`, and in the project file
+in `images[].pages`. Neither makes the written pages out of date: they count in the next export.
 
 Pages are read in parallel, one Tesseract per page, the image given to it as it was written,
 at its resolution. On a 16-thread processor, 20 pages of a typeset book at 600 DPI take 5 s more

@@ -1364,3 +1364,29 @@ msgstr "Em linhas"
 
 msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
 msgstr "Como o ScanTailor faz: primeiro as linhas verticais (a dobra, as bordas do papel), depois o espaço em branco."
+
+msgid "An area OCR does not read"
+msgstr "Uma área que o OCR não lê"
+
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr "Áreas que o OCR não lê (logotipos, manuscritos): {count}"
+
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr "O texto destas áreas fica fora do PDF pesquisável; a página continua a mostrá-las."
+
+msgid "As the book ({languages})"
+msgstr "Como o livro ({languages})"
+
+msgid "OCR languages:"
+msgstr "Idiomas do OCR:"
+
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr "Os idiomas do texto desta página, para o PDF pesquisável, quando não são os do livro, como uma capa em outro idioma."
+
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] "Mesmos idiomas em {n} página selecionada"
+msgstr[1] "Mesmos idiomas em {n} páginas selecionadas"
+
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr "O texto dela parece estar de cabeça para baixo, mas é pouco para girar a imagem por ele: confira a orientação."

@@ -1342,3 +1342,28 @@ msgstr "在线上"
 
 msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
 msgstr "与 ScanTailor 相同：先找竖线（折痕、纸张边缘），再找空白。"
+
+msgid "An area OCR does not read"
+msgstr "OCR 不读取的区域"
+
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr "OCR 不读取的区域（徽标、手写）：{count}"
+
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr "这些区域的文字不会放入可搜索的 PDF；页面上仍会显示它们。"
+
+msgid "As the book ({languages})"
+msgstr "与书相同（{languages}）"
+
+msgid "OCR languages:"
+msgstr "OCR 语言："
+
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr "此页文字的语言，用于可搜索的 PDF；在与书的语言不同时选择，例如封面使用另一种语言。"
+
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] "所选的 {n} 页使用相同语言"
+
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr "其文字看起来上下颠倒，但文字太少，不足以据此旋转图像：请检查其方向。"

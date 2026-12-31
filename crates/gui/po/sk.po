@@ -1386,3 +1386,30 @@ msgstr "Na čiarach"
 
 msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
 msgstr "Ako ScanTailor: najprv zvislé čiary (ohyb, okraje papiera), potom prázdna medzera."
+
+msgid "An area OCR does not read"
+msgstr "Oblasť, ktorú OCR nečíta"
+
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr "Oblasti, ktoré OCR nečíta (logá, rukopis): {count}"
+
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr "Text týchto oblastí sa do prehľadávateľného PDF nedostane; na strane ich stále vidno."
+
+msgid "As the book ({languages})"
+msgstr "Ako kniha ({languages})"
+
+msgid "OCR languages:"
+msgstr "Jazyky OCR:"
+
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr "Jazyky textu tejto strany pre prehľadávateľné PDF, ak nie sú rovnaké ako jazyky knihy, napríklad pri obálke v inom jazyku."
+
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] "Rovnaké jazyky pre vybrané ({n})"
+msgstr[1] "Rovnaké jazyky pre vybrané ({n})"
+msgstr[2] "Rovnaké jazyky pre vybrané ({n})"
+
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr "Jeho text vyzerá hore nohami, ale je ho príliš málo na to, aby sa podľa neho obrázok otočil: skontrolujte orientáciu."

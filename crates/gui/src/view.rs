@@ -204,6 +204,60 @@ pub fn paint_poly(painter: &Painter, pts: &[PointF], xf: &Affine2, stroke: Strok
     }
 }
 
+/// Diagonal lines `step` points apart over the inside of the polygon `pts` (on the screen), so
+/// that what is under it still shows; only those that cross `clip` are drawn.
+pub fn paint_hatch(painter: &Painter, pts: &[Pos2], clip: Rect, step: f32, stroke: Stroke) {
+    for line in hatch(pts, clip, step) {
+        painter.line_segment(line, stroke);
+    }
+}
+
+/// The lines of [`paint_hatch`], along `x + y = k * step`.
+fn hatch(pts: &[Pos2], clip: Rect, step: f32) -> Vec<[Pos2; 2]> {
+    let shown = Rect::from_points(pts).intersect(clip);
+    let mut lines = Vec::new();
+    if pts.len() < 3 || !shown.is_positive() {
+        return lines;
+    }
+    let first = ((shown.min.x + shown.min.y) / step).ceil() as i64;
+    let last = ((shown.max.x + shown.max.y) / step).floor() as i64;
+    for k in first..=last {
+        let c = k as f32 * step;
+        // Where the line crosses the sides of the polygon: inside between each two of them.
+        let mut xs: Vec<f32> = Vec::new();
+        for (i, a) in pts.iter().enumerate() {
+            let b = pts[(i + 1) % pts.len()];
+            let (da, db) = (a.x + a.y - c, b.x + b.y - c);
+            if (da < 0.0) != (db < 0.0) {
+                xs.push(a.x + (b.x - a.x) * (da / (da - db)));
+            }
+        }
+        xs.sort_by(f32::total_cmp);
+        let (pairs, _) = xs.as_chunks::<2>();
+        lines.extend(pairs.iter().map(|x| x.map(|x| pos2(x, c - x))));
+    }
+    lines
+}
+
+/// The texts of a frame, and where they are on the screen, the topmost last.
+#[cfg(test)]
+pub fn texts_in(out: &egui::FullOutput) -> Vec<(String, Rect)> {
+    fn collect(shape: &Shape, texts: &mut Vec<(String, Rect)>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, texts)),
+            Shape::Text(t) => {
+                texts.push((t.galley.text().to_string(), t.visual_bounding_rect()));
+            }
+            _ => {}
+        }
+    }
+    let mut texts = Vec::new();
+    for s in &out.shapes {
+        collect(&s.shape, &mut texts);
+    }
+    texts
+}
+
 /// A triangle pointing right (a "run" icon) in the middle of `rect`. The default fonts have
 /// no such glyph.
 pub fn paint_play(painter: &Painter, rect: Rect, color: Color32) {
@@ -262,6 +316,39 @@ mod tests {
         let e = elide("a_very_long_file_name_0001.tif", 12);
         assert_eq!(e.chars().count(), 12);
         assert!(e.starts_with("a_ver") && e.ends_with(".tif") && e.contains('…'));
+    }
+
+    #[test]
+    fn hatches_fill_the_inside_of_a_polygon() {
+        let all = Rect::from_min_max(pos2(-100.0, -100.0), pos2(200.0, 200.0));
+        // A square with a notch cut out of its right side.
+        let pts = [
+            pos2(0.0, 0.0),
+            pos2(100.0, 0.0),
+            pos2(100.0, 40.0),
+            pos2(50.0, 40.0),
+            pos2(50.0, 60.0),
+            pos2(100.0, 60.0),
+            pos2(100.0, 100.0),
+            pos2(0.0, 100.0),
+        ];
+        let lines = hatch(&pts, all, 10.0);
+        assert!(lines.len() > 15, "{}", lines.len());
+        for [a, b] in &lines {
+            assert!((a.x + a.y - b.x - b.y).abs() < 1e-3);
+            let m = a.lerp(*b, 0.5);
+            assert!((0.0..=100.0).contains(&m.x) && (0.0..=100.0).contains(&m.y));
+            assert!(!(m.x > 50.5 && m.y > 40.5 && m.y < 59.5), "{a:?} {b:?}");
+        }
+        // One diagonal goes in and out of the notch: two lines.
+        let split = lines
+            .iter()
+            .filter(|[a, _]| (a.x + a.y - 130.0).abs() < 1e-3);
+        assert_eq!(split.count(), 2);
+        // Zoomed far in, only the lines on screen.
+        let far = pts.map(|p| pos2(p.x * 1e4, p.y * 1e4));
+        assert!(hatch(&far, all, 10.0).len() <= 41);
+        assert!(hatch(&pts[..2], all, 10.0).is_empty());
     }
 
     #[test]

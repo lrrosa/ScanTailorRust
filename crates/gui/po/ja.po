@@ -1342,3 +1342,28 @@ msgstr "線で"
 
 msgid "As ScanTailor does: vertical lines first (the fold, the edges of the paper), then the whitespace."
 msgstr "ScanTailor と同じく、まず縦線（折り目、紙の端）、次に余白。"
+
+msgid "An area OCR does not read"
+msgstr "OCRが読み取らない領域"
+
+msgid "Areas OCR does not read (logos, handwriting): {count}"
+msgstr "OCRが読み取らない領域（ロゴ、手書き）：{count}"
+
+msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr "これらの領域のテキストは検索可能なPDFに入りません。ページにはそのまま表示されます。"
+
+msgid "As the book ({languages})"
+msgstr "本と同じ（{languages}）"
+
+msgid "OCR languages:"
+msgstr "OCRの言語："
+
+msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
+msgstr "検索可能なPDFのための、このページのテキストの言語です。別の言語の表紙など、本の言語と異なる場合に選びます。"
+
+msgid "Same languages on {n} selected page"
+msgid_plural "Same languages on {n} selected pages"
+msgstr[0] "選択した{n}ページも同じ言語にする"
+
+msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
+msgstr "文字が上下逆さまのようですが、画像を回転するには文字が少なすぎます。向きを確認してください。"
