@@ -79,7 +79,9 @@ The stages are the ones of ScanTailor:
    trimmed off), a manual box, the whole page, or a page marked blank; optionally with some
    millimeters of padding around every box. The paper is found where dark borders (the scanner
    background) surround it (`PageFinder`). A row of punched holes along an edge (a spiral, comb
-   or ring binding), which a dark background shows as dark dots, is left out of the content.
+   or ring binding) is left out of the content: dark dots over a dark background, or only the
+   shadows at the ends of the slots over a light one. The index tab of a chapter, a black block
+   with a white number at the edge of the paper, is kept.
 5. **Margins**: margins in millimeters around the content, alignment, and pages sized alike
    (`--match-layout`), which a page of another size can be left out of. Besides top, center,
    bottom, left and right, the content can keep its position on the paper (`original`): the
@@ -114,7 +116,8 @@ its file at its resolution: black-and-white pages as lossless JBIG2 (`JBIG2Decod
 or CCITT Group 4 (`CCITTFaxDecode`), color and grayscale pages as JPEG (`DCTDecode`, quality 85
 by default) or lossless Flate. Nothing is rendered again: a G4 TIFF goes into a G4 PDF as it is,
 other files are decoded and encoded once, and the file is written page by page. Pages without an output file are left out, with a
-warning; pages written before their last changes are included, with a warning. The text of the
+warning; pages written before their last changes are included, with a warning. The PDF has the
+date and time it was made (`CreationDate`). The text of the
 pages can be read by Tesseract and put in the PDF, invisible over the images, so that it can be
 searched and copied: see [Searchable PDFs (OCR)](#searchable-pdfs-ocr).
 
@@ -516,7 +519,8 @@ a page) as version 6; one with picture zones, another `options.output.picture_sh
 alignment or `options.page_layout.auto_margins` as version 9; one with the `marginal` or
 `manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10;
 one with the [morphology](#morphology) (`options.output.morphology`) as version 11; one with
-`options.output.picture_box_sensitivity` below 100 as version 12.
+`options.output.picture_box_sensitivity` below 100 as version 12; one with `ocr_languages` or
+`ocr_ignore_zones` in a page as version 14.
 `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
@@ -572,15 +576,16 @@ one project open and offers these tools:
 | `server_info` | Version, GPU in use (or why none), Tesseract and its languages (or why none), operation counters, project state |
 | `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files, directories and [FineReader projects](#abbyy-finereader-projects), or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
-| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation; warnings for the images whose proportions differ from those of most |
-| `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others) |
-| `set_page`, `set_image` | Per-page rotation, content box, whole page or blank, margins, matched size, color mode, threshold, illumination, fill zones; per-image resolution, orientation, layout, manual split |
-| `set_pages` | `set_page` for a list of pages in one call: all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
-| `preview_page` | The page as it will be written, as an image, optionally zoomed into a region |
+| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation, and those that may be upside down but have too little text to be turned (`maybe_upside_down`); warnings for the images whose proportions differ from those of most. For many images it sums up; `details` true gives them one by one |
+| `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others); `brief` gives one short line a page |
+| `set_page`, `set_image` | Per-page rotation, content box, whole page or blank, margins, matched size, color mode, threshold, illumination, fill zones, languages and ignored areas of OCR; per-image resolution, orientation, layout, manual split |
+| `set_pages` | `set_page` for a list of pages in one call, given in the call or in a JSON file (`file`): all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
+| `preview_page` | The page as it will be written, as an image, optionally zoomed into a region. A smaller preview is made at the output resolution and then reduced, so that thin strokes show as they will be |
 | `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
 | `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
 | `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as lossless JBIG2 or CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page |
+| `job_status` | Wait for the work that goes on in the background, ask how far it is, or stop it (`stop`) |
 
 It also offers three prompts, ready-made requests that walk an agent through a whole job and
 tell it what to look for at each step (Claude Code shows them as `/mcp__scantailor__<name>`,
@@ -593,9 +598,19 @@ missing.
 | `review_pages` | `project`, `pages` | Review the pages of a project and correct content boxes, splits, deskew and blank pages; write again only what changed |
 | `tune_output` | `pages` | Check the black-and-white pages at full resolution, tune the threshold, its method and despeckling; choose the pages that stay in color |
 
-Long operations (`analyze`, `process`, `export_pdf`) report progress notifications when the
-client asks for them and stop when the request is cancelled. Tool calls run one at a time; pings
-are answered while they run. Errors are tool results with `isError`, so that the agent can correct itself.
+Long operations (`analyze`, `process`, `export_pdf`, and `set_pages` when images are analyzed
+again) report progress notifications when the client asks for them and stop when the request is
+cancelled. Clients give up on a call after a time, often a minute, so these calls answer after
+45 s at most (`wait_seconds`), done or not: `running`, `done` and `total` then tell how far the
+work is. It goes on in the background, and `job_status` waits for the rest and gives the
+result. Meanwhile the project can be looked at, not changed. While `process` writes, the project
+is saved every 15 s to `scantailor-autosave.json` in the output folder, apart from the project
+file: if the server is closed before `save_project`, open that file with `open_project`, and
+`process` with `only_changed` writes the pages that are left. `save_project` removes it.
+
+The answers are kept small enough for the clients: the results of more than 40 pages are summed
+up (`details` true gives them all), and an image above 2.5 MB is sent as a JPEG, reduced if need
+be. Tool calls run one at a time; pings are answered while they run. Errors are tool results with `isError`, so that the agent can correct itself.
 
 MCP clients start the server with every session and leave it running, used or not, often
 several at once. So it opens the [GPU](#gpu) only when a tool needs it, and after two minutes
@@ -771,8 +786,18 @@ Differences:
   taken for that background, in the split stage and in the paper box.
 - A row of punched holes along an edge of the paper (spiral, comb, wire or ring binding: solid
   blobs of one size, at regular intervals, within 14 mm of the edge, with nothing between them
-  and the edge) is left out of the content detection, of the offcut detection and of the ink
-  looked for outside a content box.
+  and the edge) is left out of the content detection, of the offcut detection, of the
+  orientation and the deskew, and of the ink looked for outside a content box. So is a row of
+  slots over a light background, of which the scan shows only the two short sides: bars of one
+  width in a line along the edge, in two series with the same step. Where their shadow is too
+  pale to be black, the content detection looks for them in the gray page.
+- An index tab (a black block of 5 to 30 mm with a white number or letter, at an edge of the
+  paper) belongs to the content and is not cut off with the offcut, though it looks like a
+  shadow.
+- A page with nothing but specks is blank.
+- The larger the skew found, the more confidence it needs to be applied, and a page without
+  anything as wide as a line of text (15 mm) is not turned: a few marks that happen to be in a
+  line, or handwriting, are no measure.
 - Illumination normalization of color pages evens out each color channel on its own (within 15%
   of the gray background), so that cream or yellowed paper comes out white; upstream divides the
   three by the gray background, which keeps the tint. A page whose background is darker than
@@ -1255,12 +1280,19 @@ Homebrew, `/usr/bin`, ...); the languages are those of `tesseract --list-langs`,
 `TESSDATA_PREFIX`. Languages are named as Tesseract names them (`eng`, `por`, `deu`,
 `chi_sim`), several joined with `+` (`por+eng`): the first is the main one.
 
+A page can have its own languages, such as the cover in Portuguese of a book in English
+(`ocr_languages` of the page), and areas that are not read, such as logos and handwriting
+(`ocr_ignore_zones`, in the pixels of its content box): Tesseract gets the page with those areas
+white, and the output shows them as they are. They are set with `set_page` or `set_pages` in the
+MCP server, or in the project file (`images[].pages`); the GUI keeps them, and has no controls
+for them yet.
+
 Pages are read in parallel, one Tesseract per page, the image given to it as it was written,
 at its resolution. On a 16-thread processor, 20 pages of a typeset book at 600 DPI take 5 s more
 than the PDF without text, and the text adds about 6 KB a page. What Tesseract read is kept, as
 hOCR, in an `ocr` folder next to the output files (`ocr/<file>.hocr`), with the size and time
-of the file, its resolution, the languages and the version of Tesseract: the next export reads
-again only the pages whose files changed. A page whose text cannot be read goes in the PDF
+of the file, its resolution, the languages, the areas ignored and the version of Tesseract: the
+next export reads again only the pages that changed. A page whose text cannot be read goes in the PDF
 without text, and is reported.
 
 ## Debugging

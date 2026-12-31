@@ -1,32 +1,65 @@
-//! The server state (open project, accelerator, last loaded source image) and the tools.
+//! The server state (open project, accelerator, last loaded source image, work in the
+//! background) and the tools.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
 use scantailor_core::imageproc::{Rect, RectF};
 use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
+use scantailor_core::ocr::tesseract::split_languages;
 use scantailor_core::preview::SheetView;
-use scantailor_core::project::{BatchError, FillZone, PictureZone};
+use scantailor_core::project::{BatchError, FillZone, OcrIgnoreZone, PictureZone};
 use scantailor_core::{
     Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves,
-    FULL_BOX_SENSITIVITY, ImageOverrides, OrientationSource, OutputFiles, PageAnalysis, PageId,
-    PageOverrides, PagePlan, PdfBilevelCompression, PdfImageCompression, PdfStep, PictureShape,
-    PictureZoneKind, PipelineStage, ProcessingOptions, Project, SplitLayout, ocr, preview,
+    FULL_BOX_SENSITIVITY, ImageAnalysis, ImageOverrides, OrientationSource, OutputFiles,
+    OutputRecord, PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression,
+    PdfImageCompression, PdfStep, PictureShape, PictureZoneKind, PipelineStage, ProcessingOptions,
+    Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::Ctx;
+use crate::job::{Event, Job, Work};
 use crate::tools::{self, Tool};
 
 const NO_PROJECT: &str = "no project is open: call new_project or open_project first";
 
+/// The tools that may be called while work runs in the background: those that leave the
+/// project, which the work has a copy of, as it is.
+const WHILE_WORKING: &[&str] = &[
+    "server_info",
+    "get_project",
+    "save_project",
+    "list_pages",
+    "get_page",
+    "preview_page",
+    "preview_analysis",
+    "preview_sheet",
+    "job_status",
+];
+
+/// How long a call waits for the work it started, unless told otherwise: many clients give up
+/// on a call after 60 seconds.
+pub const DEFAULT_WAIT: u64 = 45;
+/// How often the work in the background is looked at.
+const POLL: Duration = Duration::from_millis(100);
+
+/// The project saved by itself while the pages are written, in the folder of the pages.
+const AUTOSAVE: &str = "scantailor-autosave.json";
+const AUTOSAVE_EVERY: Duration = Duration::from_secs(15);
+
+/// The results of more pages than this are summed up, unless `details` asks for all of them.
+const MAX_LISTED: usize = 40;
+/// The pages of `list_pages` and the images of `get_project` shown when no limit is given.
+pub const PAGE_LIMIT: usize = 100;
+
 pub struct Server {
-    accel: Accelerator,
+    accel: Arc<Accelerator>,
     jobs: usize,
     /// Directories the server may read and write in; empty = anywhere.
     allow: Vec<PathBuf>,
@@ -35,6 +68,14 @@ pub struct Server {
     /// The project changed since it was opened or saved.
     dirty: bool,
     cache: SourceCache,
+    /// The work running in the background.
+    job: Option<Job>,
+    /// How the last work ended, and its tool, until other work starts.
+    finished: Option<(&'static str, Result<Value, String>)>,
+    /// The file the project was saved to by itself ([`AUTOSAVE`]), until the user's is.
+    autosaved: Option<PathBuf>,
+    /// When it last was, in the work that runs.
+    autosaved_at: Option<Instant>,
 }
 
 fn project(p: &Option<Project>) -> Result<&Project> {
@@ -48,13 +89,17 @@ fn project_mut(p: &mut Option<Project>) -> Result<&mut Project> {
 impl Server {
     pub fn new(accel: Accelerator, jobs: usize, allow: &[PathBuf]) -> Self {
         Self {
-            accel,
+            accel: Arc::new(accel),
             jobs: jobs.max(1),
             allow: allow.iter().map(|p| normalize(p)).collect(),
             project: None,
             project_file: None,
             dirty: false,
             cache: SourceCache::default(),
+            job: None,
+            finished: None,
+            autosaved: None,
+            autosaved_at: None,
         }
     }
 
@@ -69,6 +114,16 @@ impl Server {
         let tool = tools::find(name).with_context(|| format!("unknown tool {name:?}"))?;
         let empty = json!({});
         let a = Args::new(if args.is_null() { &empty } else { args }, tool)?;
+        self.poll();
+        if let Some(job) = &self.job {
+            ensure!(
+                WHILE_WORKING.contains(&name),
+                "{} is running ({}): wait for it with job_status, or stop it with job_status \
+                 stop true",
+                job.tool,
+                job.progress().message
+            );
+        }
         match name {
             "server_info" => Ok(text(self.server_info())),
             "new_project" => self.new_project(&a).map(text),
@@ -97,6 +152,7 @@ impl Server {
             "preview_sheet" => self.preview_sheet(&a, ctx),
             "process" => self.process(&a, ctx).map(text),
             "export_pdf" => self.export_pdf(&a, ctx).map(text),
+            "job_status" => self.job_status(&a, ctx).map(text),
             _ => bail!("tool {name} is not implemented"),
         }
     }
@@ -114,6 +170,7 @@ impl Server {
             "allowed_directories": if self.allow.is_empty() { json!("any") } else { json!(self.allow) },
             "input_extensions": io::INPUT_EXTENSIONS,
             "ocr": ocr_info(),
+            "running": self.job.as_ref().map(|job| job.tool),
             "project": self.project.as_ref().map(|p| json!({
                 "file": self.project_file,
                 "images": p.images.len(),
@@ -122,6 +179,183 @@ impl Server {
                 "unsaved_changes": self.dirty,
             })),
         })
+    }
+
+    // ---- work in the background -------------------------------------------------------------
+
+    /// Whether work runs in the background: [`Server::poll`] has to be called now and then.
+    pub fn is_working(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// Takes what the work in the background sent since the last time.
+    pub fn poll(&mut self) {
+        while let Some(event) = self.job.as_ref().and_then(|job| job.next(Duration::ZERO)) {
+            self.take(event);
+        }
+    }
+
+    /// Stops the work in the background and waits for its end.
+    pub fn stop_work(&mut self) {
+        while let Some(job) = &self.job {
+            job.stop();
+            if let Some(event) = job.next(POLL) {
+                self.take(event);
+            }
+        }
+    }
+
+    /// Puts what the work found and wrote in the project.
+    fn take(&mut self, event: Event) {
+        match event {
+            Event::Analyzed(list) => {
+                if let Some(p) = &mut self.project {
+                    for (i, analysis) in list {
+                        p.images[i].analysis = Some(analysis);
+                        p.images[i].previous_analysis = None;
+                    }
+                }
+                self.dirty = true;
+            }
+            Event::Written(outputs) => {
+                if let Some(p) = &mut self.project {
+                    p.record_outputs(&outputs);
+                }
+                self.dirty = true;
+            }
+            Event::Done(result) => {
+                let Some(job) = self.job.take() else { return };
+                if job.tool == "process" && self.dirty {
+                    self.autosave();
+                }
+                self.finished = Some((job.tool, result.map_err(|e| format!("{e:#}"))));
+                return;
+            }
+        }
+        // While pages are written: hours of work may be in what the client loses with the
+        // server.
+        if self.job.as_ref().is_some_and(|job| job.tool == "process")
+            && self
+                .autosaved_at
+                .is_none_or(|at| at.elapsed() >= AUTOSAVE_EVERY)
+        {
+            self.autosave();
+        }
+    }
+
+    /// Saves the project beside the pages, apart from the file of the user.
+    fn autosave(&mut self) {
+        let Some(p) = &self.project else { return };
+        let path = p.output_dir.join(AUTOSAVE);
+        let saved = std::fs::create_dir_all(&p.output_dir)
+            .map_err(anyhow::Error::from)
+            .and_then(|()| p.save(&path));
+        match saved {
+            Ok(()) => self.autosaved = Some(path),
+            Err(e) => log::warn!("the project was not saved to {}: {e:#}", path.display()),
+        }
+        self.autosaved_at = Some(Instant::now());
+    }
+
+    /// Runs `work` on a copy of the project, and waits for it as the call `a` says. Returns its
+    /// result, or how far it is.
+    fn run(
+        &mut self,
+        tool: &'static str,
+        a: &Args,
+        ctx: &Ctx,
+        work: impl FnOnce(Project, &Accelerator, usize, &Work) -> Result<Value> + Send + 'static,
+    ) -> Result<Value> {
+        let wait = wait_arg(a)?;
+        let p = project(&self.project)?.clone();
+        let (accel, jobs) = (self.accel.clone(), self.jobs);
+        self.finished = None;
+        self.autosaved_at = None;
+        self.job = Some(Job::start(tool, move |w| work(p, &accel, jobs, w))?);
+        if !self.wait(wait, ctx)? {
+            return Ok(self.working());
+        }
+        match self.finished.take() {
+            Some((_, Ok(v))) => Ok(self.with_autosave(tool, v)),
+            Some((_, Err(e))) => Err(anyhow!(e)),
+            None => bail!("internal error: no result"),
+        }
+    }
+
+    /// Waits up to `wait` for the work in the background, with progress; returns whether it
+    /// ended. A cancelled call stops the work.
+    fn wait(&mut self, wait: Duration, ctx: &Ctx) -> Result<bool> {
+        let until = Instant::now() + wait;
+        while let Some(job) = &self.job {
+            if ctx.check().is_err() {
+                self.stop_work();
+                break;
+            }
+            let p = job.progress();
+            if p.total > 0 {
+                ctx.notify(p.done, p.total, &p.message);
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            if let Some(event) = job.next(left.min(POLL)) {
+                self.take(event);
+            }
+        }
+        ctx.check()?;
+        Ok(true)
+    }
+
+    /// How far the work in the background is.
+    fn working(&self) -> Value {
+        let Some(job) = &self.job else {
+            return json!({"running": null});
+        };
+        let p = job.progress();
+        let v = json!({
+            "running": job.tool,
+            "done": p.done,
+            "total": p.total,
+            "message": p.message,
+            "seconds": job.started.elapsed().as_secs_f64(),
+            "note": "it goes on in the background: call job_status to wait for the rest and get \
+                the result, or job_status with stop true to stop it. The pages can be looked at \
+                meanwhile, not changed.",
+        });
+        self.with_autosave(job.tool, v)
+    }
+
+    /// The result `v` of `tool`, with the file the project was saved to by itself while the
+    /// pages were written.
+    fn with_autosave(&self, tool: &str, mut v: Value) -> Value {
+        if tool == "process"
+            && let Some(path) = &self.autosaved
+            && let Some(o) = v.as_object_mut()
+        {
+            o.insert("autosaved".into(), json!(path));
+        }
+        v
+    }
+
+    fn job_status(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
+        let wait = wait_arg(a)?;
+        if a.get::<bool>("stop")?.unwrap_or(false) {
+            self.stop_work();
+        }
+        if !self.wait(wait, ctx)? {
+            return Ok(self.working());
+        }
+        match &self.finished {
+            Some((tool, Ok(v))) => {
+                Ok(json!({"finished": tool, "result": self.with_autosave(tool, v.clone())}))
+            }
+            Some((tool, Err(e))) => bail!("{tool} failed: {e}"),
+            None => Ok(json!({
+                "running": null,
+                "note": "no work was started since the server started",
+            })),
+        }
     }
 
     // ---- project ----------------------------------------------------------------------------
@@ -151,9 +385,19 @@ impl Server {
         self.project = Some(Project::new(&files, &output_dir, options));
         self.project_file = None;
         self.dirty = true;
-        let mut v = self.project_summary(0, 200)?;
+        self.autosaved = None;
+        let mut v = self.project_summary(0, PAGE_LIMIT)?;
         if replaced_unsaved {
             v["note"] = json!("the previous project had unsaved changes");
+        }
+        let autosave = output_dir.join(AUTOSAVE);
+        if autosave.is_file() {
+            v["autosaved"] = json!(autosave);
+            v["autosaved_note"] = json!(
+                "the output folder has the project of an earlier process that was not saved: to \
+                 go on with it instead, open it with open_project, and process with \
+                 only_changed true writes the pages that are left"
+            );
         }
         Ok(v)
     }
@@ -167,9 +411,17 @@ impl Server {
         }
         check_path(&self.allow, &p.output_dir)?;
         self.project = Some(p);
-        self.project_file = Some(path);
+        self.autosaved = None;
         self.dirty = false;
-        self.project_summary(0, 200)
+        // The file saved by the server is not one of the user's: it is still to be saved.
+        if path.file_name().is_some_and(|n| n == AUTOSAVE) {
+            self.project_file = None;
+            self.dirty = true;
+            self.autosaved = Some(path);
+        } else {
+            self.project_file = Some(path);
+        }
+        self.project_summary(0, PAGE_LIMIT)
     }
 
     fn save_project(&mut self, a: &Args) -> Result<Value> {
@@ -187,6 +439,15 @@ impl Server {
         }
         p.save(&path)?;
         let images = p.images.len();
+        // What was saved by itself is in this file now.
+        if let Some(auto) = self.autosaved.take()
+            && auto != path
+        {
+            match std::fs::remove_file(&auto) {
+                Ok(()) => log::debug!("{} removed", auto.display()),
+                Err(e) => log::warn!("cannot remove {}: {e}", auto.display()),
+            }
+        }
         self.project_file = Some(path.clone());
         self.dirty = false;
         Ok(json!({"saved": path, "images": images}))
@@ -199,7 +460,7 @@ impl Server {
             .take(limit)
             .map(|i| image_entry(p, i))
             .collect();
-        Ok(json!({
+        let mut v = json!({
             "project_file": self.project_file,
             "unsaved_changes": self.dirty,
             "output_dir": p.output_dir,
@@ -208,7 +469,9 @@ impl Server {
             "analyzed_images": p.images.len() - p.unanalyzed().len(),
             "offset": offset,
             "images": images,
-        }))
+        });
+        next_offset(&mut v, offset, limit, p.images.len());
+        Ok(v)
     }
 
     fn set_options(&mut self, a: &Args) -> Result<Value> {
@@ -256,33 +519,14 @@ impl Server {
     }
 
     /// Analyzes the images `todo`, `jobs` at a time, with progress; returns the errors.
-    fn analyze_images(
-        &mut self,
-        todo: &[usize],
-        force: bool,
-        ctx: &Ctx,
-    ) -> Result<Vec<BatchError>> {
-        self.analyze_images_from(todo, force, None, ctx)
-    }
-
-    /// The analysis of the images `todo`, run again from the stage `from` when given.
-    fn analyze_images_from(
-        &mut self,
-        todo: &[usize],
-        force: bool,
-        from: Option<PipelineStage>,
-        ctx: &Ctx,
-    ) -> Result<Vec<BatchError>> {
+    fn analyze_images(&mut self, todo: &[usize], ctx: &Ctx) -> Result<Vec<BatchError>> {
         let jobs = self.jobs;
         let p = project_mut(&mut self.project)?;
         let mut errors = Vec::new();
         let mut done = 0;
         for chunk in todo.chunks(jobs) {
             ctx.check()?;
-            errors.extend(match from {
-                Some(s) => p.analyze_from(&self.accel, Some(chunk), s, jobs),
-                None => p.analyze(&self.accel, Some(chunk), force, jobs),
-            });
+            errors.extend(p.analyze(&self.accel, Some(chunk), false, jobs));
             done += chunk.len();
             ctx.progress(
                 done,
@@ -325,53 +569,88 @@ impl Server {
             .copied()
             .filter(|&i| force || p.images[i].analysis.is_none())
             .collect();
-        let started = Instant::now();
-        let errors = self.analyze_images_from(&todo, force, from, ctx)?;
-        let p = project(&self.project)?;
-        let mut v = json!({
-            "analyzed": todo.len() - errors.len(),
-            "already_analyzed": targets.len() - todo.len(),
-            "seconds": started.elapsed().as_secs_f64(),
-            "errors": errors,
-            "images": targets.iter().map(|&i| image_brief(p, i)).collect::<Vec<_>>(),
-        });
-        let warnings: Vec<Value> = p
-            .aspect_outliers()
-            .iter()
-            .map(|o| {
-                json!({
-                    "image": o.image,
-                    "file": p.images[o.image].file_name(),
-                    "warning": o.message(),
-                })
-            })
-            .collect();
-        if !warnings.is_empty() {
-            v["warnings"] = json!(warnings);
-        }
-        let turned: Vec<Value> = targets
-            .iter()
-            .filter_map(|&i| {
-                let a = p.images[i].analysis.as_ref()?;
-                (a.orientation_source == OrientationSource::Detected
-                    && a.orientation != p.options.orientation)
-                    .then(|| {
-                        json!({
-                            "image": i,
-                            "file": p.images[i].file_name(),
-                            "orientation": a.orientation,
-                        })
+        let details = details(a, targets.len())?;
+        self.run("analyze", a, ctx, move |mut p, accel, jobs, work| {
+            let started = Instant::now();
+            let how = Analyze {
+                force,
+                from,
+                total: todo.len(),
+            };
+            let (done, errors) = analyze_in_job(&mut p, accel, jobs, &todo, how, work);
+            let mut v = json!({
+                "analyzed": done - errors.len(),
+                "already_analyzed": targets.len() - todo.len(),
+                "seconds": started.elapsed().as_secs_f64(),
+                "errors": errors,
+            });
+            if done < todo.len() {
+                v["stopped"] = json!(true);
+                v["not_analyzed"] = json!(todo.len() - done);
+            }
+            if details {
+                v["images"] = targets.iter().map(|&i| image_brief(&p, i)).collect();
+            } else {
+                v["summary"] = analysis_summary(&p, &targets);
+                v["note"] = json!(
+                    "many images: list_pages (brief true for one short line a page), get_page or \
+                     details true give their pages one by one"
+                );
+            }
+            let warnings: Vec<Value> = p
+                .aspect_outliers()
+                .iter()
+                .map(|o| {
+                    json!({
+                        "image": o.image,
+                        "file": p.images[o.image].file_name(),
+                        "warning": o.message(),
                     })
-            })
-            .collect();
-        if !turned.is_empty() {
-            v["turned"] = json!(turned);
-            v["turned_note"] = json!(
-                "the text of these images showed another orientation than that of the options; \
-                 set_image with an orientation overrides it"
-            );
-        }
-        Ok(v)
+                })
+                .collect();
+            if !warnings.is_empty() {
+                v["warnings"] = json!(warnings);
+            }
+            let turned: Vec<Value> = targets
+                .iter()
+                .filter_map(|&i| {
+                    let a = p.images[i].analysis.as_ref()?;
+                    (a.orientation_source == OrientationSource::Detected
+                        && a.orientation != p.options.orientation)
+                        .then(|| {
+                            json!({
+                                "image": i,
+                                "file": p.images[i].file_name(),
+                                "orientation": a.orientation,
+                            })
+                        })
+                })
+                .collect();
+            if !turned.is_empty() {
+                v["turned"] = json!(turned);
+                v["turned_note"] = json!(
+                    "the text of these images showed another orientation than that of the \
+                     options; set_image with an orientation overrides it"
+                );
+            }
+            let doubtful: Vec<Value> = targets
+                .iter()
+                .filter(|&&i| {
+                    let a = p.images[i].analysis.as_ref();
+                    a.is_some_and(|a| a.maybe_upside_down)
+                })
+                .map(|&i| json!({"image": i, "file": p.images[i].file_name()}))
+                .collect();
+            if !doubtful.is_empty() {
+                v["maybe_upside_down"] = json!(doubtful);
+                v["maybe_upside_down_note"] = json!(
+                    "the text of these images looks upside down, but there is too little of it \
+                     to turn them for it: look at them, and turn the ones that are with \
+                     set_image orientation upside_down"
+                );
+            }
+            Ok(v)
+        })
     }
 
     // ---- pages ------------------------------------------------------------------------------
@@ -388,17 +667,26 @@ impl Server {
         let plans = p.plan();
         let odd = p.aspect_outliers();
         let files = p.output_files();
+        let brief = a.get::<bool>("brief")?.unwrap_or(false);
+        let limit = if brief && !a.has("limit") {
+            BRIEF_LIMIT
+        } else {
+            limit
+        };
         let pages: Vec<Value> = plans
             .iter()
             .skip(offset)
             .take(limit)
-            .map(|plan| page_entry(p, &files, plan, &odd))
+            .map(|plan| match brief {
+                true => page_line(p, &files, plan),
+                false => page_entry(p, &files, plan, &odd),
+            })
             .collect();
         let changed = plans
             .iter()
             .filter(|plan| files.status(plan).changed())
             .count();
-        Ok(json!({
+        let mut v = json!({
             "output_dir": p.output_dir,
             "output_dpi": dpi_value(p.options.output.dpi),
             "total_pages": plans.len(),
@@ -406,7 +694,12 @@ impl Server {
             "offset": offset,
             "pages": pages,
             "unanalyzed_images": p.unanalyzed(),
-        }))
+        });
+        if brief {
+            v["columns"] = json!(PAGE_LINE);
+        }
+        next_offset(&mut v, offset, limit, plans.len());
+        Ok(v)
     }
 
     fn page_details(&self, id: PageId) -> Result<Value> {
@@ -433,6 +726,7 @@ impl Server {
                 "color": a.color,
                 "orientation": a.orientation,
                 "orientation_source": a.orientation_source,
+                "maybe_upside_down": a.maybe_upside_down,
                 "work_dpi": a.work_dpi,
                 "work_size": a.work_size,
                 "split": a.split,
@@ -489,8 +783,8 @@ impl Server {
     }
 
     fn set_pages(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
-        let items: Vec<Value> = a.req("pages")?;
-        ensure!(!items.is_empty(), "pages is empty");
+        let items = self.page_changes(a)?;
+        let details = details(a, items.len())?;
         let tool = tools::find("set_page").context("no set_page tool")?;
         let where_ = |n: usize, id: Option<PageId>| match id {
             Some(id) => format!("pages[{n}] (page {id})"),
@@ -518,7 +812,7 @@ impl Server {
             .into_iter()
             .filter(|&i| p.images[i].analysis.is_none())
             .collect();
-        let errors = self.analyze_images(&todo, false, ctx)?;
+        let errors = self.analyze_images(&todo, ctx)?;
         if let Some(e) = errors.first() {
             bail!(
                 "nothing was changed: cannot analyze image {} ({}): {}",
@@ -552,23 +846,76 @@ impl Server {
             .into_iter()
             .filter(|&i| p.images[i].analysis.is_none())
             .collect();
-        let errors = self.analyze_images(&dropped, false, ctx)?;
+        let again = dropped.clone();
+        let changed: BTreeSet<PageId> = changes.into_keys().collect();
+        let report = move |p: &Project, errors: &[BatchError], left: usize| {
+            let mut v = json!({
+                "changed": changed.len(),
+                "reanalyzed_images": dropped,
+                "errors": errors,
+            });
+            if left > 0 {
+                v["stopped"] = json!(true);
+                v["not_analyzed"] = json!(left);
+            }
+            if details {
+                let odd = p.aspect_outliers();
+                let files = p.output_files();
+                v["pages"] = p
+                    .plan()
+                    .iter()
+                    .filter(|plan| changed.contains(&plan.id))
+                    .map(|plan| page_entry(p, &files, plan, &odd))
+                    .collect();
+            } else {
+                v["note"] = json!("many pages: list_pages or details true give them one by one");
+            }
+            v
+        };
+        if again.is_empty() {
+            return Ok(report(project(&self.project)?, &[], 0));
+        }
+        self.run("set_pages", a, ctx, move |mut p, accel, jobs, work| {
+            let how = Analyze {
+                force: false,
+                from: None,
+                total: again.len(),
+            };
+            let (done, errors) = analyze_in_job(&mut p, accel, jobs, &again, how, work);
+            Ok(report(&p, &errors, again.len() - done))
+        })
+    }
 
-        let p = project(&self.project)?;
-        let odd = p.aspect_outliers();
-        let files = p.output_files();
-        let pages: Vec<Value> = p
-            .plan()
-            .iter()
-            .filter(|plan| changes.contains_key(&plan.id))
-            .map(|plan| page_entry(p, &files, plan, &odd))
-            .collect();
-        Ok(json!({
-            "changed": changes.len(),
-            "reanalyzed_images": dropped,
-            "errors": errors,
-            "pages": pages,
-        }))
+    /// The changes of `set_pages`: its list, or that of its file.
+    fn page_changes(&self, a: &Args) -> Result<Vec<Value>> {
+        let items = match (a.get::<Vec<Value>>("pages")?, a.get::<String>("file")?) {
+            (Some(list), None) => list,
+            (None, Some(file)) => {
+                let path = check_path(&self.allow, Path::new(&file))?;
+                let text = std::fs::read_to_string(&path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
+                // Some editors write the mark of UTF-8 first.
+                let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                    .with_context(|| format!("{} is not JSON", path.display()))?;
+                let list = match v {
+                    Value::Array(list) => Some(list),
+                    Value::Object(mut o) => match o.remove("pages") {
+                        Some(Value::Array(list)) => Some(list),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                list.with_context(|| {
+                    format!(
+                        "{} is not a list of changes, nor an object with one in pages",
+                        path.display()
+                    )
+                })?
+            }
+            _ => bail!("give either pages, the list of changes, or file, a JSON file with it"),
+        };
+        ensure!(!items.is_empty(), "there are no changes in the list");
+        Ok(items)
     }
 
     fn set_image(&mut self, a: &Args) -> Result<Value> {
@@ -656,7 +1003,7 @@ impl Server {
             ((out.y as f64 * factor).round() as u32).max(10),
         );
         let src = self.cache.get(&p.images[id.image].input())?;
-        let rendered = p.render_page(&self.accel, &src, &plan, Some(dpi))?;
+        let (rendered, kind) = preview::reduced_page(p, &self.accel, &plan, &src, dpi)?;
         let img = if region.is_some() {
             let (w, h) = rendered.size();
             let (w, h) = (w as f64, h as f64);
@@ -669,17 +1016,18 @@ impl Server {
         } else {
             rendered
         };
-        let png = png.unwrap_or(matches!(img, OutputImage::Bilevel(_)));
-        let info = json!({
+        let png = png.unwrap_or(kind == "bilevel");
+        let mut info = json!({
             "page": id,
             "preview_size": img.size(),
             "preview_dpi": dpi_value(dpi),
             "region": region,
             "output_size": plan.output_size,
             "output_dpi": dpi_value(out),
-            "kind": img.kind(),
+            "kind": kind,
         });
-        Ok(vec![text_block(info), image_block(&img, dpi, png)?])
+        let image = image_block(&img, dpi, png, &mut info)?;
+        Ok(vec![text_block(info), image])
     }
 
     fn preview_analysis(&mut self, a: &Args) -> Result<Vec<Value>> {
@@ -700,10 +1048,8 @@ impl Server {
             "blue: page outlines from the split; red: content boxes; green: page rectangles with margins; magenta: the paper, where dark borders were found around it"
         );
         info["preview_size"] = json!(img.size());
-        Ok(vec![
-            text_block(info),
-            image_block(&img, Dpi::square(72), false)?,
-        ])
+        let image = image_block(&img, Dpi::square(72), false, &mut info)?;
+        Ok(vec![text_block(info), image])
     }
 
     fn preview_sheet(&mut self, a: &Args, ctx: &Ctx) -> Result<Vec<Value>> {
@@ -744,7 +1090,7 @@ impl Server {
                 .into_iter()
                 .filter(|&i| p.images[i].analysis.is_none())
                 .collect();
-            let errors = self.analyze_images(&todo, false, ctx)?;
+            let errors = self.analyze_images(&todo, ctx)?;
             if let Some(e) = errors.first() {
                 bail!(
                     "cannot analyze image {} ({}): {}",
@@ -805,10 +1151,8 @@ impl Server {
         if !unanalyzed.is_empty() {
             v["unanalyzed_images"] = json!(unanalyzed);
         }
-        Ok(vec![
-            text_block(v),
-            image_block(&OutputImage::Rgb(sheet), Dpi::square(72), png)?,
-        ])
+        let image = image_block(&OutputImage::Rgb(sheet), Dpi::square(72), png, &mut v)?;
+        Ok(vec![text_block(v), image])
     }
 
     // ---- output -----------------------------------------------------------------------------
@@ -820,118 +1164,28 @@ impl Server {
             .transpose()?;
         let images: Option<Vec<usize>> = a.get("images")?;
         let only_changed = a.get::<bool>("only_changed")?.unwrap_or(false);
-        let jobs = self.jobs;
-        let p = project_mut(&mut self.project)?;
+        let asked: Option<bool> = a.get("details")?;
+        let p = project(&self.project)?;
         for &i in images.iter().flatten() {
             p.image(i)?;
         }
         for id in pages.iter().flatten() {
             p.image(id.image)?;
         }
-        let wanted = |id: PageId| {
-            pages.as_ref().is_none_or(|ps| ps.contains(&id))
-                && images.as_ref().is_none_or(|is| is.contains(&id.image))
-        };
-        let started = Instant::now();
-
-        // Every image is analyzed: with matched layouts the page sizes depend on all of them.
-        let todo = p.unanalyzed();
-        let to_render = (0..p.images.len())
-            .filter(|&i| {
-                images.as_ref().is_none_or(|is| is.contains(&i))
-                    && pages
-                        .as_ref()
-                        .is_none_or(|ps| ps.iter().any(|id| id.image == i))
-            })
-            .count();
-        let mut done = 0;
-        let mut errors = Vec::new();
-        for chunk in todo.chunks(jobs) {
-            ctx.check()?;
-            errors.extend(p.analyze(&self.accel, Some(chunk), false, jobs));
-            done += chunk.len();
-            ctx.progress(
-                done,
-                todo.len() + to_render,
-                &format!("analyzed {done} of {} images", todo.len()),
-            );
-        }
-        if !todo.is_empty() {
-            self.dirty = true;
-        }
-
-        let plans: Vec<PagePlan> = p.plan().into_iter().filter(|pl| wanted(pl.id)).collect();
-        if let Some(list) = &pages {
-            let missing: Vec<String> = list
-                .iter()
-                .filter(|id| !plans.iter().any(|pl| pl.id == **id))
-                .map(|id| id.to_string())
-                .collect();
-            if !missing.is_empty() && errors.is_empty() {
-                bail!("no such page(s): {} (see list_pages)", missing.join(", "));
-            }
-        }
-        let files = p.output_files();
-        let (plans, up_to_date): (Vec<PagePlan>, Vec<PagePlan>) = plans
-            .into_iter()
-            .partition(|plan| !only_changed || files.status(plan).changed());
-        let mut by_image: BTreeMap<usize, Vec<PagePlan>> = BTreeMap::new();
-        for plan in plans {
-            by_image.entry(plan.id.image).or_default().push(plan);
-        }
-        let groups: Vec<Vec<PagePlan>> = by_image.into_values().collect();
-        let total = done + groups.len();
-        let mut outputs = Vec::new();
-        for (n, chunk) in groups.chunks(jobs).enumerate() {
-            ctx.check()?;
-            let report = p.render_pages(&self.accel, &chunk.concat(), jobs);
-            p.record_outputs(&report.outputs);
-            self.dirty |= !report.outputs.is_empty();
-            outputs.extend(report.outputs);
-            errors.extend(report.errors);
-            done += chunk.len();
-            let written = (n * jobs + chunk.len()).min(groups.len());
-            ctx.progress(
-                done,
-                total,
-                &format!("wrote the pages of {written} of {} images", groups.len()),
-            );
-        }
-        let outputs: Vec<Value> = outputs
-            .iter()
-            .map(|o| {
-                let mut v = json!({
-                    "page": o.page,
-                    "file": file_name(&o.output),
-                    "kind": o.kind,
-                    "size": [o.width, o.height],
-                    "millis": o.millis,
-                });
-                if let Some(colors) = o.colors {
-                    v["colors"] = json!(colors);
-                }
-                if !o.warnings.is_empty() {
-                    v["warnings"] = json!(o.warnings);
-                }
-                v
-            })
-            .collect();
-        let warnings: Vec<Value> = outputs
-            .iter()
-            .filter(|o| o.get("warnings").is_some())
-            .map(|o| json!({"page": o["page"], "warnings": o["warnings"]}))
-            .collect();
-        let up_to_date: Vec<PageId> = up_to_date.iter().map(|pl| pl.id).collect();
-        Ok(json!({
-            "written": outputs.len(),
-            "up_to_date": up_to_date,
-            "output_dir": p.output_dir,
-            "seconds": started.elapsed().as_secs_f64(),
-            "errors": errors,
-            "warnings": warnings,
-            "accel": self.accel.stats(),
-            "outputs": outputs,
-        }))
+        self.run("process", a, ctx, move |p, accel, jobs, work| {
+            process_in_job(
+                p,
+                accel,
+                jobs,
+                &Process {
+                    pages,
+                    images,
+                    only_changed,
+                    details: asked,
+                },
+                work,
+            )
+        })
     }
 
     fn export_pdf(&mut self, a: &Args, ctx: &Ctx) -> Result<Value> {
@@ -945,7 +1199,7 @@ impl Server {
         let quality: Option<u8> = a.get("jpeg_quality")?;
         let ocr: Option<bool> = a.get("ocr")?;
         let ocr_languages: Option<String> = a.get("ocr_languages")?;
-        let jobs = self.jobs;
+        let asked: Option<bool> = a.get("details")?;
         let p = project_mut(&mut self.project)?;
         for id in pages.iter().flatten() {
             p.image(id.image)?;
@@ -974,69 +1228,399 @@ impl Server {
             p.set_options(options);
             self.dirty = true;
         }
-        let started = Instant::now();
-        let report = p.export_pdf(&path, pages.as_deref(), jobs, &mut |step, done, total| {
-            let message = match step {
-                PdfStep::Recognizing => format!("read the text of {done} of {total} pages"),
-                PdfStep::Writing => format!("put {done} of {total} pages in the PDF"),
-            };
-            ctx.progress(done, total, &message);
-            ctx.check().is_ok()
-        })?;
-        let warnings: Vec<Value> = report
-            .pages
-            .iter()
-            .filter_map(|r| {
-                let w = r.warning.as_ref()?;
-                Some(json!({"page": r.page, "warning": w}))
-            })
-            .collect();
-        let skipped: Vec<Value> = report
-            .skipped
-            .iter()
-            .map(|s| json!({"page": s.page, "file": file_name(&s.file), "reason": s.reason}))
-            .collect();
-        let pages: Vec<Value> = report
-            .pages
-            .iter()
-            .map(|r| {
-                let mut v = json!({
-                    "page": r.page,
-                    "file": file_name(&r.file),
-                    "encoding": r.encoding,
-                    "size": [r.width, r.height],
-                    "dpi": r.dpi,
-                    "bytes": r.bytes,
-                });
-                if let Some(o) = &r.ocr {
-                    v["words"] = json!(o.words);
-                    if let Some(e) = &o.error {
-                        v["ocr_error"] = json!(e);
+        self.run("export_pdf", a, ctx, move |p, _, jobs, work| {
+            let started = Instant::now();
+            let report =
+                p.export_pdf(&path, pages.as_deref(), jobs, &mut |step, done, total| {
+                    let message = match step {
+                        PdfStep::Recognizing => format!("read the text of {done} of {total} pages"),
+                        PdfStep::Writing => format!("put {done} of {total} pages in the PDF"),
+                    };
+                    work.progress(done, total, message);
+                    !work.stopped()
+                })?;
+            let warnings: Vec<Value> = report
+                .pages
+                .iter()
+                .filter_map(|r| {
+                    let w = r.warning.as_ref()?;
+                    Some(json!({"page": r.page, "warning": w}))
+                })
+                .collect();
+            let skipped: Vec<Value> = report
+                .skipped
+                .iter()
+                .map(|s| json!({"page": s.page, "file": file_name(&s.file), "reason": s.reason}))
+                .collect();
+            let pages: Vec<Value> = report
+                .pages
+                .iter()
+                .map(|r| {
+                    let mut v = json!({
+                        "page": r.page,
+                        "file": file_name(&r.file),
+                        "encoding": r.encoding,
+                        "size": [r.width, r.height],
+                        "dpi": r.dpi,
+                        "bytes": r.bytes,
+                    });
+                    if let Some(o) = &r.ocr {
+                        v["words"] = json!(o.words);
+                        if let Some(l) = &o.languages {
+                            v["ocr_languages"] = json!(l);
+                        }
+                        if o.ignored_areas > 0 {
+                            v["ocr_ignored_areas"] = json!(o.ignored_areas);
+                        }
+                        if let Some(e) = &o.error {
+                            v["ocr_error"] = json!(e);
+                        }
                     }
+                    v
+                })
+                .collect();
+            let mut out = json!({
+                "pdf": report.path,
+                "page_count": pages.len(),
+                "bytes": report.bytes,
+                "seconds": started.elapsed().as_secs_f64(),
+                "skipped": skipped,
+                "warnings": warnings,
+            });
+            if asked.unwrap_or(pages.len() <= MAX_LISTED) {
+                out["pages"] = json!(pages);
+            } else {
+                out["encodings"] = json!(count(report.pages.iter().map(|r| &r.encoding)));
+                let unread: Vec<PageId> = report
+                    .pages
+                    .iter()
+                    .filter(|r| r.ocr.as_ref().is_some_and(|o| o.error.is_some()))
+                    .map(|r| r.page)
+                    .collect();
+                if !unread.is_empty() {
+                    out["ocr_failed"] = json!(unread);
                 }
-                v
-            })
-            .collect();
-        let mut out = json!({
-            "pdf": report.path,
-            "page_count": pages.len(),
-            "bytes": report.bytes,
-            "seconds": started.elapsed().as_secs_f64(),
-            "skipped": skipped,
-            "warnings": warnings,
-            "pages": pages,
-        });
-        if let Some(o) = &report.ocr {
-            out["ocr"] = json!(o);
-            if o.failed > 0 {
-                out["note"] = json!("the pages with ocr_error have no text in the PDF");
             }
-        }
-        Ok(out)
+            if let Some(o) = &report.ocr {
+                out["ocr"] = json!(o);
+                if o.failed > 0 {
+                    out["note"] = json!("the pages with ocr_error have no text in the PDF");
+                }
+            }
+            Ok(out)
+        })
     }
 }
 
+// ---- work -----------------------------------------------------------------------------------
+
+/// How [`analyze_in_job`] analyzes, and how many steps the whole work has.
+struct Analyze {
+    force: bool,
+    from: Option<PipelineStage>,
+    total: usize,
+}
+
+/// Analyzes the images `todo` of `p`, `jobs` at a time, until `work` is told to stop; returns
+/// how many were tried and the errors.
+fn analyze_in_job(
+    p: &mut Project,
+    accel: &Accelerator,
+    jobs: usize,
+    todo: &[usize],
+    how: Analyze,
+    work: &Work,
+) -> (usize, Vec<BatchError>) {
+    let mut errors = Vec::new();
+    let mut done = 0;
+    for chunk in todo.chunks(jobs) {
+        if work.stopped() {
+            break;
+        }
+        let failed = match how.from {
+            Some(s) => p.analyze_from(accel, Some(chunk), s, jobs),
+            None => p.analyze(accel, Some(chunk), how.force, jobs),
+        };
+        let analyzed = chunk
+            .iter()
+            .filter(|&&i| !failed.iter().any(|e| e.image == i))
+            .filter_map(|&i| Some((i, p.images[i].analysis.clone()?)))
+            .collect();
+        work.send(Event::Analyzed(analyzed));
+        errors.extend(failed);
+        done += chunk.len();
+        work.progress(
+            done,
+            how.total,
+            format!("analyzed {done} of {} images", todo.len()),
+        );
+    }
+    (done, errors)
+}
+
+/// What `process` writes and answers.
+struct Process {
+    pages: Option<Vec<PageId>>,
+    images: Option<Vec<usize>>,
+    only_changed: bool,
+    /// Every page in the result, or a summary; by their number when `None`.
+    details: Option<bool>,
+}
+
+fn process_in_job(
+    mut p: Project,
+    accel: &Accelerator,
+    jobs: usize,
+    what: &Process,
+    work: &Work,
+) -> Result<Value> {
+    let Process { pages, images, .. } = what;
+    let wanted = |id: PageId| {
+        pages.as_ref().is_none_or(|ps| ps.contains(&id))
+            && images.as_ref().is_none_or(|is| is.contains(&id.image))
+    };
+    let started = Instant::now();
+
+    // Every image is analyzed: with matched layouts the page sizes depend on all of them.
+    let todo = p.unanalyzed();
+    let to_render = (0..p.images.len())
+        .filter(|&i| {
+            images.as_ref().is_none_or(|is| is.contains(&i))
+                && pages
+                    .as_ref()
+                    .is_none_or(|ps| ps.iter().any(|id| id.image == i))
+        })
+        .count();
+    let how = Analyze {
+        force: false,
+        from: None,
+        total: todo.len() + to_render,
+    };
+    let (mut done, mut errors) = analyze_in_job(&mut p, accel, jobs, &todo, how, work);
+    let analyzed_all = done == todo.len();
+
+    let plans: Vec<PagePlan> = p.plan().into_iter().filter(|pl| wanted(pl.id)).collect();
+    if let Some(list) = pages {
+        let missing: Vec<String> = list
+            .iter()
+            .filter(|id| !plans.iter().any(|pl| pl.id == **id))
+            .map(|id| id.to_string())
+            .collect();
+        if !missing.is_empty() && errors.is_empty() && analyzed_all {
+            bail!("no such page(s): {} (see list_pages)", missing.join(", "));
+        }
+    }
+    let files = p.output_files();
+    let (plans, up_to_date): (Vec<PagePlan>, Vec<PagePlan>) = plans
+        .into_iter()
+        .partition(|plan| !what.only_changed || files.status(plan).changed());
+    let to_write = plans.len();
+    let mut by_image: BTreeMap<usize, Vec<PagePlan>> = BTreeMap::new();
+    for plan in plans {
+        by_image.entry(plan.id.image).or_default().push(plan);
+    }
+    let groups: Vec<Vec<PagePlan>> = by_image.into_values().collect();
+    let total = done + groups.len();
+    let mut outputs: Vec<OutputRecord> = Vec::new();
+    let mut written = 0;
+    for chunk in groups.chunks(jobs) {
+        // Pages laid out before all the images are analyzed could have another size.
+        if work.stopped() || !analyzed_all {
+            break;
+        }
+        let report = p.render_pages(accel, &chunk.concat(), jobs);
+        work.send(Event::Written(report.outputs.clone()));
+        outputs.extend(report.outputs);
+        errors.extend(report.errors);
+        written += chunk.len();
+        done += chunk.len();
+        work.progress(
+            done,
+            total,
+            format!("wrote the pages of {written} of {} images", groups.len()),
+        );
+    }
+    let up_to_date: Vec<PageId> = up_to_date.iter().map(|pl| pl.id).collect();
+    let mut v = json!({
+        "written": outputs.len(),
+        "up_to_date": up_to_date,
+        "output_dir": p.output_dir,
+        "seconds": started.elapsed().as_secs_f64(),
+        "errors": errors,
+        "accel": accel.stats(),
+    });
+    if !analyzed_all || written < groups.len() {
+        v["stopped"] = json!(true);
+        v["note"] = json!("process with only_changed true writes the pages that are left");
+        if analyzed_all {
+            v["not_written"] = json!(to_write.saturating_sub(outputs.len()));
+        }
+    }
+    if what.details.unwrap_or(outputs.len() <= MAX_LISTED) {
+        v["warnings"] = outputs
+            .iter()
+            .filter(|o| !o.warnings.is_empty())
+            .map(|o| json!({"page": o.page, "warnings": o.warnings}))
+            .collect();
+        v["outputs"] = outputs.iter().map(output_value).collect();
+    } else {
+        // The same warnings, short.
+        let ink: Map<String, Value> = outputs
+            .iter()
+            .filter(|o| !o.warnings.is_empty())
+            .map(|o| (o.page.to_string(), mm_by_side(o.ink_outside.sides())))
+            .collect();
+        v["warnings"] = json!({
+            "pages": ink.len(),
+            "ink_outside_the_content_box_mm": ink,
+        });
+        v["kinds"] = json!(count(outputs.iter().map(|o| o.kind)));
+    }
+    Ok(v)
+}
+
+/// A page in the result of `process`.
+fn output_value(o: &OutputRecord) -> Value {
+    let mut v = json!({
+        "page": o.page,
+        "file": file_name(&o.output),
+        "kind": o.kind,
+        "size": [o.width, o.height],
+        "millis": o.millis,
+    });
+    if let Some(colors) = o.colors {
+        v["colors"] = json!(colors);
+    }
+    if !o.warnings.is_empty() {
+        v["warnings"] = json!(o.warnings);
+    }
+    v
+}
+
+fn mm_by_side(sides: Vec<(&'static str, f64)>) -> Value {
+    sides
+        .into_iter()
+        .map(|(side, mm)| (side.to_string(), json!((mm * 10.0).round() / 10.0)))
+        .collect::<Map<_, _>>()
+        .into()
+}
+
 // ---- summaries ------------------------------------------------------------------------------
+
+/// How many times each value comes.
+fn count<T: serde::Serialize>(values: impl Iterator<Item = T>) -> BTreeMap<String, usize> {
+    let mut out = BTreeMap::new();
+    for v in values {
+        let v = json!(v);
+        let key = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+        *out.entry(key).or_default() += 1;
+    }
+    out
+}
+
+/// Whether a result shows each of `n` pages (or images): as the call says, or when they are few.
+fn details(a: &Args, n: usize) -> Result<bool> {
+    Ok(a.get::<bool>("details")?.unwrap_or(n <= MAX_LISTED))
+}
+
+/// Where the next part of a list begins, when this one is not the last.
+fn next_offset(v: &mut Value, offset: usize, limit: usize, total: usize) {
+    let next = offset.saturating_add(limit);
+    if next < total {
+        v["next_offset"] = json!(next);
+    }
+}
+
+/// A page turned by at least this angle (degrees) is worth a look in the summary of an analysis.
+const LARGE_ROTATION: f64 = 2.0;
+
+/// What the analysis found in the images `targets`, all together: how many of each kind, and
+/// the pages worth a look.
+fn analysis_summary(p: &Project, targets: &[usize]) -> Value {
+    let images: Vec<(usize, &ImageAnalysis)> = targets
+        .iter()
+        .filter_map(|&i| Some((i, p.images[i].analysis.as_ref()?)))
+        .collect();
+    let pages: Vec<(PageId, &PageAnalysis)> = images
+        .iter()
+        .flat_map(|(i, a)| {
+            a.pages.iter().map(|pa| {
+                let id = PageId {
+                    image: *i,
+                    sub: pa.sub,
+                };
+                (id, pa)
+            })
+        })
+        .collect();
+    let blank: Vec<PageId> = pages
+        .iter()
+        .filter(|(_, pa)| pa.content_box.is_none())
+        .map(|(id, _)| *id)
+        .collect();
+    let rotated: Map<String, Value> = pages
+        .iter()
+        .filter(|(_, pa)| pa.rotation.abs() >= LARGE_ROTATION)
+        .map(|(id, pa)| (id.to_string(), json!((pa.rotation * 100.0).round() / 100.0)))
+        .collect();
+    let split = |a: &ImageAnalysis| json!(a.split)["type"].clone();
+    let splits = count(images.iter().map(|(_, a)| split(a)));
+    // The images split otherwise than most of the book.
+    let most = splits.iter().max_by_key(|(_, n)| **n).map(|(k, _)| k);
+    let others: Vec<usize> = images
+        .iter()
+        .filter(|(_, a)| split(a).as_str() != most.map(String::as_str))
+        .map(|(i, _)| *i)
+        .collect();
+    let mut v = json!({
+        "images": images.len(),
+        "pages": pages.len(),
+        "sizes": count(images.iter().map(|(_, a)| format!("{}x{}", a.width, a.height))).len(),
+        "dpi": count(images.iter().map(|(_, a)| dpi_value(a.dpi))),
+        "dpi_sources": count(images.iter().map(|(_, a)| a.dpi_source)),
+        "color_images": images.iter().filter(|(_, a)| a.color).count(),
+        "orientations": count(images.iter().map(|(_, a)| a.orientation)),
+        "splits": splits,
+        "blank_pages": blank,
+        "rotated_by_2_degrees_or_more": rotated,
+    });
+    // On a mixed book this says nothing.
+    if others.len() <= images.len() / 4 {
+        v["images_split_unlike_most"] = json!(others);
+    }
+    v
+}
+
+/// The pages of `list_pages` with `brief`: many fit in one answer.
+const BRIEF_LIMIT: usize = 500;
+/// What each page is in a brief list.
+const PAGE_LINE: &[&str] = &[
+    "page",
+    "rotation",
+    "content_box (null: blank)",
+    "output_status",
+    "own settings",
+];
+
+/// A page in a brief `list_pages`, as [`PAGE_LINE`] says.
+fn page_line(p: &Project, files: &OutputFiles, plan: &PagePlan) -> Value {
+    let pa = p.page_analysis(plan.id).ok();
+    let content = pa
+        .and_then(|x| x.content_box)
+        .filter(|_| plan.has_content)
+        .map(|r| rect4(r).map(|v| v.round() as i64));
+    let own: Vec<String> = json!(p.page_overrides(plan.id))
+        .as_object()
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default();
+    json!([
+        plan.id,
+        pa.map(|x| (x.rotation * 100.0).round() / 100.0),
+        content,
+        files.status(plan),
+        own,
+    ])
+}
 
 /// Tesseract, for `server_info`: the program, its version and languages, or why there is none.
 fn ocr_info() -> Value {
@@ -1188,8 +1772,37 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
                 .push(picture_zone(z).with_context(|| format!("add_picture_zones[{n}]"))?);
         }
     }
+    if a.has("ocr_languages") {
+        // Kept as Tesseract takes them; whether it has them is checked when the text is read.
+        o.ocr_languages = a
+            .get::<String>("ocr_languages")?
+            .map(|l| split_languages(&l).join("+"));
+    }
+    if a.has("ocr_ignore_zones") {
+        let zones: Option<Vec<Value>> = a.get("ocr_ignore_zones")?;
+        o.ocr_ignore_zones = zones
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(n, z)| ocr_zone(z).with_context(|| format!("ocr_ignore_zones[{n}]")))
+            .collect::<Result<_>>()?;
+    }
+    if a.has("add_ocr_ignore_zones") {
+        let zones: Vec<Value> = a.get("add_ocr_ignore_zones")?.unwrap_or_default();
+        for (n, z) in zones.iter().enumerate() {
+            o.ocr_ignore_zones
+                .push(ocr_zone(z).with_context(|| format!("add_ocr_ignore_zones[{n}]"))?);
+        }
+    }
     o.check()?;
     Ok(o)
+}
+
+/// An area of `set_page` that OCR does not read: a rect or a polygon.
+fn ocr_zone(v: &Value) -> Result<OcrIgnoreZone> {
+    Ok(OcrIgnoreZone {
+        polygon: zone_polygon(v)?,
+    })
 }
 
 /// The corners of a zone of `set_page`: `{"rect": [x, y, w, h]}` or `{"polygon": [[x, y], ...]}`.
@@ -1363,7 +1976,7 @@ fn image_brief(p: &Project, i: usize) -> Value {
     let Some(a) = &img.analysis else {
         return json!({"image": i, "file": file, "analyzed": false});
     };
-    json!({
+    let mut v = json!({
         "image": i,
         "file": file,
         "size": [a.width, a.height],
@@ -1375,7 +1988,11 @@ fn image_brief(p: &Project, i: usize) -> Value {
         "split": a.split,
         "split_detected": a.split_detected,
         "pages": a.pages.iter().map(|pa| page_brief(i, pa)).collect::<Vec<_>>(),
-    })
+    });
+    if a.maybe_upside_down {
+        v["maybe_upside_down"] = json!(true);
+    }
+    v
 }
 
 fn page_brief(i: usize, pa: &PageAnalysis) -> Value {
@@ -1435,17 +2052,63 @@ fn round_floats(v: &mut Value) {
     }
 }
 
-fn image_block(img: &OutputImage, dpi: Dpi, png: bool) -> Result<Value> {
-    let (bytes, mime) = if png {
-        (io::encode_png(img, dpi)?, "image/png")
-    } else {
-        (io::encode_jpeg(img, 88)?, "image/jpeg")
-    };
+/// The largest image in a result, bytes: clients refuse results from some MiB on (4 in Claude's),
+/// and in base64 an image takes a third more.
+const MAX_IMAGE: usize = 2_500_000;
+
+/// An image content block. One that would be too large for the clients is made a JPEG, then a
+/// coarser one, then smaller, which `info` tells.
+fn image_block(img: &OutputImage, dpi: Dpi, png: bool, info: &mut Value) -> Result<Value> {
+    let (bytes, mime, size) = encode_within(img, dpi, png, MAX_IMAGE)?;
+    if size != img.size() {
+        info["image_size"] = json!(size);
+        info["image_note"] = json!(format!(
+            "the image was reduced from {}x{} pixels, too large for one answer: ask for fewer \
+             pages, a smaller size or a region to see more of it",
+            img.size().0,
+            img.size().1
+        ));
+    }
     Ok(json!({
         "type": "image",
         "data": base64::engine::general_purpose::STANDARD.encode(bytes),
         "mimeType": mime,
     }))
+}
+
+/// `img` encoded in at most `limit` bytes, its MIME type and its size in pixels.
+fn encode_within(
+    img: &OutputImage,
+    dpi: Dpi,
+    png: bool,
+    limit: usize,
+) -> Result<(Vec<u8>, &'static str, (u32, u32))> {
+    const JPEG: &str = "image/jpeg";
+    if png {
+        let bytes = io::encode_png(img, dpi)?;
+        if bytes.len() <= limit {
+            return Ok((bytes, "image/png", img.size()));
+        }
+    }
+    let mut bytes = Vec::new();
+    for quality in [88, 75] {
+        bytes = io::encode_jpeg(img, quality)?;
+        if bytes.len() <= limit {
+            return Ok((bytes, JPEG, img.size()));
+        }
+    }
+    let (w, h) = img.size();
+    let mut factor = 1.0;
+    loop {
+        // The size of a JPEG goes with its area, or a little less.
+        factor *= (limit as f64 / bytes.len() as f64).sqrt().min(1.0) * 0.95;
+        let side = |n: u32| ((n as f64 * factor) as u32).max(1);
+        let small = preview::shrink(img, side(w), side(h));
+        bytes = io::encode_jpeg(&small, 75)?;
+        if bytes.len() <= limit || small.size() == (1, 1) {
+            return Ok((bytes, JPEG, small.size()));
+        }
+    }
 }
 
 // ---- arguments ------------------------------------------------------------------------------
@@ -1500,8 +2163,16 @@ impl<'a> Args<'a> {
 fn paging(a: &Args) -> Result<(usize, usize)> {
     Ok((
         a.get::<usize>("offset")?.unwrap_or(0),
-        a.get::<usize>("limit")?.unwrap_or(200).clamp(1, 1000),
+        a.get::<usize>("limit")?
+            .unwrap_or(PAGE_LIMIT)
+            .clamp(1, 1000),
     ))
+}
+
+/// How long the call waits for the work it starts (`wait_seconds`).
+fn wait_arg(a: &Args) -> Result<Duration> {
+    let seconds = a.get::<u64>("wait_seconds")?.unwrap_or(DEFAULT_WAIT);
+    Ok(Duration::from_secs(seconds.min(24 * 3600)))
 }
 
 /// The options as the tools show them: despeckling that is off is `"off"`, which an options
@@ -1672,6 +2343,30 @@ mod tests {
     use scantailor_core::{DewarpMode, TextColor, sample};
 
     /// An idle server lets go of the last image, and loads it again when it is needed.
+    /// An image too large for a client goes as a JPEG, smaller if it must be.
+    #[test]
+    fn images_fit_in_an_answer() {
+        // Noise, which compresses badly.
+        let mut seed = 1u32;
+        let noise: Vec<u8> = (0..600 * 400)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (seed >> 16) as u8
+            })
+            .collect();
+        let gray = scantailor_core::imageproc::GrayImage::from_raw(600, 400, noise);
+        let img = OutputImage::Gray(gray);
+        let encode = |png, limit| encode_within(&img, Dpi::square(100), png, limit).unwrap();
+        let (_, mime, size) = encode(true, 1_000_000);
+        assert_eq!((mime, size), ("image/png", (600, 400)));
+        let (bytes, mime, size) = encode(true, 220_000);
+        assert!(bytes.len() <= 220_000);
+        assert_eq!((mime, size), ("image/jpeg", (600, 400)));
+        let (bytes, mime, (w, h)) = encode(false, 20_000);
+        assert!(bytes.len() <= 20_000 && mime == "image/jpeg");
+        assert!(w < 600 && h < 400 && w.abs_diff(h * 3 / 2) <= 2, "{w}x{h}");
+    }
+
     #[test]
     fn release_drops_the_image() {
         let scan = std::env::temp_dir().join(format!("st-release-{}.png", std::process::id()));
@@ -1897,6 +2592,27 @@ mod tests {
                 .picture_zones
                 .is_empty()
         );
+        // OCR: the languages of the page, and the areas it does not read.
+        let o = set(
+            json!({"page": "0", "ocr_languages": "por, eng", "ocr_ignore_zones": [
+                {"rect": [10, 20, 30, 40]},
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(o.ocr_languages.as_deref(), Some("por+eng"));
+        assert_eq!(o.ocr_ignore_zones[0].polygon[2], [40.0, 60.0]);
+        let more = Args::new(
+            &json!({"page": "0", "ocr_languages": null, "add_ocr_ignore_zones": [
+                {"polygon": [[0, 0], [5, 0], [0, 5]]},
+            ]}),
+            tool,
+        )
+        .and_then(|a| page_settings(&a, o))
+        .unwrap();
+        assert_eq!(more.ocr_languages, None);
+        assert_eq!(more.ocr_ignore_zones.len(), 2);
+        assert!(set(json!({"page": "0", "ocr_languages": " + "})).is_err());
+        assert!(set(json!({"page": "0", "ocr_ignore_zones": [{"rect": [1, 1, 0, 1]}]})).is_err());
         // The curves of the manual dewarping.
         let curves = json!({"top": [[10, 10], [50, 5], [90, 10]], "bottom": [[10, 90], [90, 90]]});
         let o = set(json!({"page": "0", "dewarp_curves": curves})).unwrap();

@@ -64,21 +64,36 @@ scans, unless they say so), and what the result is for.
 
 1. **`new_project`** with the scans and the output folder, or **`open_project`** for one that was
    saved.
-2. **`analyze`**. Read its result: images it turned, warnings about images that may lie in a wrong
-   orientation, whether spreads were split. Check the doubtful ones with `preview_analysis`.
+2. **`analyze`**. Read its result: images it turned, images that may be upside down
+   (`maybe_upside_down`), warnings about images that may lie in a wrong orientation, whether
+   spreads were split. Check the doubtful ones with `preview_analysis`.
 3. **Look at every page** with **`preview_sheet`**, 30 a sheet; follow `next_offset` to the end.
    Never skip this: the detection makes mistakes, and only you can see them.
-4. **Correct** what is wrong with `set_pages` (many pages in one call), `set_image` (orientation,
+4. **Correct** what is wrong with `set_pages` (many pages in one call, or in a JSON file named in
+   `file`), `set_image` (orientation,
    resolution, split) or `set_options` (the whole book). Look at the corrected pages again.
 5. **Choose the output**: color for photographs, black and white for text. Check the letters of a
    few pages with `preview_page`, a `region` of a paragraph and `max_dpi` 600.
 6. **`process`** writes the pages. Read its warnings. After more corrections, `only_changed` true
    writes only what changed.
 7. **`export_pdf`**. For a searchable PDF, `ocr` true and `ocr_languages` (`eng`, `por+eng`...): it
-   needs Tesseract, and `server_info` tells whether it is installed and with which languages.
+   needs Tesseract, and `server_info` tells whether it is installed and with which languages. A
+   page in another language than the book gets its own `ocr_languages` with `set_pages`, and
+   logos or handwriting that give nonsense words go in its `ocr_ignore_zones`.
 8. **`save_project`** in the output folder, so that the work can go on later.
 9. Tell the user how many pages there are, which you corrected and why, which are still doubtful,
    and the files written.
+
+### Long work
+
+`analyze`, `process` and `export_pdf` take minutes on a whole book, longer than many applications
+wait for an answer. So they answer after 45 seconds at most: when the result says `running`, the
+work goes on, and **`job_status`** waits for the rest. Call it again until it says `finished`; do
+not start the work again. Meanwhile pages can be looked at, not changed.
+
+If the server was closed in the middle of a `process`, open `scantailor-autosave.json` in the
+output folder with `open_project` (`new_project` tells when there is one), and `process` with
+`only_changed` true writes the pages that are left.
 
 ### What to look for
 

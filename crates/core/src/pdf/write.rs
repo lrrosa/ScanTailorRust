@@ -34,7 +34,7 @@ use crate::decode::{self, Pixels};
 use crate::guard::guard;
 use crate::io::{self, Dpi, G4_MAX_WIDTH};
 use crate::memory;
-use crate::ocr::{Recognized, Recognizer};
+use crate::ocr::{OcrSettings, Recognized, Recognizer};
 use crate::project::PageId;
 
 /// How color and grayscale pages are stored in a PDF.
@@ -119,6 +119,8 @@ pub struct PdfSource {
     pub file: PathBuf,
     /// Why the file may not be the one the current settings give, for the report.
     pub warning: Option<String>,
+    /// How its text is read, with OCR.
+    pub ocr: OcrSettings,
 }
 
 /// A page of a written PDF.
@@ -146,6 +148,12 @@ pub struct PdfPageRecord {
 pub struct PageOcr {
     /// The words read.
     pub words: usize,
+    /// The languages of this page, when they are its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub languages: Option<String>,
+    /// How many areas of the page were not read.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub ignored_areas: usize,
     /// Kept from an earlier reading of the same file, rather than read again.
     pub cached: bool,
     /// Why the text could not be read: the page has none.
@@ -153,11 +161,16 @@ pub struct PageOcr {
     pub error: Option<String>,
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 /// What OCR did for a PDF.
 #[derive(Clone, Debug, Serialize)]
 pub struct OcrSummary {
     /// The program, `Tesseract 5.4.0`.
     pub engine: String,
+    /// The languages of the pages without their own ([`PageOcr::languages`]).
     pub languages: String,
     /// Pages read now.
     pub recognized: usize,
@@ -295,6 +308,8 @@ pub fn write_pdf(
                                 }
                                 let ocr = PageOcr {
                                     words,
+                                    languages: s.ocr.languages.clone(),
+                                    ignored_areas: s.ocr.ignore.len(),
                                     cached: r.cached,
                                     error: None,
                                 };
@@ -307,6 +322,8 @@ pub fn write_pdf(
                                 }
                                 let ocr = PageOcr {
                                     words: 0,
+                                    languages: s.ocr.languages.clone(),
+                                    ignored_areas: s.ocr.ignore.len(),
                                     cached: false,
                                     error: Some(format!("{e:#}")),
                                 };
@@ -388,7 +405,7 @@ fn recognize_all(
                     };
                     let dpi = file_dpi(&s.file, fallback_dpi);
                     let text = recognizer
-                        .recognize(&s.file, dpi)
+                        .recognize(&s.file, dpi, &s.ocr)
                         .with_context(|| format!("cannot read the text of {}", s.file.display()));
                     if tx.send((i, text)).is_err() {
                         break;
@@ -410,6 +427,18 @@ fn recognize_all(
         return Err(Cancelled.into());
     }
     Ok(texts)
+}
+
+/// A date as PDF writes it, with its offset from UTC: `D:20261230201500-03'00'`.
+fn pdf_date<Tz: chrono::TimeZone>(t: &chrono::DateTime<Tz>) -> String {
+    use chrono::Offset;
+    let minutes = t.offset().fix().local_minus_utc() / 60;
+    let sign = if minutes < 0 { '-' } else { '+' };
+    let (hours, rest) = (minutes.abs() / 60, minutes.abs() % 60);
+    format!(
+        "D:{}{sign}{hours:02}'{rest:02}'",
+        t.naive_local().format("%Y%m%d%H%M%S")
+    )
 }
 
 /// The resolution of a file, as its page in the PDF has it: its own, or `fallback`.
@@ -1150,7 +1179,13 @@ impl<W: Write> PdfWriter<W> {
             ),
         )?;
         self.object(CATALOG, &format!("/Type /Catalog /Pages {PAGES} 0 R"))?;
-        self.object(INFO, "/Producer (ScanTailor Universal \\(Rust port\\))")?;
+        self.object(
+            INFO,
+            &format!(
+                "/Producer (ScanTailor Universal \\(Rust port\\)) /CreationDate ({})",
+                pdf_date(&chrono::Local::now())
+            ),
+        )?;
         let xref = self.pos;
         let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", self.offsets.len());
         for off in &self.offsets[1..] {
@@ -1254,6 +1289,18 @@ mod tests {
     }
 
     #[test]
+    fn dates_have_their_offset() {
+        use chrono::{FixedOffset, TimeZone};
+        let at = |offset: i32| {
+            let zone = FixedOffset::east_opt(offset * 60).unwrap();
+            pdf_date(&zone.with_ymd_and_hms(2026, 12, 30, 20, 5, 9).unwrap())
+        };
+        assert_eq!(at(-180), "D:20261230200509-03'00'");
+        assert_eq!(at(330), "D:20261230200509+05'30'");
+        assert_eq!(at(0), "D:20261230200509+00'00'");
+    }
+
+    #[test]
     fn pdf_structure_and_images() {
         let dir = std::env::temp_dir().join(format!("st-pdf-{}", std::process::id()));
         let bw = crate::io::tests::busy_bilevel(700, 900, 3);
@@ -1305,6 +1352,7 @@ mod tests {
                 page: page(i),
                 file: p,
                 warning: None,
+                ocr: Default::default(),
             });
         }
         // A page whose file cannot be read is left out.
@@ -1315,6 +1363,7 @@ mod tests {
                 page: page(9),
                 file: dir.join("broken.tif"),
                 warning: None,
+                ocr: Default::default(),
             },
         );
         for (compression, bilevel) in [

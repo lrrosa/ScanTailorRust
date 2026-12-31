@@ -306,6 +306,32 @@ pub fn dewarp_curves(
     Some(DewarpCurves::of_model(&model))
 }
 
+/// The polygons `polygons` of the page of `job` (output pixels) where its dewarping takes them:
+/// as they are when it has none, or finds no curves.
+pub fn dewarped_polygons(
+    accel: &Accelerator,
+    src: &SourceImage,
+    job: &RenderJob,
+    polygons: &[Vec<PointF>],
+) -> Vec<Vec<PointF>> {
+    let (w, h) = (job.size.0.max(1), job.size.1.max(1));
+    let content = job
+        .content
+        .map(|r| r.intersect(&Rect::of_size(w, h)))
+        .filter(|r| !r.is_empty());
+    let dewarping =
+        job.dewarp.as_ref().zip(content).and_then(|(d, c)| {
+            Dewarping::find(accel, src, d, &job.orig_to_out, (w, h), job.dpi, c)
+        });
+    match dewarping {
+        Some(d) => polygons
+            .iter()
+            .map(|p| p.iter().map(|&c| d.map_point(c)).collect())
+            .collect(),
+        None => polygons.to_vec(),
+    }
+}
+
 /// The gray page without its colors: through the dewarping, if there is one and it works.
 fn page_gray(
     accel: &Accelerator,
@@ -786,7 +812,7 @@ fn zone_spans(poly: &[PointF], w: u32, h: u32) -> Vec<(u32, Vec<(u32, u32)>)> {
         .collect()
 }
 
-fn fill_zones_gray(img: &mut GrayImage, zones: &[(Vec<PointF>, [u8; 3])]) {
+pub(crate) fn fill_zones_gray(img: &mut GrayImage, zones: &[(Vec<PointF>, [u8; 3])]) {
     let (w, h) = img.size();
     for (poly, color) in zones {
         let v = luma(*color);
@@ -799,7 +825,7 @@ fn fill_zones_gray(img: &mut GrayImage, zones: &[(Vec<PointF>, [u8; 3])]) {
     }
 }
 
-fn fill_zones_rgb(img: &mut RgbImage, zones: &[(Vec<PointF>, [u8; 3])]) {
+pub(crate) fn fill_zones_rgb(img: &mut RgbImage, zones: &[(Vec<PointF>, [u8; 3])]) {
     let (w, h) = (img.width(), img.height());
     for (poly, color) in zones {
         for (y, spans) in zone_spans(poly, w, h) {

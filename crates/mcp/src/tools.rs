@@ -63,6 +63,8 @@ Typical session: new_project (or open_project) -> analyze -> preview_sheet (many
 once), list_pages, preview_analysis and preview_page to check the results -> correct them with set_page (set_pages for many pages at \
 once), set_image or set_options -> process -> export_pdf for a PDF of the book -> save_project \
 to keep the settings.
+analyze, process and export_pdf answer after 45 seconds at most: when the result says running, \
+the work goes on in the background, and job_status waits for the rest.
 Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
 Rotations are degrees clockwise, margins millimeters, content boxes [x, y, width, height] in \
 pixels of the deskewed page at the image's work_dpi.
@@ -78,7 +80,8 @@ static TOOLS: &[Tool] = &[
         name: "server_info",
         title: "Server information",
         description: "Version, the accelerator (the GPU used for image processing, or why none \
-            is used), operation counters and the state of the open project.",
+            is used), operation counters, the work running in the background and the state of \
+            the open project.",
         read_only: true,
         destructive: false,
         schema: || json!({"type": "object", "properties": {}}),
@@ -133,7 +136,8 @@ static TOOLS: &[Tool] = &[
         title: "Save project",
         description: "Saves the open project (options, image and page settings, analysis \
             results) as JSON. Without a path, saves to the file it was opened from or last saved \
-            to.",
+            to. The file that process saved the project to by itself (autosaved) is removed \
+            then.",
         read_only: false,
         destructive: true,
         schema: || {
@@ -178,12 +182,14 @@ static TOOLS: &[Tool] = &[
         description: "Runs the analysis stages (orientation, split, deskew, content detection) \
             on the images that need it, or on the given images. Returns the rotation, skew \
             confidence and content box of each page (a detected skew is not applied to a page \
-            without content: skew.applied tells); turned: the images whose text showed that \
+            without content: skew.applied tells), or, for more than 40 images, a summary of \
+            them (details); turned: the images whose text showed that \
             they lie on their side or upside down, turned upright (orientation_source \
             \"detected\"); and warnings: images whose proportions differ from those of most \
             images and whose orientation is neither detected nor set, often a scan in the \
             wrong orientation (check them with preview_analysis, fix them with set_image). \
-            Reports progress.",
+            Many images take longer than the call waits: the result then says running, and \
+            job_status waits for the rest. Reports progress.",
         read_only: true,
         destructive: false,
         schema: || {
@@ -203,7 +209,9 @@ static TOOLS: &[Tool] = &[
                             since; images not analyzed yet are analyzed whole. For example \
                             select_content to find the content boxes again with other content \
                             options without detecting the split and the skew again."
-                    }
+                    },
+                    "details": details_schema("The pages of every image in the result, or only a summary: how many of each orientation and split, the blank pages, those turned by 2 degrees or more"),
+                    "wait_seconds": wait_schema()
                 }
             })
         },
@@ -216,10 +224,19 @@ static TOOLS: &[Tool] = &[
             each. output_status: up_to_date (written from the current settings), outdated (the \
             settings, the analysis, the layout of the book or the input changed since it was \
             written), missing (the file is gone) or not_written; changed_pages counts the pages \
-            that are not up to date (process with only_changed writes them).",
+            that are not up to date (process with only_changed writes them). Shows 100 pages \
+            from offset on (next_offset for the next ones); brief true gives one short line a \
+            page, for 500 pages, to compare the rotations and the boxes of a whole book.",
         read_only: true,
         destructive: false,
-        schema: || json!({"type": "object", "properties": paging_properties("pages")}),
+        schema: || {
+            let mut properties = paging_properties("pages");
+            properties["brief"] = json!({
+                "type": "boolean",
+                "description": "One short list a page, [page, rotation, content box, status, own settings], up to 500 pages when no limit is given."
+            });
+            json!({"type": "object", "properties": properties})
+        },
     },
     Tool {
         name: "get_page",
@@ -252,7 +269,9 @@ static TOOLS: &[Tool] = &[
             arguments of set_page. All of them are checked before any is applied, so an error \
             changes nothing; the same page may come more than once (applied in order). The \
             images whose analysis a change drops are analyzed again, several at a time, with \
-            progress. Returns the changed pages like list_pages.",
+            progress (when the result says running, job_status waits for the rest). Many \
+            changes, made by a program, may come from a JSON file instead of the call: file. \
+            Returns the changed pages like list_pages (their number only, for more than 40).",
         read_only: false,
         destructive: false,
         schema: || {
@@ -269,10 +288,17 @@ static TOOLS: &[Tool] = &[
                             "additionalProperties": false
                         },
                         "description": "The changes, e.g. [{\"page\": \"12\", \"content_box\": \
-                            [310, 420, 2900, 4400]}, {\"page\": \"13L\", \"blank\": true}]."
-                    }
-                },
-                "required": ["pages"]
+                            [310, 420, 2900, 4400]}, {\"page\": \"13L\", \"blank\": true}]. \
+                            Either this or file."
+                    },
+                    "file": {
+                        "type": "string",
+                        "description": "A JSON file with the changes: the same list, or an object \
+                            with it in pages. Either this or pages."
+                    },
+                    "details": details_schema("The changed pages in the result, or only how many they are"),
+                    "wait_seconds": wait_schema()
+                }
             })
         },
     },
@@ -324,8 +350,8 @@ static TOOLS: &[Tool] = &[
     Tool {
         name: "preview_page",
         title: "Preview page",
-        description: "Renders a page as it will be written, at a reduced resolution (it fits \
-            max_size pixels and max_dpi), and returns the image. region zooms into a part of \
+        description: "Renders a page as it will be written, then reduces it to fit max_size \
+            pixels and max_dpi (black and white becomes gray), and returns the image. region zooms into a part of \
             the page, e.g. with max_dpi 600 to check the binarization at full resolution.",
         read_only: true,
         destructive: false,
@@ -340,7 +366,7 @@ static TOOLS: &[Tool] = &[
                     },
                     "max_dpi": {
                         "type": "integer", "minimum": 10, "maximum": 1200,
-                        "description": "Highest rendering resolution (default 300; never above the output resolution)."
+                        "description": "Highest resolution of the image (default 300; never above the output resolution)."
                     },
                     "region": {
                         "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
@@ -392,7 +418,8 @@ static TOOLS: &[Tool] = &[
             scan. view output: the pages as they will be written. Pages with warnings have an \
             orange label. Returns the image and, per page, its row, column and warnings. \
             Shows the given pages, or offset/limit over all the analyzed pages (next_offset \
-            for the next sheet). Reports progress.",
+            for the next sheet). A sheet too large for one answer is reduced (image_size). \
+            Reports progress.",
         read_only: true,
         destructive: false,
         schema: || {
@@ -426,7 +453,12 @@ static TOOLS: &[Tool] = &[
             or images, analyzing images where needed (all of them: with match_layout the page \
             sizes depend on every page). Existing output files are overwritten. warnings lists \
             the pages with ink just outside their content box: the box may cut or leave out \
-            text there. Reports progress.",
+            text there. A book takes longer than the call waits: the result then says running, \
+            the pages are written in the background, and job_status waits for the rest. While \
+            they are, the project is saved every few seconds to scantailor-autosave.json in \
+            the output folder (autosaved), apart from the project file: if the server is \
+            stopped, open_project opens that file, and process with only_changed true writes \
+            the pages that are left. Reports progress.",
         read_only: false,
         destructive: true,
         schema: || {
@@ -442,7 +474,9 @@ static TOOLS: &[Tool] = &[
                         "type": "boolean",
                         "description": "Write only the pages whose output files are not up to date \
                             (see output_status in list_pages); the others are listed in up_to_date."
-                    }
+                    },
+                    "details": details_schema("Every page written in the result, or only how many of each kind and, in warnings, the millimeters of ink outside the sides of the content boxes"),
+                    "wait_seconds": wait_schema()
                 }
             })
         },
@@ -460,7 +494,8 @@ static TOOLS: &[Tool] = &[
             (which must be installed: see ocr in server_info) and put in the PDF, invisible over \
             the images, so that it can be searched and copied; it takes a few seconds a page, \
             and what was read is kept for the next export while the output file stays the same. \
-            An existing file at path is overwritten. Reports progress.",
+            An existing file at path is overwritten. When the result says running, job_status \
+            waits for the rest. Reports progress.",
         read_only: false,
         destructive: true,
         schema: || {
@@ -487,14 +522,57 @@ static TOOLS: &[Tool] = &[
                     },
                     "ocr_languages": {
                         "type": "string",
-                        "description": "The languages of the text, Tesseract's names joined with + (eng, por+eng, deu+fra): those in ocr.languages of server_info (default: the pdf option, eng). Kept in the options."
-                    }
+                        "description": "The languages of the text, Tesseract's names joined with + (eng, por+eng, deu+fra): those in ocr.languages of server_info (default: the pdf option, eng). Kept in the options. A page in another language: ocr_languages of set_page; areas not to read: its ocr_ignore_zones."
+                    },
+                    "details": details_schema("Every page of the PDF in the result, or only how many of each encoding"),
+                    "wait_seconds": wait_schema()
                 },
                 "required": ["path"]
             })
         },
     },
+    Tool {
+        name: "job_status",
+        title: "Work in the background",
+        description: "Waits for the work that analyze, process, export_pdf or set_pages left \
+            running in the background, and returns its result (finished, result), or how far it \
+            is when it needs more time than wait_seconds (running, done, total): call it again \
+            then. stop true stops the work after the images it is at; what was analyzed and \
+            written until then is kept. While work runs, the project can be looked at and \
+            saved, not changed. Reports progress.",
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "wait_seconds": wait_schema(),
+                    "stop": {"type": "boolean", "description": "Stop the work."}
+                }
+            })
+        },
+    },
 ];
+
+/// `wait_seconds`, of the tools that start long work.
+fn wait_schema() -> Value {
+    json!({
+        "type": "integer", "minimum": 0,
+        "description": format!(
+            "How long to wait for the end of the work before answering how far it is, seconds \
+             (default {}: many clients give up on a call after 60). The work goes on.",
+            crate::server::DEFAULT_WAIT
+        ),
+    })
+}
+
+/// `details`, of the tools whose result may have every page: what they are, or the summary.
+fn details_schema(what: &str) -> Value {
+    json!({
+        "type": "boolean",
+        "description": format!("{what} (default: every one up to 40, the summary for more)."),
+    })
+}
 
 /// The arguments of `set_page`, also those of each item of `set_pages`.
 fn page_settings() -> Value {
@@ -609,7 +687,41 @@ fn page_settings() -> Value {
             "type": "array", "items": picture_zone_schema(),
             "description": "Areas added to the picture zones of the page (after picture_zones)."
         },
+        "ocr_languages": {
+            "type": ["string", "null"],
+            "description": "The languages of the text of this page for export_pdf with ocr, when \
+                they are not those of the book (a cover in Portuguese on a book in English): \
+                Tesseract's names joined with + (por, por+eng). null: those of the book."
+        },
+        "ocr_ignore_zones": {
+            "type": ["array", "null"], "items": area_schema(),
+            "description": "Areas whose text OCR does not read (logos, handwriting, stamps), \
+                replacing those of the page; [] or null removes them. The output shows them as \
+                they are: only the text of the PDF leaves them out. Coordinates as for \
+                fill_zones."
+        },
+        "add_ocr_ignore_zones": {
+            "type": "array", "items": area_schema(),
+            "description": "Areas added to those OCR does not read (after ocr_ignore_zones)."
+        },
         "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
+    })
+}
+
+fn area_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "rect": {
+                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                "description": "[x, y, width, height]."
+            },
+            "polygon": {
+                "type": "array", "minItems": 3,
+                "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "description": "Corners [x, y]."
+            }
+        }
     })
 }
 
@@ -686,7 +798,7 @@ fn page_schema() -> Value {
 fn paging_properties(what: &str) -> Value {
     json!({
         "offset": {"type": "integer", "minimum": 0, "description": format!("First of the {what} to list (default 0).")},
-        "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": format!("How many {what} to list (default 200).")}
+        "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": format!("How many {what} to list (default {}; next_offset is where the next ones begin).", crate::server::PAGE_LIMIT)}
     })
 }
 

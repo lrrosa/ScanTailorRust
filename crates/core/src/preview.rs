@@ -4,12 +4,15 @@
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use scantailor_imageproc::rasterize::fill_except;
+use scantailor_imageproc::scale::scale_to_gray;
+use scantailor_imageproc::transform::warp_rgb;
 use scantailor_imageproc::{Affine2, BWColor, BinaryImage, PointF, RectF, RgbImage};
 use serde::Serialize;
 
 use crate::accel::Accelerator;
 use crate::geometry::{PageFrame, map_points};
 use crate::io::{Dpi, OutputImage, SourceImage};
+use crate::params::ColorMode;
 use crate::project::{InkOutside, PageId, PagePlan, Project};
 
 pub const OUTLINE_COLOR: [u8; 3] = [0, 90, 255];
@@ -78,7 +81,7 @@ pub fn analysis_overlay(
     Ok(rgb)
 }
 
-/// Renders a page at a resolution that fits `max_size` pixels (and at most `max_dpi`).
+/// A page as it will be written, reduced to fit `max_size` pixels (and at most `max_dpi`).
 pub fn page_preview(
     project: &Project,
     accel: &Accelerator,
@@ -97,7 +100,55 @@ pub fn page_preview(
         ((out.x as f64 * factor).round() as u32).max(10),
         ((out.y as f64 * factor).round() as u32).max(10),
     );
-    Ok((project.render_page(accel, src, &plan, Some(dpi))?, dpi))
+    let (page, _) = reduced_page(project, accel, &plan, src, dpi)?;
+    Ok((page, dpi))
+}
+
+/// The page of `plan` as it will be written, at the resolution `dpi`, below that of the output.
+/// It is made at the resolution of the output and then reduced: in an image reduced before it
+/// is made black and white, thin strokes are gray and turn white, and the page looks empty.
+/// Only a page in color or gray, where that makes no difference, is made small at once. Also the
+/// kind of the page written ([`OutputImage::kind`]): black and white is gray once reduced.
+pub fn reduced_page(
+    project: &Project,
+    accel: &Accelerator,
+    plan: &PagePlan,
+    src: &SourceImage,
+    dpi: Dpi,
+) -> Result<(OutputImage, &'static str)> {
+    let mode = project
+        .page_overrides(plan.id)
+        .color_mode
+        .unwrap_or(project.options.output.color_mode);
+    let out = project.options.output.dpi;
+    if mode == ColorMode::ColorGrayscale || (dpi.x >= out.x && dpi.y >= out.y) {
+        let page = project.render_page(accel, src, plan, Some(dpi))?;
+        let kind = page.kind();
+        return Ok((page, kind));
+    }
+    let page = project.render_page(accel, src, plan, None)?;
+    let (w, h) = page.size();
+    let part = |n: u32, dpi: u32, out: u32| {
+        ((n as f64 * dpi as f64 / out.max(1) as f64).round() as u32).clamp(1, n.max(1))
+    };
+    let small = shrink(&page, part(w, dpi.x, out.x), part(h, dpi.y, out.y));
+    Ok((small, page.kind()))
+}
+
+/// `img` reduced to `w x h` pixels, each the mean of those it covers: black and white becomes
+/// gray.
+pub fn shrink(img: &OutputImage, w: u32, h: u32) -> OutputImage {
+    let (sw, sh) = img.size();
+    if (sw, sh) == (w, h) {
+        return img.clone();
+    }
+    match img {
+        OutputImage::Rgb(c) => {
+            let inv = Affine2::scale(sw as f64 / w as f64, sh as f64 / h as f64);
+            OutputImage::Rgb(warp_rgb(c, &inv, w, h, [255; 3]))
+        }
+        other => OutputImage::Gray(scale_to_gray(&other.to_gray(), w, h)),
+    }
 }
 
 pub fn gray_to_rgb(g: &scantailor_imageproc::GrayImage) -> RgbImage {
@@ -444,5 +495,31 @@ fn draw_text(img: &mut RgbImage, text: &str, x: u32, y: u32, scale: u32, color: 
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scantailor_imageproc::{BWColor, BinaryImage, Rect};
+
+    /// Reduced four times, a stroke one pixel wide is light gray: it does not go, as it does when
+    /// the page is made black and white after it is reduced.
+    #[test]
+    fn thin_strokes_stay_in_a_reduced_page() {
+        let mut page = BinaryImage::new(400, 200);
+        page.fill_rect(Rect::new(201, 0, 1, 200), BWColor::Black);
+        page.fill_rect(Rect::new(40, 40, 40, 40), BWColor::Black);
+        let small = shrink(&OutputImage::Bilevel(page), 100, 50);
+        assert_eq!(small.size(), (100, 50));
+        let gray = small.to_gray();
+        assert!(
+            (170..220).contains(&gray.get(50, 25)),
+            "{}",
+            gray.get(50, 25)
+        );
+        assert_eq!((gray.get(15, 15), gray.get(80, 25)), (0, 255));
+        // At its own size it is the same page.
+        assert_eq!(shrink(&small, 100, 50).size(), (100, 50));
     }
 }

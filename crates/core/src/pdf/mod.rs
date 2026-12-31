@@ -58,6 +58,7 @@ mod tests {
                 },
                 file: p,
                 warning: None,
+                ocr: Default::default(),
             });
         }
         let pdf = dir.join("book.pdf");
@@ -160,6 +161,7 @@ mod tests {
                 },
                 file: p,
                 warning: None,
+                ocr: Default::default(),
             });
         }
         let export = |compression, name: &str| {
@@ -286,6 +288,7 @@ mod tests {
             },
             file: p,
             warning: None,
+            ocr: Default::default(),
         }];
         let pdf = dir.join("masks.pdf");
         let report = write_pdf(
@@ -325,6 +328,7 @@ mod tests {
             &self,
             path: &std::path::Path,
             _dpi: Dpi,
+            _settings: &crate::ocr::OcrSettings,
         ) -> anyhow::Result<crate::ocr::Recognized> {
             use crate::ocr::{OcrLine, OcrPage, OcrWord};
             anyhow::ensure!(!path.ends_with("c.png"), "no text here");
@@ -393,6 +397,7 @@ mod tests {
                 },
                 file: p,
                 warning: None,
+                ocr: Default::default(),
             });
         }
         let pdf = dir.join("book.pdf");

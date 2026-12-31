@@ -14,6 +14,7 @@ use scantailor_imageproc::conncomp::{Component, find_components};
 use scantailor_imageproc::reduce::reduce_threshold;
 use scantailor_imageproc::{BinaryImage, Connectivity, GrayImage, Rect};
 
+use super::holes::remove_hole_rows;
 use crate::params::Orientation;
 
 /// The resolution the detection works at.
@@ -52,6 +53,8 @@ const MIN_SCORE: f64 = 2.5;
 const WEAK_LINES_SCORE: f64 = 3.0;
 const UPSIDE_DOWN_SCORE: f64 = 5.0;
 const UPSIDE_DOWN_ASYMMETRY: f64 = 0.3;
+/// From this score on, a page with such an asymmetry is worth a look.
+const MAYBE_UPSIDE_DOWN_SCORE: f64 = 1.5;
 
 /// What the detection measured.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -72,6 +75,14 @@ impl OrientationEvidence {
     /// the letters point up (lines across) or left (lines down).
     pub fn score(&self) -> f64 {
         self.asymmetry * (self.lines as f64).sqrt()
+    }
+
+    /// Whether the text looks upside down, but there is too little of it to turn the page.
+    pub fn maybe_upside_down(&self) -> bool {
+        self.line_ratio >= WEAK_LINE_RATIO
+            && self.asymmetry <= -UPSIDE_DOWN_ASYMMETRY
+            && self.score() <= -MAYBE_UPSIDE_DOWN_SCORE
+            && self.orientation() != Some(Orientation::UpsideDown)
     }
 
     /// The orientation that puts the text upright, or `None` when the evidence is too weak.
@@ -117,9 +128,14 @@ impl OrientationEvidence {
 /// The orientation that puts the text of `gray` (an image at `dpi`, as scanned) upright, if the
 /// text tells; `threshold` separates ink from paper.
 pub fn detect_orientation(gray: &GrayImage, dpi: u32, threshold: u8) -> Option<Orientation> {
+    evidence(gray, dpi, threshold).orientation()
+}
+
+/// [`measure`], logged.
+pub fn evidence(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidence {
     let e = measure(gray, dpi, threshold);
     log::debug!("orientation evidence: {e:?}");
-    e.orientation()
+    e
 }
 
 pub fn measure(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidence {
@@ -130,6 +146,8 @@ pub fn measure(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidence
         bw = reduce_threshold(&bw, 1);
         d /= 2;
     }
+    // Of a page with little text, the holes of a binding would be most of the letters.
+    remove_hole_rows(&mut bw, d);
     let (map, comps) = find_components(&bw, Connectivity::Conn8);
     let letters = letter_sized(&comps, d);
     let boxes: Vec<Rect> = letters.iter().map(|c| c.rect).collect();
@@ -455,5 +473,36 @@ mod tests {
         assert_eq!(evidence(0.8, -0.32).orientation(), None);
         assert_eq!(evidence(1.3, 0.32).orientation(), None);
         assert_eq!(OrientationEvidence::default().orientation(), None);
+    }
+
+    /// Enough lines that say the page is upside down, but not so clearly that it is turned.
+    #[test]
+    fn a_doubtful_page_may_be_upside_down() {
+        let doubtful = OrientationEvidence {
+            line_ratio: 2.0,
+            asymmetry: -0.34,
+            lines: 36,
+        };
+        assert!(doubtful.maybe_upside_down());
+        for other in [
+            OrientationEvidence {
+                asymmetry: 0.34,
+                ..doubtful
+            },
+            OrientationEvidence {
+                asymmetry: -0.1,
+                ..doubtful
+            },
+            OrientationEvidence {
+                line_ratio: 1.0,
+                ..doubtful
+            },
+            OrientationEvidence {
+                lines: 9,
+                ..doubtful
+            },
+        ] {
+            assert!(!other.maybe_upside_down(), "{other:?}");
+        }
     }
 }

@@ -28,7 +28,7 @@ use scantailor_imageproc::{BWColor, BinaryImage, Connectivity, GrayImage, PointF
 use serde::{Deserialize, Serialize};
 
 use crate::params::{LayoutDirection, LayoutType, SplitDetection};
-use crate::stages::content::is_background;
+use crate::stages::content::{is_background, printed_tabs};
 
 /// A cutter line, given by its x positions at the top and at the bottom of the oriented image,
 /// as fractions of the image width. Deserializes from `{"top": .., "bottom": ..}` or from one
@@ -308,10 +308,7 @@ pub fn detect_split_by(
         {
             SplitLayout::SinglePageUncut
         }
-        Cut::Single(l, r) => SplitLayout::SinglePageCut {
-            left: to_line(l),
-            right: to_line(r),
-        },
+        Cut::Single(l, r) => with_tabs(&reduced, to_line(l), to_line(r)),
         // The fold, where the scan shows one, is the real edge of the pages.
         Cut::Two(x) => {
             let split = to_line(x);
@@ -321,6 +318,26 @@ pub fn detect_split_by(
             }
         }
     }
+}
+
+/// The page between the cuts `left` and `right`, without the one that leaves an index tab of the
+/// page out: a black block with a number at the edge of the paper, away from the text.
+fn with_tabs(reduced: &BinaryImage, mut left: CutLine, mut right: CutLine) -> SplitLayout {
+    let (w, h) = reduced.size();
+    for tab in printed_tabs(reduced) {
+        let x = (tab.x as f64 + 0.5 * tab.w as f64) / w as f64;
+        let y = (tab.y as f64 + 0.5 * tab.h as f64) / h as f64;
+        let at = |line: CutLine| line.top + (line.bottom - line.top) * y;
+        if x < at(left) {
+            left = CutLine::vertical(0.0);
+        } else if x > at(right) {
+            right = CutLine::vertical(1.0);
+        }
+    }
+    if (left, right) == (CutLine::vertical(0.0), CutLine::vertical(1.0)) {
+        return SplitLayout::SinglePageUncut;
+    }
+    SplitLayout::SinglePageCut { left, right }
 }
 
 /// A column is part of a dark band when at least this fraction of its pixels is dark.
@@ -1163,5 +1180,33 @@ mod tests {
             let e = l.check().expect_err(&format!("{l:?} accepted"));
             assert!(e.contains(why), "{l:?}: {e}");
         }
+    }
+
+    /// A cut that leaves a black index tab of the page out is not made.
+    #[test]
+    fn index_tabs_stay_with_the_page() {
+        // 150 DPI: a tab with a white bar at the right edge.
+        let mut page = BinaryImage::new(1200, 1700);
+        page.fill_rect(Rect::new(1130, 500, 70, 80), BWColor::Black);
+        let (left, right) = (CutLine::vertical(0.1), CutLine::vertical(0.9));
+        let cut = SplitLayout::SinglePageCut { left, right };
+        assert_eq!(with_tabs(&page, left, right), cut, "no number: a shadow");
+        page.fill_rect(Rect::new(1155, 520, 12, 40), BWColor::White);
+        assert_eq!(
+            with_tabs(&page, left, right),
+            SplitLayout::SinglePageCut {
+                left,
+                right: CutLine::vertical(1.0)
+            }
+        );
+        assert_eq!(
+            with_tabs(&page, CutLine::vertical(0.0), right),
+            SplitLayout::SinglePageUncut
+        );
+        let wide = CutLine::vertical(0.99);
+        assert_eq!(
+            with_tabs(&page, left, wide),
+            SplitLayout::SinglePageCut { left, right: wide }
+        );
     }
 }

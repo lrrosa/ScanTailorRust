@@ -12,10 +12,14 @@
 //! may have text close to it. A hole that touches a line (the frame of a box, a rule) is
 //! separated from it first: an opening of the image keeps the solid blobs and drops the thin
 //! lines and the strokes of letters.
+//!
+//! Where the background is light, the scan shows only the shadows at the ends of the holes: see
+//! [`super::slots`].
 
 use scantailor_imageproc::conncomp::{Component, find_components};
 use scantailor_imageproc::morphology::open_brick;
-use scantailor_imageproc::{BWColor, BinaryImage, Connectivity, Rect};
+use scantailor_imageproc::rasterize::fill_except;
+use scantailor_imageproc::{BWColor, BinaryImage, Connectivity, GrayImage, PointF, Rect};
 
 use crate::geometry::MM_PER_INCH;
 
@@ -35,6 +39,11 @@ const THIN_MM: f64 = 1.2;
 const MIN_PAIR_HOLE_MM: f64 = 4.0;
 /// And this far apart, millimeters.
 const MIN_PAIR_GAP_MM: f64 = 40.0;
+/// A longer row runs along this much of its edge at least, millimeters: the bold letters of a
+/// logo at the top of a page are blobs in a row too.
+const MIN_ROW_MM: f64 = 40.0;
+/// What is darker than this part of the paper may be the shadow of a hole.
+const PALE: f64 = 0.9;
 /// Ink beside a hole, on the side of the page, within this distance (millimeters) makes it
 /// look like a bullet of a list.
 const BESIDE_MM: f64 = 3.0;
@@ -79,7 +88,17 @@ pub fn find_hole_rows(bw: &BinaryImage, dpi: u32) -> Vec<HoleRow> {
     let (_, blobs) = find_components(&solid, Connectivity::Conn8);
     let (_, ink) = find_components(bw, Connectivity::Conn8);
     let paper = EDGES.map(|e| paper_edge(bw, e));
-    hole_rows(&blobs, &ink, bw.size(), paper, px_per_mm)
+    let mut rows = hole_rows(&blobs, &ink, bw.size(), paper, px_per_mm);
+    // The holes over a light background, which are not dark. Where some of a row are, the row
+    // with more of them is the whole one.
+    for row in super::slots::slot_rows(bw, EDGES, px_per_mm) {
+        match rows.iter_mut().find(|r| r.edge == row.edge) {
+            Some(r) if r.holes.len() >= row.holes.len() => {}
+            Some(r) => *r = row,
+            None => rows.push(row),
+        }
+    }
+    rows
 }
 
 const EDGES: [Edge; 4] = [Edge::Left, Edge::Top, Edge::Right, Edge::Bottom];
@@ -111,17 +130,7 @@ fn paper_edge(bw: &BinaryImage, edge: Edge) -> f64 {
 /// Removes the rows of punched holes of `bw` (see [`find_hole_rows`]); returns them.
 pub fn remove_hole_rows(bw: &mut BinaryImage, dpi: u32) -> Vec<HoleRow> {
     let rows = find_hole_rows(bw, dpi);
-    // The ragged rim of a hole too.
-    let rim = (0.35 * dpi as f64 / MM_PER_INCH).ceil() as i32;
-    for hole in rows.iter().flat_map(|r| &r.holes) {
-        let r = Rect::new(
-            hole.x - rim,
-            hole.y - rim,
-            hole.w + 2 * rim,
-            hole.h + 2 * rim,
-        );
-        bw.fill_rect(r.intersect(&bw.rect()), BWColor::White);
-    }
+    erase(bw, &rows, dpi, 1);
     if !rows.is_empty() {
         log::debug!(
             "punched holes: {}",
@@ -132,6 +141,52 @@ pub fn remove_hole_rows(bw: &mut BinaryImage, dpi: u32) -> Vec<HoleRow> {
         );
     }
     rows
+}
+
+/// Removes the rows of slots of `bw` whose shadows are too pale to be ink, but for a few specks of
+/// them: they are looked for in `gray`, the page `bw` was made from, along the edges without
+/// another row. `outline` is that of the page, black outside it.
+pub(super) fn remove_pale_slots(
+    bw: &mut BinaryImage,
+    gray: &GrayImage,
+    outline: &[PointF],
+    rows: &[HoleRow],
+    dpi: u32,
+) {
+    // Most of a page is paper.
+    let histogram = gray.histogram();
+    let half = histogram.iter().map(|&n| n as u64).sum::<u64>() / 2;
+    let mut below = 0;
+    let paper = histogram
+        .iter()
+        .position(|&n| {
+            below += n as u64;
+            below > half
+        })
+        .unwrap_or(0);
+    let mut pale = BinaryImage::from_gray(gray, (PALE * paper as f64) as u8);
+    fill_except(&mut pale, BWColor::Black, outline);
+    let mut found = super::slots::slot_rows(&pale, EDGES, dpi as f64 / MM_PER_INCH);
+    found.retain(|f| rows.iter().all(|r| r.edge != f.edge));
+    for r in &found {
+        log::debug!("pale slots: {} along the {:?} edge", r.holes.len(), r.edge);
+    }
+    erase(bw, &found, dpi, 1);
+}
+
+/// Whitens the holes of `rows`, found at `dpi`, in `bw`, an image `times` larger.
+pub(super) fn erase(bw: &mut BinaryImage, rows: &[HoleRow], dpi: u32, times: i32) {
+    // The ragged rim of a hole too.
+    let rim = (0.35 * dpi as f64 / MM_PER_INCH).ceil() as i32;
+    for hole in rows.iter().flat_map(|r| &r.holes) {
+        let r = Rect::new(
+            times * (hole.x - rim),
+            times * (hole.y - rim),
+            times * (hole.w + 2 * rim),
+            times * (hole.h + 2 * rim),
+        );
+        bw.fill_rect(r.intersect(&bw.rect()), BWColor::White);
+    }
 }
 
 /// The rows of holes among `comps`, the solid blobs of a page of `w x h` pixels whose ink is
@@ -247,7 +302,7 @@ fn best_row(seen: &[Seen], px_per_mm: f64) -> Option<Vec<Seen>> {
         _ => {
             // Intervals of one step, or of a few where a hole is missing.
             let step = median(gaps.clone());
-            if step < 1.3 * size_q {
+            if step < 1.3 * size_q || gaps.iter().sum::<f64>() < MIN_ROW_MM * px_per_mm {
                 return None;
             }
             let regular = gaps

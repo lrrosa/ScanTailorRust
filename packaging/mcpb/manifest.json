@@ -42,7 +42,8 @@
     { "name": "preview_analysis", "description": "A scan with the split, content boxes and page rectangles drawn over it." },
     { "name": "preview_sheet", "description": "A contact sheet of up to 100 pages, to review a book fast." },
     { "name": "process", "description": "Write the output files of the pages." },
-    { "name": "export_pdf", "description": "Put the written pages in one PDF, in the order of the book." }
+    { "name": "export_pdf", "description": "Put the written pages in one PDF, in the order of the book." },
+    { "name": "job_status", "description": "Wait for long work that goes on in the background, or stop it." }
   ],
   "tools_generated": true,
   "prompts_generated": true,

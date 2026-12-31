@@ -11,7 +11,7 @@ use scantailor_imageproc::binarize::binarize_wolf;
 use scantailor_imageproc::conncomp::find_components;
 use scantailor_imageproc::despeckle::despeckle_in_place;
 use scantailor_imageproc::influence::spread_labels;
-use scantailor_imageproc::morphology::{dilate_brick, open_brick};
+use scantailor_imageproc::morphology::{close_brick, dilate_brick, open_brick};
 use scantailor_imageproc::rasterize::fill_except;
 use scantailor_imageproc::sedm::{Borders, DistType, Sedm};
 use scantailor_imageproc::seedfill::seed_fill;
@@ -33,15 +33,36 @@ pub fn find_content_box(
     outline150: &[PointF],
     level: DespeckleLevel,
 ) -> Option<Rect> {
-    let (w, h) = gray150.size();
-    if w == 0 || h == 0 {
+    if gray150.width() == 0 || gray150.height() == 0 {
         return None;
     }
-    let mut bw = binarize_page(gray150, outline150, BWColor::Black);
-    // Punched holes are not content.
-    super::holes::remove_hole_rows(&mut bw, CONTENT_DPI);
+    let bw = page_without_holes(gray150, outline150);
     crate::debug::gray("content_gray150", gray150);
     crate::debug::binary("content_bw150", &bw);
+    // Of a page that was rotated, a tab at the edge of the paper touches what lies outside; one
+    // whose number the edge cuts needs it.
+    let mut tabs = printed_tabs(&bw);
+    let mut on_paper = bw.clone();
+    fill_except(&mut on_paper, BWColor::White, outline150);
+    tabs.extend(printed_tabs(&on_paper));
+    drop(on_paper);
+    let found = content_box_of(bw, level);
+    tabs.into_iter()
+        .fold(found, |all, tab| Some(all.map_or(tab, |r| r.unite(&tab))))
+}
+
+/// The page `gray150` in black and white, black outside its outline, without its punched holes,
+/// which are not content.
+pub fn page_without_holes(gray150: &GrayImage, outline150: &[PointF]) -> BinaryImage {
+    let mut bw = binarize_page(gray150, outline150, BWColor::Black);
+    let rows = super::holes::remove_hole_rows(&mut bw, CONTENT_DPI);
+    super::holes::remove_pale_slots(&mut bw, gray150, outline150, &rows, CONTENT_DPI);
+    bw
+}
+
+/// The content box of the binarized page `bw`, without its holes.
+fn content_box_of(bw: BinaryImage, level: DespeckleLevel) -> Option<Rect> {
+    let (w, h) = bw.size();
 
     // Shadows: big black areas, and whatever touches them.
     let mut shadows_seed = open_brick(&bw, (200, 14), BWColor::Black);
@@ -165,7 +186,30 @@ pub fn find_content_box(
             return None;
         }
     }
-    (!rect.is_empty()).then_some(rect)
+    (!rect.is_empty() && is_written(&content, rect)).then_some(rect)
+}
+
+/// Whether the ink of `content` in `rect` is more than the dust of a blank page: specks, and the
+/// broken lines that dust on the glass leaves down the image. An addition of this port.
+fn is_written(content: &BinaryImage, rect: Rect) -> bool {
+    // At 150 DPI: the digits of a page number are 1.9 mm tall or more; several marks of 1.4 mm
+    // are text too.
+    const TALL: i32 = 11;
+    const SHORT: i32 = 8;
+    const MIN_SHORT: usize = 3;
+    let (_, marks) = find_components(&content.crop(rect), Connectivity::Conn8);
+    let long = |r: &Rect| r.w.max(r.h);
+    let short = marks
+        .iter()
+        // A thin line across the page is a rule; one down it, most likely dust.
+        .filter(|c| long(&c.rect) >= SHORT && c.rect.w >= 3)
+        .count();
+    let written =
+        short >= MIN_SHORT || marks.iter().any(|c| long(&c.rect) >= TALL && c.rect.w >= 3);
+    if !written {
+        log::debug!("only specks in {rect:?}: a blank page");
+    }
+    written
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -493,6 +537,64 @@ fn filter_shadows(shadows: &mut BinaryImage) {
     for r in white_text_lines(shadows) {
         shadows.fill_rect(r, BWColor::White);
     }
+}
+
+/// The index tabs of the page `bw` (at 150 DPI): black blocks with a white number or letter in them, printed at an
+/// edge of the paper. An addition of this port: a tab that bleeds off the page would be taken for
+/// a shadow, and one far from the text for garbage.
+pub(super) fn printed_tabs(bw: &BinaryImage) -> Vec<Rect> {
+    // Of 5 to 30 mm, up to 12 mm from the edge.
+    const MIN_SIDE: i32 = 30;
+    const MAX_SIDE: i32 = 177;
+    const MAX_AWAY: i32 = 71;
+    // This near two edges, 2 mm, it is in a corner.
+    const CORNER: i32 = 12;
+    /// A white letter is at least this tall, and wide.
+    const MIN_LETTER: (i32, i32) = (10, 3);
+    let (w, h) = (bw.width() as i32, bw.height() as i32);
+    // Without the white specks of worn ink, which would join a number to the paper, and without
+    // the lines and the letters around the tabs, which may touch them.
+    let bw = &close_brick(bw, (3, 3), BWColor::White);
+    let solid = open_brick(bw, (9, 9), BWColor::White);
+    let (_, blobs) = find_components(&solid, Connectivity::Conn8);
+    let is_tab = |r: &Rect| {
+        let sides = MIN_SIDE..=MAX_SIDE;
+        if !sides.contains(&r.w) || !sides.contains(&r.h) {
+            return false;
+        }
+        // At one edge, not in a corner, where the paper is often folded or torn.
+        let away = [r.x, w - r.right(), r.y, h - r.bottom()];
+        if away.iter().all(|&d| d > MAX_AWAY) || away.iter().filter(|&&d| d <= CORNER).count() > 1 {
+            return false;
+        }
+        // The white areas in the block that its sides do not reach.
+        let block = bw.crop(*r);
+        let mut frame = BinaryImage::filled(block.width(), block.height(), BWColor::Black);
+        frame.fill_rect(Rect::new(1, 1, r.w - 2, r.h - 2), BWColor::White);
+        let outside = seed_fill(&frame, &block.inverted(), Connectivity::Conn4);
+        let mut whole = outside.inverted();
+        let area = r.area() as f64;
+        if (whole.count_black() as f64) < 0.9 * area {
+            return false;
+        }
+        whole.subtract_assign(&block);
+        let (_, white) = find_components(&whole, Connectivity::Conn4);
+        let letters: u64 = white
+            .iter()
+            .filter(|c| {
+                let (short, long) = (c.rect.w.min(c.rect.h), c.rect.w.max(c.rect.h));
+                long >= MIN_LETTER.0 && short >= MIN_LETTER.1
+            })
+            .map(|c| u64::from(c.pixels))
+            .sum();
+        let specks = whole.count_black() - letters;
+        (0.02 * area..=0.6 * area).contains(&(letters as f64)) && specks <= letters / 2
+    };
+    let tabs: Vec<Rect> = blobs.iter().map(|c| c.rect).filter(is_tab).collect();
+    for r in &tabs {
+        log::debug!("index tab at {r:?} of {w} x {h}");
+    }
+    tabs
 }
 
 /// Lines of white letters in the black areas of `shadows`: rows of holes of the size of
@@ -1104,5 +1206,91 @@ mod tests {
             PointF::new(0.0, 800.0),
         ];
         assert_eq!(find_content_box(&g, &outline, DespeckleLevel::Normal), None);
+    }
+
+    fn outline_of(g: &GrayImage) -> [PointF; 4] {
+        let (w, h) = (g.width() as f64, g.height() as f64);
+        [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| PointF::new(x, y))
+    }
+
+    fn block(g: &mut GrayImage, r: Rect, v: u8) {
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                g.set(x as u32, y as u32, v);
+            }
+        }
+    }
+
+    /// Lines of words in a page of 1200 x 1700 pixels, from (200, 300) to (998, 1270).
+    fn text_page() -> GrayImage {
+        let mut g = GrayImage::filled(1200, 1700, 230);
+        for line in 0..20 {
+            for x in (200..982).step_by(26) {
+                block(&mut g, Rect::new(x, 300 + line * 50, 18, 20), 20);
+            }
+        }
+        g
+    }
+
+    /// A black block with a white number at the edge of the paper is of the content, and one
+    /// without a number is not.
+    #[test]
+    fn index_tabs_are_content() {
+        let mut g = text_page();
+        block(&mut g, Rect::new(1120, 500, 80, 90), 15);
+        let shadow = find_content_box(&g, &outline_of(&g), DespeckleLevel::Normal).unwrap();
+        assert!((shadow.right() - 998).abs() <= 4, "{shadow:?}");
+        // A "2": two strokes and a line.
+        for r in [
+            Rect::new(1145, 520, 22, 6),
+            Rect::new(1161, 526, 6, 20),
+            Rect::new(1145, 546, 22, 6),
+        ] {
+            block(&mut g, r, 235);
+        }
+        let tab = find_content_box(&g, &outline_of(&g), DespeckleLevel::Normal).unwrap();
+        assert!((tab.right() - 1200).abs() <= 2, "{tab:?}");
+        assert!((tab.x - 200).abs() <= 2, "{tab:?}");
+    }
+
+    /// Dust is not the content of a blank page; a page number is.
+    #[test]
+    fn a_page_with_specks_only_is_blank() {
+        let mut g = GrayImage::filled(1200, 1700, 230);
+        for (x, y) in [(400, 500), (700, 900), (820, 1200)] {
+            block(&mut g, Rect::new(x, y, 5, 5), 20);
+        }
+        block(&mut g, Rect::new(600, 300, 2, 60), 20);
+        let found = find_content_box(&g, &outline_of(&g), DespeckleLevel::Cautious);
+        assert_eq!(found, None);
+        block(&mut g, Rect::new(600, 1600, 8, 14), 20);
+        let found = find_content_box(&g, &outline_of(&g), DespeckleLevel::Cautious);
+        assert!(found.is_some());
+    }
+
+    /// Slots over a light background, too pale to be ink but for a speck here and there, are found
+    /// in the gray page, and do not make the box larger.
+    #[test]
+    fn pale_slots_are_not_content() {
+        // At 150 DPI: slots of 48 x 17 pixels every 96, 35 pixels from the right edge.
+        let mut g = GrayImage::filled(900, 1260, 252);
+        for line in 0..20 {
+            for x in (120..760).step_by(26) {
+                block(&mut g, Rect::new(x, 150 + line * 40, 18, 16), 20);
+            }
+        }
+        for i in 0..13 {
+            let y = 15 + i * 96;
+            block(&mut g, Rect::new(848, y, 17, 48), 247);
+            block(&mut g, Rect::new(848, y, 17, 4), 205);
+            block(&mut g, Rect::new(848, y + 44, 17, 4), 205);
+        }
+        for y in [16, 60, 400, 1168] {
+            block(&mut g, Rect::new(850, y, 12, 3), 90);
+        }
+        let page = page_without_holes(&g, &outline_of(&g));
+        assert_eq!(page.count_black_in(Rect::new(800, 0, 100, 1260)), 0);
+        let found = find_content_box(&g, &outline_of(&g), DespeckleLevel::Cautious).unwrap();
+        assert!(found.right() < 790 && found.y > 140, "{found:?}");
     }
 }

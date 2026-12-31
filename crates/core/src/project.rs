@@ -14,9 +14,8 @@ use rayon::prelude::*;
 use scantailor_imageproc::binarize::otsu_threshold_of;
 use scantailor_imageproc::filters;
 use scantailor_imageproc::scale::scale_to_gray;
-use scantailor_imageproc::skew::Skew;
 use scantailor_imageproc::transform::rotate_orthogonal_gray;
-use scantailor_imageproc::{Affine2, BWColor, GrayImage, PointF, RectF};
+use scantailor_imageproc::{Affine2, GrayImage, PointF, RectF};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::accel::Accelerator;
@@ -25,7 +24,8 @@ use crate::geometry::{ImageGeometry, PageFrame, map_points, px_to_mm};
 use crate::guard::guard;
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::memory;
-use crate::ocr::{Recognizer, TesseractOcr};
+use crate::ocr::tesseract::split_languages;
+use crate::ocr::{OcrSettings, Recognizer, TesseractOcr};
 use crate::params::{
     ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves, DewarpMode,
     FULL_BOX_SENSITIVITY, HAlign, LayoutType, Margins, Mode, Orientation, OutputOptions,
@@ -56,10 +56,12 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// the letters ([`crate::params::OutputOptions::even_letter_widths`]). 11: the morphology of
 /// the text ([`crate::params::OutputOptions::morphology`]). 12: the sensitivity of the boxes of
 /// pictures ([`crate::params::OutputOptions::picture_box_sensitivity`]). 13: the split at
-/// vertical lines ([`crate::params::ProcessingOptions::split_detection`]). A project is
+/// vertical lines ([`crate::params::ProcessingOptions::split_detection`]). 14: the languages of a
+/// page and the areas OCR does not read ([`PageOverrides::ocr_languages`],
+/// [`PageOverrides::ocr_ignore_zones`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 13;
+pub const PROJECT_VERSION: u32 = 14;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -197,6 +199,14 @@ pub struct PageOverrides {
     /// pictures are added first, then the black and white areas taken away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picture_zones: Vec<PictureZone>,
+    /// The languages of the text of this page for OCR ([`crate::pdf::write::PdfOptions::ocr_languages`]),
+    /// Tesseract's names joined with `+`: a cover in another language than the book.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr_languages: Option<String>,
+    /// Areas whose text OCR does not read, such as logos and handwriting. The output shows them
+    /// as they are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ocr_ignore_zones: Vec<OcrIgnoreZone>,
 }
 
 impl PageOverrides {
@@ -216,7 +226,40 @@ impl PageOverrides {
         if let Some(m) = &self.margins {
             m.check("margins")?;
         }
+        if let Some(l) = &self.ocr_languages {
+            ensure!(
+                !split_languages(l).is_empty(),
+                "ocr_languages names no language"
+            );
+        }
         Ok(())
+    }
+
+    /// Whether the page has settings of its own for OCR.
+    fn has_ocr_settings(&self) -> bool {
+        self.ocr_languages.is_some() || !self.ocr_ignore_zones.is_empty()
+    }
+}
+
+/// An area of a page whose text OCR does not read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OcrIgnoreZone {
+    /// The corners `[x, y]` of the area in deskewed page pixels at the work resolution (like
+    /// `content_box`); at least three.
+    pub polygon: Vec<[f64; 2]>,
+}
+
+impl OcrIgnoreZone {
+    pub fn points(&self) -> Vec<PointF> {
+        self.polygon
+            .iter()
+            .map(|&[x, y]| PointF::new(x, y))
+            .collect()
+    }
+
+    /// Whether the polygon has at least three corners, all finite.
+    pub fn is_valid(&self) -> bool {
+        self.polygon.len() >= 3 && self.polygon.iter().flatten().all(|v| v.is_finite())
     }
 }
 
@@ -337,7 +380,7 @@ pub struct SkewInfo {
     /// Degrees; positive = the content is rotated clockwise.
     pub angle: f64,
     pub confidence: f64,
-    /// The confidence is high enough to apply the angle (`Skew::GOOD_CONFIDENCE`).
+    /// The confidence is high enough to apply the angle ([`deskew::is_reliable`]).
     pub reliable: bool,
 }
 
@@ -485,6 +528,9 @@ pub struct ImageAnalysis {
     /// What the orientation detection found, if it ran and the text told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detected_orientation: Option<Orientation>,
+    /// The text looks upside down, but there is too little of it to turn the page for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maybe_upside_down: bool,
     /// Resolution of the work space (`min(dpi.x, dpi.y)`).
     pub work_dpi: u32,
     /// Size of the oriented image at the work resolution.
@@ -1170,7 +1216,13 @@ impl Project {
                     .values()
                     .any(|o| o.dewarping.is_some_and(new_mode) || o.dewarp_curves.is_some())
             });
-        if !self.options.split_detection.is_whitespace() {
+        let ocr_settings = self
+            .images
+            .iter()
+            .any(|i| i.pages.values().any(PageOverrides::has_ocr_settings));
+        if ocr_settings {
+            14
+        } else if !self.options.split_detection.is_whitespace() {
             13
         } else if output.picture_box_sensitivity < FULL_BOX_SENSITIVITY {
             12
@@ -1676,14 +1728,16 @@ impl Project {
         let prior = keep
             .filter(|(a, _)| a.dpi == dpi && a.width == src.width() && a.height == src.height());
         let kept = |stage: PipelineStage| prior.filter(|&(_, from)| from > stage).map(|(a, _)| a);
+        let mut maybe_upside_down = false;
         let detected_orientation = if let Some(a) = kept(PipelineStage::FixOrientation) {
+            maybe_upside_down = a.maybe_upside_down;
             a.detected_orientation
         } else if opts.detect_orientation && pimg.overrides.orientation.is_none() {
-            let found = orientation::detect_orientation(
-                &src.gray,
-                dpi.x.min(dpi.y),
-                otsu_threshold_of(&src.gray),
-            );
+            let evidence =
+                orientation::evidence(&src.gray, dpi.x.min(dpi.y), otsu_threshold_of(&src.gray));
+            maybe_upside_down =
+                evidence.maybe_upside_down() && opts.orientation == Orientation::None;
+            let found = evidence.orientation();
             if let Some(o) = found.filter(|&o| o != opts.orientation) {
                 log::info!(
                     "{}: the text shows the image needs the orientation {o:?}",
@@ -1787,7 +1841,7 @@ impl Project {
                 let info = SkewInfo {
                     angle: s.angle,
                     confidence: s.confidence,
-                    reliable: s.confidence >= Skew::GOOD_CONFIDENCE,
+                    reliable: deskew::is_reliable(&s),
                 };
                 (Some(info), info.rotation(!po.blank))
             };
@@ -1871,6 +1925,7 @@ impl Project {
             orientation,
             orientation_source,
             detected_orientation,
+            maybe_upside_down,
             work_dpi,
             work_size: [work.size.0, work.size.1],
             split,
@@ -2187,11 +2242,9 @@ impl Project {
         let dpi = content::CONTENT_DPI as f64;
         let (gray, outline, c) = self.page_gray(accel, src, plan.id, dpi)?;
         // What touches the page edges is the shadow or the texture of the paper edge, or the
-        // background of the scanner: not ink the box would cut.
-        let mut bw = content::binarize_page(&gray, &outline, BWColor::Black);
-        // Nor are punched holes, which a box should leave out (found while the edge of the
-        // paper still shows).
-        crate::stages::holes::remove_hole_rows(&mut bw, content::CONTENT_DPI);
+        // background of the scanner: not ink the box would cut. Nor are punched holes, which a
+        // box should leave out.
+        let mut bw = content::page_without_holes(&gray, &outline);
         content::remove_what_touches_the_edges(&mut bw);
         // Specks far from the text are not either.
         scantailor_imageproc::despeckle::despeckle_in_place(
@@ -2555,17 +2608,69 @@ impl Project {
                 page: plan.id,
                 file,
                 warning: warning.map(String::from),
+                ocr: self.ocr_settings(&plan),
             });
         }
         skipped.sort_by_key(|s| s.page);
         (sources, skipped)
     }
 
+    /// The settings of OCR of the page of `plan`, with its areas in the pixels of its output
+    /// file, before any dewarping.
+    fn ocr_settings(&self, plan: &PagePlan) -> OcrSettings {
+        let po = self.page_overrides(plan.id);
+        let zones: Vec<Vec<PointF>> = po
+            .ocr_ignore_zones
+            .iter()
+            .filter(|z| z.is_valid())
+            .map(OcrIgnoreZone::points)
+            .collect();
+        let ignore = match self.analysis(plan.id.image) {
+            Ok(a) if !zones.is_empty() => {
+                let out = self.options.output.dpi;
+                let page_to_out =
+                    Affine2::translate(-plan.page_rect.x, -plan.page_rect.y).then(&Affine2::scale(
+                        out.x as f64 / a.work_dpi as f64,
+                        out.y as f64 / a.work_dpi as f64,
+                    ));
+                zones.iter().map(|z| map_points(&page_to_out, z)).collect()
+            }
+            _ => Vec::new(),
+        };
+        OcrSettings {
+            languages: po.ocr_languages.clone(),
+            ignore,
+        }
+    }
+
+    /// Takes the areas OCR ignores where the dewarping took them in the output files; the
+    /// curves are found again, from the images of the pages.
+    fn dewarp_ignored(&self, sources: &mut [PdfSource]) -> Result<()> {
+        if sources.iter().all(|s| s.ocr.ignore.is_empty()) {
+            return Ok(());
+        }
+        let accel = Accelerator::cpu();
+        let plans = self.plan();
+        for s in sources.iter_mut().filter(|s| !s.ocr.ignore.is_empty()) {
+            let Some(plan) = plans.iter().find(|p| p.id == s.page) else {
+                continue;
+            };
+            let job = self.render_job(plan, None)?;
+            if job.dewarp.is_none() {
+                continue;
+            }
+            let src = self.images[s.page.image].load()?;
+            self.check_render(plan.id, &src, &job)?;
+            s.ocr.ignore = output::dewarped_polygons(&accel, &src, &job, &s.ocr.ignore);
+        }
+        Ok(())
+    }
+
     /// Writes the output files of the pages (of `pages` only, when given) to the PDF file
     /// `path`, in the order of the book, with [`ProcessingOptions::pdf`]; the pages without an
     /// output file are left out, with a warning ([`Project::pdf_sources`]). With OCR on, the
     /// text of the pages is read by Tesseract ([`TesseractOcr`]), which must be installed with
-    /// the languages wanted. `progress` is that of [`write_pdf`].
+    /// the languages wanted, those of single pages too ([`PageOverrides::ocr_languages`]). `progress` is that of [`write_pdf`].
     pub fn export_pdf(
         &self,
         path: &Path,
@@ -2574,7 +2679,7 @@ impl Project {
         progress: &mut dyn FnMut(PdfStep, usize, usize) -> bool,
     ) -> Result<PdfReport> {
         self.input_files().check("the PDF", path)?;
-        let (sources, mut skipped) = self.pdf_sources(pages);
+        let (mut sources, mut skipped) = self.pdf_sources(pages);
         for s in &skipped {
             log::warn!("{}: {}; left out of the PDF", s.page, s.reason);
         }
@@ -2587,10 +2692,12 @@ impl Project {
             bail!("no page has an output file yet: write the pages before making a PDF");
         }
         let ocr = if self.options.pdf.ocr {
-            Some(
-                TesseractOcr::new(&self.options.pdf.ocr_languages)
-                    .context("cannot read the text of the pages")?,
-            )
+            let ocr = TesseractOcr::new(&self.options.pdf.ocr_languages)
+                .context("cannot read the text of the pages")?;
+            check_page_languages(&ocr, &mut sources)?;
+            self.dewarp_ignored(&mut sources)
+                .context("cannot place the areas that OCR ignores")?;
+            Some(ocr)
         } else {
             None
         };
@@ -2625,6 +2732,30 @@ impl Project {
         }
         Ok(report)
     }
+}
+
+/// Checks that Tesseract has the languages of the pages of `sources` with their own, before
+/// any page is read; a page whose languages are those of `ocr` needs none of its own.
+fn check_page_languages(ocr: &TesseractOcr, sources: &mut [PdfSource]) -> Result<()> {
+    let mut checked: BTreeMap<String, String> = BTreeMap::new();
+    for s in sources {
+        let Some(l) = s.ocr.languages.take() else {
+            continue;
+        };
+        let known = match checked.get(&l) {
+            Some(k) => k.clone(),
+            None => {
+                let k = ocr
+                    .tesseract
+                    .check_languages(&l)
+                    .with_context(|| format!("cannot read the text of page {}", s.page))?;
+                checked.insert(l, k.clone());
+                k
+            }
+        };
+        s.ocr.languages = Some(known).filter(|k| *k != ocr.languages);
+    }
+    Ok(())
 }
 
 /// An image whose width / height differs from that of most images, by more than
@@ -2851,6 +2982,41 @@ mod tests {
         image: 0,
         sub: SubPage::Left,
     };
+
+    /// The areas OCR ignores are in the pixels of the output file, from its corner.
+    #[test]
+    fn ocr_settings_of_a_page() {
+        let (dir, mut p) = analyzed_spread("ocr");
+        let plan = p.plan_for(LEFT).unwrap();
+        assert_eq!(p.ocr_settings(&plan), OcrSettings::default());
+        let r = plan.page_rect;
+        let zone = |polygon: Vec<[f64; 2]>| OcrIgnoreZone { polygon };
+        let settings = PageOverrides {
+            ocr_languages: Some("por".into()),
+            ocr_ignore_zones: vec![
+                zone(vec![[r.x, r.y], [r.x + 10.0, r.y], [r.x, r.y + 20.0]]),
+                zone(vec![[0.0, 0.0]]),
+            ],
+            ..Default::default()
+        };
+        p.set_page_overrides(LEFT, settings).unwrap();
+        p.options.output.dpi = Dpi::square(144);
+        let plan = p.plan_for(LEFT).unwrap();
+        let ocr = p.ocr_settings(&plan);
+        assert_eq!(ocr.languages.as_deref(), Some("por"));
+        assert_eq!(ocr.ignore.len(), 1, "one is no area");
+        let scale = 144.0 / p.analysis(0).unwrap().work_dpi as f64;
+        let (dx, dy) = (r.x - plan.page_rect.x, r.y - plan.page_rect.y);
+        let corner = ocr.ignore[0][1];
+        assert!((corner.x - (dx + 10.0) * scale).abs() < 1e-6, "{corner:?}");
+        assert!((corner.y - dy * scale).abs() < 1e-6, "{corner:?}");
+        let empty = PageOverrides {
+            ocr_languages: Some(" + ".into()),
+            ..Default::default()
+        };
+        assert!(empty.check().is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn damaged_analyses_are_made_again() {
@@ -3303,6 +3469,13 @@ mod tests {
             .get_mut(&SubPage::Single)
             .unwrap()
             .dewarp_curves = None;
+        assert_eq!(old.file_version(), 7);
+        // And with settings of a page for OCR.
+        let single = old.images[0].pages.get_mut(&SubPage::Single).unwrap();
+        single.ocr_languages = Some("por".into());
+        assert_eq!(old.file_version(), 14);
+        let single = old.images[0].pages.get_mut(&SubPage::Single).unwrap();
+        single.ocr_languages = None;
         assert_eq!(old.file_version(), 7);
         // And with the morphology.
         old.options.output.morphology = Some(0.5);

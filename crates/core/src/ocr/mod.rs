@@ -4,18 +4,23 @@
 //! The text is read by [Tesseract](https://github.com/tesseract-ocr/tesseract), a program
 //! installed apart ([`tesseract`]), which writes it as hOCR ([`hocr`]). What it read is kept
 //! next to the output file, in `ocr/<file name>.hocr`, and taken again while the file, the
-//! languages and the version of Tesseract stay the same.
+//! languages, the areas ignored and the version of Tesseract stay the same. A page can have
+//! its own languages, and areas that are not read ([`OcrSettings`]).
 
 pub mod hocr;
 pub mod tesseract;
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
+use scantailor_imageproc::PointF;
 
-use crate::io::{Dpi, write_whole};
+use crate::decode::{Pixels, decode};
+use crate::io::{Dpi, OutputImage, encode_png, write_whole};
+use crate::stages::output::{fill_zones_gray, fill_zones_rgb};
 pub use hocr::{OcrLine, OcrPage, OcrWord};
 pub use tesseract::Tesseract;
 
@@ -27,10 +32,20 @@ pub struct Recognized {
     pub cached: bool,
 }
 
+/// How the text of one page is read, where it is not as that of the others.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OcrSettings {
+    /// Its languages (`por+eng`), when they are not those of the others.
+    pub languages: Option<String>,
+    /// Areas whose text is not read, such as logos and handwriting: polygons in pixels of the
+    /// output file.
+    pub ignore: Vec<Vec<PointF>>,
+}
+
 /// What reads the text of the output files.
 pub trait Recognizer: Sync {
-    /// The text of the image file `path`, whose resolution is `dpi`.
-    fn recognize(&self, path: &Path, dpi: Dpi) -> Result<Recognized>;
+    /// The text of the image file `path`, whose resolution is `dpi`, read with `settings`.
+    fn recognize(&self, path: &Path, dpi: Dpi, settings: &OcrSettings) -> Result<Recognized>;
     /// The program and its version, for the report: `Tesseract 5.4.0`.
     fn engine(&self) -> String;
     /// The languages read: `por+eng`.
@@ -56,8 +71,13 @@ impl TesseractOcr {
         })
     }
 
+    /// The languages of a page with `settings`.
+    fn languages_of<'a>(&'a self, settings: &'a OcrSettings) -> &'a str {
+        settings.languages.as_deref().unwrap_or(&self.languages)
+    }
+
     /// What tells whether the text kept for `path` is still its text.
-    fn cache_key(&self, path: &Path, dpi: Dpi) -> Result<String> {
+    fn cache_key(&self, path: &Path, dpi: Dpi, settings: &OcrSettings) -> Result<String> {
         let meta = std::fs::metadata(path)?;
         let modified = meta
             .modified()
@@ -65,14 +85,49 @@ impl TesseractOcr {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_nanos());
         Ok(format!(
-            "{CACHE_MARK} source={}:{modified} dpi={}x{} languages={} engine={} -->",
+            "{CACHE_MARK} source={}:{modified} dpi={}x{} languages={} engine={}{} -->",
             meta.len(),
             dpi.x,
             dpi.y,
-            self.languages,
-            self.tesseract.version
+            self.languages_of(settings),
+            self.tesseract.version,
+            ignore_key(&settings.ignore)
         ))
     }
+}
+
+/// The areas `ignore` in the key of a kept text: nothing without them, as the texts kept before
+/// there were any have it.
+fn ignore_key(ignore: &[Vec<PointF>]) -> String {
+    let polygons: Vec<String> = ignore
+        .iter()
+        .map(|p| {
+            let corners: Vec<String> = p.iter().map(|c| format!("{:.0},{:.0}", c.x, c.y)).collect();
+            corners.join(" ")
+        })
+        .collect();
+    if polygons.is_empty() {
+        String::new()
+    } else {
+        format!(" ignore={}", polygons.join(";"))
+    }
+}
+
+/// The image file `path` with the areas `ignore` made white, as a PNG file: the page Tesseract
+/// reads in the place of the output file.
+fn without_areas(path: &Path, dpi: Dpi, ignore: &[Vec<PointF>]) -> Result<Vec<u8>> {
+    let white: Vec<(Vec<PointF>, [u8; 3])> = ignore.iter().map(|p| (p.clone(), [255; 3])).collect();
+    let image = match decode(BufReader::new(File::open(path)?), path)? {
+        Pixels::Gray(mut g) => {
+            fill_zones_gray(&mut g, &white);
+            OutputImage::Gray(g)
+        }
+        Pixels::Rgb(mut c) => {
+            fill_zones_rgb(&mut c, &white);
+            OutputImage::Rgb(c)
+        }
+    };
+    encode_png(&image, dpi)
 }
 
 /// The start of the comment of an hOCR file kept by [`TesseractOcr`].
@@ -90,8 +145,8 @@ pub fn cache_path(path: &Path) -> PathBuf {
 }
 
 impl Recognizer for TesseractOcr {
-    fn recognize(&self, path: &Path, dpi: Dpi) -> Result<Recognized> {
-        let key = self.cache_key(path, dpi)?;
+    fn recognize(&self, path: &Path, dpi: Dpi, settings: &OcrSettings) -> Result<Recognized> {
+        let key = self.cache_key(path, dpi, settings)?;
         let cache = cache_path(path);
         if let Ok(kept) = std::fs::read_to_string(&cache)
             && kept.lines().take(3).any(|l| l == key)
@@ -99,9 +154,15 @@ impl Recognizer for TesseractOcr {
         {
             return Ok(Recognized { page, cached: true });
         }
-        let image =
-            std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let text = self.tesseract.hocr(&image, &self.languages, dpi)?;
+        let image = if settings.ignore.is_empty() {
+            std::fs::read(path).map_err(anyhow::Error::from)
+        } else {
+            without_areas(path, dpi, &settings.ignore)
+        }
+        .with_context(|| format!("cannot read {}", path.display()))?;
+        let text = self
+            .tesseract
+            .hocr(&image, self.languages_of(settings), dpi)?;
         let page = hocr::parse(&text).context("cannot read what Tesseract wrote")?;
         if let Err(e) = keep(&cache, &with_key(&text, &key)) {
             log::warn!("cannot keep the text of {}: {e:#}", path.display());
@@ -186,6 +247,102 @@ pub(crate) mod tests {
             .write_image(&gray, w, h, image::ExtendedColorType::L8)
             .unwrap();
         png
+    }
+
+    /// A folder of its own for a test.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("st-ocr-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> Vec<PointF> {
+        [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+            .map(|(x, y)| PointF::new(x, y))
+            .to_vec()
+    }
+
+    /// Tesseract gets the page with the ignored areas white and the rest as it is.
+    #[test]
+    fn ignored_areas_are_white_for_tesseract() {
+        use crate::io::{OutputFormat, TiffCompression, save_image};
+        use scantailor_imageproc::{BWColor, BinaryImage, Rect};
+        let dir = folder("areas");
+        let mut page = BinaryImage::new(60, 40);
+        page.fill_rect(Rect::new(5, 5, 20, 10), BWColor::Black);
+        page.fill_rect(Rect::new(35, 20, 20, 10), BWColor::Black);
+        let file = dir.join("page.tif");
+        let dpi = Dpi::square(300);
+        let image = OutputImage::Bilevel(page);
+        save_image(&image, &file, OutputFormat::Tiff, dpi, TiffCompression::G4).unwrap();
+        let png = without_areas(&file, dpi, &[rect(0.0, 0.0, 30.0, 18.0)]).unwrap();
+        let read = image::load_from_memory(&png).unwrap().to_luma8();
+        assert_eq!(read.dimensions(), (60, 40));
+        assert_eq!(read.get_pixel(10, 10).0, [255], "ignored");
+        assert_eq!(read.get_pixel(40, 25).0, [0], "read");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kept_text_is_of_the_same_languages_and_areas() {
+        let dir = folder("keys");
+        let file = dir.join("page.tif");
+        std::fs::write(&file, b"a page").unwrap();
+        let ocr = TesseractOcr {
+            tesseract: Tesseract {
+                program: "tesseract".into(),
+                version: "5.4.0".into(),
+            },
+            languages: "eng".into(),
+        };
+        let key = |languages: Option<&str>, ignore: Vec<Vec<PointF>>| {
+            let settings = OcrSettings {
+                languages: languages.map(String::from),
+                ignore,
+            };
+            ocr.cache_key(&file, Dpi::square(300), &settings).unwrap()
+        };
+        // As it was before pages had settings: what was kept is still taken.
+        let plain = key(None, vec![]);
+        assert!(plain.ends_with(" dpi=300x300 languages=eng engine=5.4.0 -->"));
+        assert_eq!(key(Some("eng"), vec![]), plain);
+        assert!(key(Some("por"), vec![]).contains(" languages=por "));
+        let one = key(None, vec![rect(1.0, 2.0, 3.0, 4.0)]);
+        assert!(one.ends_with(" ignore=1,2 4,2 4,6 1,6 -->"), "{one}");
+        assert_ne!(one, key(None, vec![rect(1.0, 2.0, 3.0, 5.0)]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With Tesseract installed, the words of an ignored area are not read, and the page is read
+    /// again when the area goes. Without it, nothing is checked.
+    #[test]
+    fn ignored_areas_are_not_read_when_installed() {
+        let Ok(ocr) = TesseractOcr::new("eng") else {
+            eprintln!("Tesseract not found: not tried");
+            return;
+        };
+        let dir = folder("ignored");
+        let file = dir.join("page.png");
+        std::fs::write(&file, text_png("HELLO WORLD")).unwrap();
+        let (w, h) = image::image_dimensions(&file).unwrap();
+        let dpi = Dpi::square(300);
+        let all = ocr.recognize(&file, dpi, &OcrSettings::default()).unwrap();
+        assert_eq!(all.page.text().trim(), "HELLO WORLD");
+        let second = &all.page.lines[0].words[1];
+        let x = second.bbox[0] - 8.0;
+        let settings = OcrSettings {
+            languages: None,
+            ignore: vec![rect(x, 0.0, w as f64 - x, h as f64)],
+        };
+        let first = ocr.recognize(&file, dpi, &settings).unwrap();
+        assert_eq!(first.page.text().trim(), "HELLO");
+        assert!(!first.cached);
+        assert!(ocr.recognize(&file, dpi, &settings).unwrap().cached);
+        let again = ocr.recognize(&file, dpi, &OcrSettings::default()).unwrap();
+        assert!(!again.cached);
+        assert_eq!(again.page.text().trim(), "HELLO WORLD");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -25,6 +25,8 @@ flate2 = "1"
 # scans (pure Rust).
 hayro = "0.10"
 fax = "0.2"
+# The date of the PDFs written, in local time (`rars` has it too).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The compressions of TIFF that `tiff` does not have: fax (CCITT Huffman and Group 3) and LZMA.
 hayro-ccitt = "0.6"
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "optimization", "xz"] }

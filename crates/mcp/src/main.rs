@@ -1,6 +1,7 @@
 //! MCP (Model Context Protocol) server for the ScanTailor Universal Rust port: JSON-RPC 2.0
 //! over stdio, one message per line. Tool calls run one at a time on a worker thread, so pings
-//! and cancellations are answered while a long batch runs. Logs go to stderr.
+//! and cancellations are answered while a long batch runs; the longest work has a thread of its
+//! own ([`job`]). Logs go to stderr.
 //!
 //! Clients start the server with every session and leave it running, used or not. So it opens
 //! the GPU when a tool needs it, and gives its memory back after [`IDLE`] without a tool call.
@@ -8,6 +9,7 @@
 mod clients;
 mod extension;
 mod installed;
+mod job;
 mod prompts;
 mod server;
 mod tools;
@@ -384,6 +386,11 @@ impl Ctx<'_> {
     /// Sends a progress notification (when the client asked for them) and logs it.
     pub fn progress(&self, done: usize, total: usize, message: &str) {
         log::info!("{message}");
+        self.notify(done, total, message);
+    }
+
+    /// Sends a progress notification, when the client asked for them and there is progress.
+    pub fn notify(&self, done: usize, total: usize, message: &str) {
         let Some(token) = self.progress_token else {
             return;
         };
@@ -426,8 +433,27 @@ fn next_call(rx: &mpsc::Receiver<Call>, wait: Duration, idle: impl FnOnce()) -> 
     }
 }
 
+/// How often the server looks at the work in the background while no call comes.
+const LOOK_AT_WORK: Duration = Duration::from_millis(250);
+
+/// [`next_call`] of a server that may have work in the background, which is looked after until
+/// the call comes; the server is not idle before its end.
+fn next_call_for(server: &mut Server, rx: &mpsc::Receiver<Call>) -> Option<Call> {
+    while server.is_working() {
+        match rx.recv_timeout(LOOK_AT_WORK) {
+            Ok(call) => return Some(call),
+            Err(mpsc::RecvTimeoutError::Timeout) => server.poll(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                server.stop_work();
+                return None;
+            }
+        }
+    }
+    next_call(rx, IDLE, || server.release())
+}
+
 fn run_tools(mut server: Server, rx: mpsc::Receiver<Call>, shared: &Shared) {
-    while let Some(call) = next_call(&rx, IDLE, || server.release()) {
+    while let Some(call) = next_call_for(&mut server, &rx) {
         if shared.is_cancelled(&call.id) {
             shared.finish(&call.id);
             continue;
@@ -460,11 +486,7 @@ fn run_tools(mut server: Server, rx: mpsc::Receiver<Call>, shared: &Shared) {
                 tool_error(&format!("{e:#}"))
             }
             Err(panic) => {
-                let msg = panic
-                    .downcast_ref::<&str>()
-                    .map(|s| s.to_string())
-                    .or_else(|| panic.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| "unknown panic".into());
+                let msg = job::panic_message(&*panic);
                 log::error!("{} panicked: {msg}", call.name);
                 tool_error(&format!("internal error: {msg}"))
             }

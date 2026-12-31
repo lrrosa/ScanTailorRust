@@ -132,7 +132,7 @@ fn session() {
 
     let (list, _) = s.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 17);
+    assert_eq!(tools.len(), 18);
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
     }
@@ -428,6 +428,116 @@ fn session() {
     drop(s.stdin);
     let status = s.child.wait().unwrap();
     assert!(status.success());
+}
+
+/// A book in a folder of its own: `scans` spreads of two pages.
+fn book(name: &str, scans: usize) -> TempDir {
+    let tmp = TempDir(std::env::temp_dir().join(format!("st-mcp-{name}-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&tmp.0);
+    let input = tmp.0.join("in");
+    std::fs::create_dir_all(&input).unwrap();
+    let scan = OutputImage::Gray(sample::spread(100, 1.0, false).to_gray());
+    let first = input.join("scan0.png");
+    let none = TiffCompression::None;
+    save_image(&scan, &first, OutputFormat::Png, Dpi::square(100), none).unwrap();
+    for i in 1..scans {
+        std::fs::copy(&first, input.join(format!("scan{i}.png"))).unwrap();
+    }
+    tmp
+}
+
+/// Long work that the client does not wait for goes on: it is asked about, waited for and
+/// stopped, and what a server that ends in the middle wrote is not lost.
+#[test]
+fn work_goes_on_in_the_background() {
+    let tmp = book("background", 4);
+    let root = tmp.0.to_str().unwrap();
+    let start = || Session::start(&["--accel", "cpu", "--jobs", "1", "--allow-dir", root]);
+    let (input, out) = (tmp.0.join("in"), tmp.0.join("out"));
+    let new = json!({"inputs": [input], "output_dir": out, "options": {"output": {"dpi": 100}}});
+    let autosave = out.join("scantailor-autosave.json");
+    let mut s = start();
+    let idle = s.call_json("job_status", json!({}));
+    assert_eq!(idle["running"], Value::Null);
+    let project = s.call_json("new_project", new.clone());
+    assert!(project.get("autosaved").is_none(), "{project}");
+
+    let begun = s.call_json("analyze", json!({"wait_seconds": 0}));
+    assert_eq!(begun["running"], "analyze", "{begun}");
+    // The project can be looked at meanwhile, not changed.
+    s.call_json("get_project", json!({}));
+    let (content, is_error) = s.call("set_options", json!({"options": {"layout": 2}}));
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(is_error && text.contains("job_status"), "{text}");
+    let done = s.call_json("job_status", json!({"wait_seconds": 300}));
+    assert_eq!(done["finished"], "analyze", "{done}");
+    // Asked again, as when the answer was lost.
+    let again = s.call_json("job_status", json!({}));
+    assert_eq!(again, done);
+
+    let begun = s.call_json("process", json!({"wait_seconds": 0}));
+    assert_eq!(begun["running"], "process", "{begun}");
+    let stopped = s.call_json("job_status", json!({"stop": true, "wait_seconds": 300}));
+    let written = stopped["result"]["written"].as_u64().unwrap();
+    assert_eq!(stopped["result"]["autosaved"], json!(autosave), "{stopped}");
+    assert!(written <= 8 && autosave.is_file(), "{stopped}");
+    // The client goes away without saving.
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+
+    let mut s = start();
+    let project = s.call_json("new_project", new);
+    assert_eq!(project["autosaved"], json!(autosave), "{project}");
+    let opened = s.call_json("open_project", json!({"path": autosave}));
+    assert_eq!(opened["analyzed_images"], 4, "{opened}");
+    let rest = s.call_json(
+        "process",
+        json!({"only_changed": true, "wait_seconds": 300}),
+    );
+    assert_eq!(rest["written"], 8 - written, "{rest}");
+    let list = s.call_json("list_pages", json!({"brief": true}));
+    assert_eq!(list["changed_pages"], 0, "{list}");
+    assert_eq!(list["pages"].as_array().unwrap().len(), 8);
+    // Saved by the user, the project needs no other copy.
+    s.call_json("save_project", json!({"path": tmp.0.join("book.json")}));
+    assert!(!autosave.exists());
+}
+
+/// Settings of many pages from a file, as a list and as an object, and those of OCR.
+#[test]
+fn page_settings_from_a_file() {
+    let tmp = book("file", 1);
+    let root = tmp.0.to_str().unwrap();
+    let mut s = Session::start(&["--accel", "cpu", "--allow-dir", root]);
+    let (input, out) = (tmp.0.join("in"), tmp.0.join("out"));
+    s.call_json("new_project", json!({"inputs": [input], "output_dir": out}));
+    s.call_json("analyze", json!({}));
+    let file = tmp.0.join("pages.json");
+    let list = json!([
+        {"page": "0L", "rotation": 0.5},
+        {"page": "0R", "ocr_languages": "por", "ocr_ignore_zones": [{"rect": [1, 2, 30, 40]}]},
+    ]);
+    let read = |s: &mut Session, page: &str| s.call_json("get_page", json!({"page": page}));
+    for (content, turn) in [(list.clone(), 0.5), (json!({"pages": list}), 0.5)] {
+        s.call_json(
+            "set_pages",
+            json!({"pages": [{"page": "0L", "reset": true}]}),
+        );
+        std::fs::write(&file, content.to_string()).unwrap();
+        s.call_json("set_pages", json!({"file": file}));
+        assert_eq!(read(&mut s, "0L")["overrides"]["rotation"], turn);
+        let right = &read(&mut s, "0R")["overrides"];
+        assert_eq!(right["ocr_languages"], "por", "{right}");
+        assert_eq!(
+            right["ocr_ignore_zones"][0]["polygon"][2],
+            json!([31.0, 42.0])
+        );
+    }
+    std::fs::write(&file, "{").unwrap();
+    let (content, is_error) = s.call("set_pages", json!({"file": file}));
+    assert!(is_error, "{content:?}");
+    let (content, is_error) = s.call("set_pages", json!({"file": file, "pages": []}));
+    assert!(is_error, "{content:?}");
 }
 
 /// Clients start the server with every session, used or not: the GPU, which takes hundreds of
