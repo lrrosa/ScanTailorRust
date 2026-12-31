@@ -258,6 +258,27 @@ pub fn texts_in(out: &egui::FullOutput) -> Vec<(String, Rect)> {
     texts
 }
 
+/// The closed outlines of a frame, their corners on the screen and their color.
+#[cfg(test)]
+pub fn outlines_in(out: &egui::FullOutput) -> Vec<(Vec<Pos2>, Color32)> {
+    fn collect(shape: &Shape, outlines: &mut Vec<(Vec<Pos2>, Color32)>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, outlines)),
+            Shape::Path(p) if p.closed => {
+                if let egui::epaint::ColorMode::Solid(color) = p.stroke.color {
+                    outlines.push((p.points.clone(), color));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut outlines = Vec::new();
+    for s in &out.shapes {
+        collect(&s.shape, &mut outlines);
+    }
+    outlines
+}
+
 /// A triangle pointing right (a "run" icon) in the middle of `rect`. The default fonts have
 /// no such glyph.
 pub fn paint_play(painter: &Painter, rect: Rect, color: Color32) {

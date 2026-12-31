@@ -1,6 +1,8 @@
 //! The main view: the current image or page of a stage, zoom and pan, and the handles that
 //! edit it (split lines, deskew rotation, content box, zones of the output).
 
+use std::sync::Arc;
+
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
@@ -8,8 +10,9 @@ use eframe::egui::{
 use scantailor_core::imageproc::dewarp::geom::V2;
 use scantailor_core::imageproc::dewarp::model::Curve;
 use scantailor_core::imageproc::dewarp::surface::{CylindricalSurfaceDewarper, State};
-use scantailor_core::imageproc::{PointF, RectF};
+use scantailor_core::imageproc::{Affine2, PointF, RectF};
 use scantailor_core::project::{FillZone, OcrIgnoreZone, PictureZone};
+use scantailor_core::stages::dewarp::Dewarping;
 use scantailor_core::{
     CutLine, DewarpCurves, DewarpMode, OutputImage, PageId, PageOverrides, PictureZoneKind,
     SplitLayout,
@@ -518,7 +521,7 @@ fn output_view(ui: &Ui, doc: &mut Doc, scene: &Scene, xf: &Xf, viewport: Rect, w
     if doc.live.edit_curves && mode == DewarpMode::Manual {
         curves_editor(ui, doc, &painter, scene, xf);
     } else {
-        zones(ui, doc, &painter, xf, viewport);
+        zones(ui, doc, &painter, scene, xf, viewport);
     }
 }
 
@@ -860,24 +863,86 @@ fn polygon_mut(o: &mut PageOverrides, list: ZoneList, n: usize) -> Option<&mut V
     }
 }
 
-/// The zones of the current page (filled, pictures, not read by OCR), as polygons: drawn,
-/// removed with a right click; their corners shown near the pointer, dragged, removed with a
-/// right click, and added with Ctrl and a click on a side. A new zone (of the kind of
-/// `doc.zone_tool`) is a rectangle dragged with Ctrl held, or a polygon of corners clicked
-/// with Ctrl held, closed by a click on its first corner or Enter (Esc drops it).
-fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rect) {
+/// Where the zones of a page are in the output shown. They are kept in deskewed page pixels,
+/// before the dewarping, which takes their corners elsewhere: they are drawn there, and what is
+/// pointed at on the page dewarped goes back to where it was before.
+struct ZoneMap {
+    /// The page rect of the output, in deskewed page pixels.
+    page: RectF,
+    /// The dewarping of the page shown, with the way from the page without it (from the corner
+    /// of the page rect) to the original image, and back.
+    dewarping: Option<(Arc<Dewarping>, Affine2, Affine2)>,
+}
+
+impl ZoneMap {
+    /// That of the page `id` in `scene`, for the page rect `page`. Until its dewarped page is
+    /// rendered, the page is shown without the dewarping, and so are its zones.
+    fn new(doc: &Doc, id: PageId, page: RectF, scene: &Scene) -> Self {
+        let shown = doc.preview.as_ref().filter(|p| p.id == id);
+        let dewarping = shown.and_then(|p| p.dewarping.clone());
+        let to_original = scene.o_to_scene.inverse();
+        Self {
+            page,
+            dewarping: dewarping
+                .zip(to_original)
+                .map(|(d, to_original)| (d, to_original, scene.o_to_scene)),
+        }
+    }
+
+    /// Output pixels of the dewarping to those of the scene, which shows them stretched to the
+    /// page rect.
+    fn stretch(&self, d: &Dewarping) -> (f64, f64) {
+        let (w, h) = d.size();
+        (self.page.w / w as f64, self.page.h / h as f64)
+    }
+
+    /// Where a point of the page (deskewed page pixels) takes effect, in the scene; as the core,
+    /// where it is without the dewarping if that fails there.
+    fn to_scene(&self, p: PointF) -> PointF {
+        let flat = PointF::new(p.x - self.page.x, p.y - self.page.y);
+        let Some((d, to_original, _)) = &self.dewarping else {
+            return flat;
+        };
+        let (sx, sy) = self.stretch(d);
+        d.original_to_output(to_original.map(flat))
+            .map_or(flat, |q| PointF::new(q.x * sx, q.y * sy))
+    }
+
+    /// The point of the page (deskewed page pixels) that takes effect at a point of the scene.
+    fn to_page(&self, p: PointF) -> PointF {
+        let flat = self.dewarping.as_ref().and_then(|(d, _, from_original)| {
+            let (sx, sy) = self.stretch(d);
+            let original = d.output_to_original(PointF::new(p.x / sx, p.y / sy))?;
+            Some(from_original.map(original))
+        });
+        let flat = flat.unwrap_or(p);
+        PointF::new(flat.x + self.page.x, flat.y + self.page.y)
+    }
+}
+
+/// The zones of the current page (filled, pictures, not read by OCR), as polygons, where they
+/// take effect ([`ZoneMap`]): drawn, removed with a right click; their corners shown near the
+/// pointer, dragged, removed with a right click, and added with Ctrl and a click on a side. A
+/// new zone (of the kind of `doc.zone_tool`) is a rectangle dragged with Ctrl held, or a polygon
+/// of corners clicked with Ctrl held, closed by a click on its first corner or Enter (Esc drops
+/// it).
+fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf, viewport: Rect) {
     let id = doc.current;
     let Some(plan) = doc.plan(id) else { return };
-    // Deskewed page pixels -> scene (the page rect starts at 0, 0).
-    let (ox, oy) = (plan.page_rect.x, plan.page_rect.y);
-    let to_screen = |x: f64, y: f64| xf.pos(PointF::new(x - ox, y - oy));
-    let bounds = RectF::new(ox, oy, plan.page_rect.w, plan.page_rect.h);
+    let map = ZoneMap::new(doc, id, plan.page_rect, scene);
+    // The page in the scene, where its rect starts at 0, 0.
+    let sheet = RectF::new(0.0, 0.0, plan.page_rect.w, plan.page_rect.h);
+    let to_screen = |p: PointF| xf.pos(map.to_scene(p));
+    let outline = |polygon: &[[f64; 2]]| -> Vec<Pos2> {
+        let corners = polygon.iter().map(|&[x, y]| PointF::new(x, y));
+        corners.map(&to_screen).collect()
+    };
     let from_screen = |p: Pos2| {
         let s = xf.point(p);
-        PointF::new(
-            (s.x + ox).clamp(bounds.x, bounds.right()),
-            (s.y + oy).clamp(bounds.y, bounds.bottom()),
-        )
+        map.to_page(PointF::new(
+            s.x.clamp(0.0, sheet.w),
+            s.y.clamp(0.0, sheet.h),
+        ))
     };
     if doc.live.zone_drag.as_ref().is_some_and(|d| d.0 != id) {
         doc.live.zone_drag = None;
@@ -897,14 +962,11 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
     if let Some((page, n)) = doc.live.eyedropper {
         if page == id {
             for (list, _, polygon, color) in &all {
-                let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
-                paint_zone(painter, pts, *color, *list == ZoneList::OcrIgnore);
+                let hatched = *list == ZoneList::OcrIgnore;
+                paint_zone(painter, outline(polygon), *color, hatched);
             }
-            let shown = Rect::from_two_pos(
-                to_screen(ox, oy),
-                to_screen(ox + plan.page_rect.w, oy + plan.page_rect.h),
-            );
-            pick_fill_color(ui, doc, n, painter, shown, viewport);
+            // The color is that of the page shown, wherever the dewarping took it from.
+            pick_fill_color(ui, doc, n, painter, xf.rect(&sheet), viewport);
             return;
         }
         doc.live.eyedropper = None;
@@ -924,7 +986,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
     let mut released = false;
     for (list, n, polygon, color) in &all {
         let (list, n, color) = (*list, *n, *color);
-        let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
+        let pts = outline(polygon);
         paint_zone(painter, pts.clone(), color, list == ZoneList::OcrIgnore);
         let bounds = Rect::from_points(&pts);
         let shown = bounds.intersect(viewport);
@@ -1032,7 +1094,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
     let mut closed = None;
     if clicked && let Some(pos) = pos.filter(|p| viewport.contains(*p)) {
         if let Some((_, corners)) = &mut doc.live.polygon {
-            let first = to_screen(corners[0].x, corners[0].y);
+            let first = to_screen(corners[0]);
             if corners.len() >= 3 && (pos - first).length() < 8.0 {
                 closed = doc.live.polygon.take().map(|(_, c)| c);
             } else {
@@ -1040,7 +1102,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             }
         } else if command {
             let side = all.iter().find_map(|(list, n, polygon, _)| {
-                let pts: Vec<Pos2> = polygon.iter().map(|&[x, y]| to_screen(x, y)).collect();
+                let pts = outline(polygon);
                 // Not on a corner, which is there already.
                 if pts.iter().any(|&c| (c - pos).length() < 8.0) {
                     return None;
@@ -1064,7 +1126,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
         closed = doc.live.polygon.take().map(|(_, c)| c);
     }
     if let Some((_, corners)) = &doc.live.polygon {
-        let mut pts: Vec<Pos2> = corners.iter().map(|p| to_screen(p.x, p.y)).collect();
+        let mut pts: Vec<Pos2> = corners.iter().map(|&p| to_screen(p)).collect();
         pts.extend(hover.filter(|p| viewport.contains(*p)));
         painter.add(egui::Shape::line(
             pts.clone(),
@@ -1117,7 +1179,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
             doc.live.fill = None;
             return;
         }
-        let r = Rect::from_two_pos(to_screen(a.x, a.y), to_screen(b.x, b.y));
+        let r = Rect::from_two_pos(to_screen(a), to_screen(b));
         if tool == ZoneTool::Fill {
             painter.rect_filled(r, 0.0, Color32::from_white_alpha(120));
         }
@@ -1131,11 +1193,14 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
         paint_zone(painter, corners, zone_color(tool), hatched);
         if released || !down {
             doc.live.fill = None;
+            // A rectangle on the page as it is shown.
+            let (a, b) = (map.to_scene(a), map.to_scene(b));
             let zone = RectF::from_ltrb(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
-                .intersect(&bounds);
+                .intersect(&sheet);
             // Less than about 2 screen pixels: a click, not an area.
             if zone.w * xf.scale >= 2.0 && zone.h * xf.scale >= 2.0 {
-                let corners = zone.corners().iter().map(|p| [p.x, p.y]).collect();
+                let corners = zone.corners().map(|p| map.to_page(p));
+                let corners = corners.iter().map(|p| [p.x, p.y]).collect();
                 doc.update_page(id, |o| add_zone(o, tool, corners));
             }
         }
@@ -1145,7 +1210,6 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, xf: &Xf, viewport: Rec
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::Arc;
 
     use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput};
     use scantailor_core::io::{OutputImage, TiffCompression, save_image};
@@ -1155,7 +1219,7 @@ mod tests {
 
     use super::*;
     use crate::doc::Pick;
-    use crate::view::{FIT_MARGIN, texts_in};
+    use crate::view::{FIT_MARGIN, outlines_in, texts_in};
     use crate::worker::{BatchPages, Phase};
 
     /// A project with one analyzed spread, shown in a headless egui context.
@@ -1167,6 +1231,8 @@ mod tests {
         view: Rect,
         /// The texts of the last frame, and where they are.
         texts: Vec<(String, Rect)>,
+        /// The outlines of the last frame: their corners and their color.
+        outlines: Vec<(Vec<Pos2>, Color32)>,
         dir: PathBuf,
     }
 
@@ -1182,10 +1248,15 @@ mod tests {
 
     /// `images` copies of the spread, of which only the first is analyzed.
     fn fixture_with(name: &str, images: usize) -> Fixture {
+        let img = OutputImage::Gray(sample::spread(150, 1.5, false).to_gray());
+        fixture_of(name, &img, images)
+    }
+
+    /// `images` copies of `img`, at 150 DPI, of which only the first is analyzed.
+    fn fixture_of(name: &str, img: &OutputImage, images: usize) -> Fixture {
         let dir = std::env::temp_dir().join(format!("st-gui-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let img = OutputImage::Gray(sample::spread(150, 1.5, false).to_gray());
         let paths: Vec<PathBuf> = (0..images)
             .map(|i| {
                 let path = match i {
@@ -1193,7 +1264,7 @@ mod tests {
                     _ => dir.join(format!("spread{i}.png")),
                 };
                 save_image(
-                    &img,
+                    img,
                     &path,
                     OutputFormat::Png,
                     Dpi::square(150),
@@ -1214,6 +1285,7 @@ mod tests {
             workers,
             view: Rect::NOTHING,
             texts: Vec::new(),
+            outlines: Vec::new(),
             dir,
         }
     }
@@ -1240,6 +1312,7 @@ mod tests {
                 main_view(ui, doc, stage, workers);
             });
             self.texts = texts_in(&out);
+            self.outlines = outlines_in(&out);
             out.drop_without_applying_deltas();
         }
 
@@ -1263,6 +1336,24 @@ mod tests {
             let scene = scene::scene_for(&mut self.doc, id, stage).expect("a scene");
             let xf = Xf::fit(&scene.rect, self.view, FIT_MARGIN);
             (scene, xf)
+        }
+    }
+
+    /// Shows the output of the current page until its preview is up to date.
+    fn wait_for_preview(f: &mut Fixture) {
+        let started = std::time::Instant::now();
+        loop {
+            // A frame asks for a new preview when the one there is out of date.
+            f.frame(Stage::Output, vec![]);
+            let ready = |p: &crate::doc::Preview| p.image.is_some() && !p.is_pending();
+            if f.doc.preview.as_ref().is_some_and(ready) {
+                return;
+            }
+            for reply in f.workers.poll() {
+                assert_eq!(f.doc.on_reply(reply), None);
+            }
+            assert!(started.elapsed().as_secs() < 60, "no preview");
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
@@ -1431,6 +1522,324 @@ mod tests {
         assert!((after - before - 5.0).abs() < 0.02, "{before} -> {after}");
         // The page is analyzed again with the new rotation; until then the old analysis shows.
         assert!(f.doc.display_page(id).is_some());
+    }
+
+    /// Holds Ctrl or lets it go.
+    fn hold_ctrl(f: &mut Fixture, held: bool) {
+        let m = if held {
+            Modifiers::COMMAND
+        } else {
+            Modifiers::NONE
+        };
+        f.frame(Stage::Output, vec![Event::ModifiersChanged(m)]);
+    }
+
+    /// A spread whose left page, the current one, has a red mark, and is dewarped by curves set
+    /// by hand that take the mark elsewhere; and the middle of the mark (original image pixels).
+    fn dewarped_page(name: &str) -> (Fixture, PointF) {
+        let mut img = sample::spread(150, 1.5, true);
+        let (x0, y0, side) = (180u32, 300u32, 36u32);
+        for y in y0..y0 + side {
+            for x in x0..x0 + side {
+                let i = (y as usize * img.width() as usize + x as usize) * 3;
+                img.data_mut()[i..i + 3].copy_from_slice(&[210, 0, 0]);
+            }
+        }
+        let mark = PointF::new((x0 + side / 2) as f64, (y0 + side / 2) as f64);
+        let mut f = fixture_of(name, &OutputImage::Rgb(img), 1);
+        f.doc.set_options(|o| {
+            o.output.color_mode = scantailor_core::ColorMode::ColorGrayscale;
+            o.output.dewarping = DewarpMode::Manual;
+            o.output.dpi = Dpi::square(300);
+        });
+        let id = f.doc.current;
+        f.doc.update_page(id, |o| {
+            o.dewarp_curves = Some(DewarpCurves {
+                top: vec![[130.0, 100.0], [430.0, 230.0], [720.0, 120.0]],
+                bottom: vec![[110.0, 1130.0], [410.0, 1150.0], [700.0, 1140.0]],
+            })
+        });
+        f.doc.skip_frames(2);
+        (f, mark)
+    }
+
+    /// The box of the red pixels of `image`, as fractions of its size.
+    fn red_box(image: &OutputImage) -> Option<Rect> {
+        let OutputImage::Rgb(rgb) = image else {
+            panic!("not in color");
+        };
+        let (w, h) = image.size();
+        let mut found = Rect::NOTHING;
+        for y in 0..h {
+            for x in 0..w {
+                let [r, g, b] = rgb.get(x, y);
+                if r > 100 && g < r / 2 && b < r / 2 {
+                    let p = |x: u32, y: u32| pos2(x as f32 / w as f32, y as f32 / h as f32);
+                    found = found.union(Rect::from_min_max(p(x, y), p(x + 1, y + 1)));
+                }
+            }
+        }
+        found.is_positive().then_some(found)
+    }
+
+    /// Where the box `r`, in fractions of a page, is on the screen.
+    fn on_screen(r: Rect, page: Rect) -> Rect {
+        Rect::from_min_max(
+            page.min + r.min.to_vec2() * page.size(),
+            page.min + r.max.to_vec2() * page.size(),
+        )
+    }
+
+    /// Writes the current page and reads its file.
+    fn written(f: &mut Fixture) -> OutputImage {
+        let id = f.doc.current;
+        f.doc.start_batch(&f.workers, BatchPages::Only(vec![id]), 1);
+        let (report, _) = finish_batch(f);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        let file = &report.outputs[0].output;
+        let page = scantailor_core::io::load_image(file).unwrap();
+        OutputImage::Rgb(page.color.expect("a page in color"))
+    }
+
+    /// The outlines of the last frame in the color `color`.
+    fn outlines_of(f: &Fixture, color: Color32) -> Vec<Vec<Pos2>> {
+        let of_color = f.outlines.iter().filter(|o| o.1 == color);
+        of_color.map(|o| o.0.clone()).collect()
+    }
+
+    /// Whether the corners `a` are those of `b`, to a tenth of a point of the screen.
+    fn same_corners(a: &[Pos2], b: &[Pos2]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(p, q)| (*p - *q).length() < 0.1)
+    }
+
+    fn corners_of(r: Rect) -> [Pos2; 4] {
+        [
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+        ]
+    }
+
+    #[test]
+    fn a_zone_over_a_mark_of_a_dewarped_page_covers_it_in_the_file() {
+        let (mut f, mark) = dewarped_page("dewarped-fill");
+        let id = f.doc.current;
+        wait_for_preview(&mut f);
+        let (scene, xf) = f.shown(Stage::Output);
+        let page = xf.rect(&scene.rect);
+        let image = f.doc.preview.as_ref().unwrap().image.clone().unwrap();
+        let seen = on_screen(red_box(&image).expect("the mark"), page);
+        // The dewarping takes the mark well away from where it was.
+        let flat = xf.pos(scene.o_to_scene.map(mark));
+        assert!((seen.center() - flat).length() > 15.0, "{seen:?} {flat:?}");
+        let before = written(&mut f);
+        assert!(red_box(&before).is_some());
+
+        // A rectangle around the mark as it is seen.
+        let zone = seen.expand(4.0);
+        hold_ctrl(&mut f, true);
+        f.drag(Stage::Output, zone.min, zone.max);
+        hold_ctrl(&mut f, false);
+        assert_eq!(f.doc.project.page_overrides(id).fill_zones.len(), 1);
+        // Its outline is where it was drawn.
+        let outlines = outlines_of(&f, FILL_ZONE);
+        assert!(
+            same_corners(&outlines[0], &corners_of(zone)),
+            "{outlines:?} {zone:?}"
+        );
+
+        // In the file it covers the mark, and changes nothing else.
+        let after = written(&mut f);
+        assert_eq!(red_box(&after), None);
+        let (OutputImage::Rgb(a), OutputImage::Rgb(b)) = (&before, &after) else {
+            unreachable!();
+        };
+        let (w, h) = after.size();
+        assert_eq!(before.size(), (w, h));
+        let px = page.width() / w as f32;
+        for y in 0..h {
+            for x in 0..w {
+                let at = page.min + vec2(x as f32 + 0.5, y as f32 + 0.5) * px;
+                if a.get(x, y) != b.get(x, y) {
+                    assert!(zone.expand(2.0 * px).contains(at), "{at:?} {zone:?}");
+                } else if zone.shrink(2.0 * px).contains(at) {
+                    assert_eq!(b.get(x, y), [255; 3], "{at:?} {zone:?}");
+                }
+            }
+        }
+    }
+
+    /// The corners of the zones of a dewarped page follow the pointer, and are where the core
+    /// takes them for OCR and for the pictures.
+    #[test]
+    fn the_zones_of_a_dewarped_page_are_edited_where_they_take_effect() {
+        let (mut f, _) = dewarped_page("dewarped-edit");
+        let id = f.doc.current;
+        wait_for_preview(&mut f);
+        let (scene, xf) = f.shown(Stage::Output);
+        let page = xf.rect(&scene.rect);
+        // A rectangle OCR does not read, in the most curved part of the page.
+        f.doc.zone_tool = ZoneTool::OcrIgnore;
+        let r = Rect::from_min_size(page.min + vec2(0.3, 0.12) * page.size(), vec2(90.0, 50.0));
+        hold_ctrl(&mut f, true);
+        f.drag(Stage::Output, r.min, r.max);
+        hold_ctrl(&mut f, false);
+        let mut corners = corners_of(r).to_vec();
+        let check = |f: &Fixture, corners: &[Pos2]| {
+            let outlines = outlines_of(f, OCR_ZONE);
+            assert_eq!(outlines.len(), 1);
+            assert!(
+                same_corners(&outlines[0], corners),
+                "{outlines:?} {corners:?}"
+            );
+        };
+        check(&f, &corners);
+        // Kept in the pixels of the page before the dewarping: no rectangle there.
+        let zone = |f: &Fixture| {
+            let zones = f.doc.project.page_overrides(id).ocr_ignore_zones;
+            assert_eq!(zones.len(), 1);
+            zones[0].polygon.clone()
+        };
+        let drawn = zone(&f);
+        assert!((drawn[0][1] - drawn[1][1]).abs() > 1.0, "{drawn:?}");
+
+        // A corner dragged: the others stay.
+        f.doc.skip_frames(2);
+        let to = corners[1] + vec2(24.0, -12.0);
+        f.drag(Stage::Output, corners[1], to);
+        corners[1] = to;
+        check(&f, &corners);
+        let dragged = zone(&f);
+        assert_eq!((dragged[0], &dragged[2..]), (drawn[0], &drawn[2..]));
+        // One added on the bottom side, and removed.
+        f.doc.skip_frames(2);
+        let at = corners[2].lerp(corners[3], 0.4);
+        click_with(&mut f, at, Modifiers::COMMAND);
+        f.frame(Stage::Output, vec![]);
+        corners.insert(3, at);
+        check(&f, &corners);
+        let added = zone(&f);
+
+        // Where the core takes it, in the pixels of the file.
+        let core = |f: &mut Fixture, polygon: &[[f64; 2]]| -> Vec<Pos2> {
+            let plan = f.doc.plan(id).unwrap();
+            let job = f.doc.project.render_job(&plan, None).unwrap();
+            let src = f.doc.project.images[id.image].load().unwrap();
+            let (sx, sy) = (
+                job.size.0 as f64 / plan.page_rect.w,
+                job.size.1 as f64 / plan.page_rect.h,
+            );
+            let flat = polygon.iter().map(|&[x, y]| {
+                PointF::new((x - plan.page_rect.x) * sx, (y - plan.page_rect.y) * sy)
+            });
+            let accel = Accelerator::cpu();
+            let taken = scantailor_core::stages::output::dewarped_polygons(
+                &accel,
+                &src,
+                &job,
+                &[flat.collect()],
+            );
+            let on_page = |p: &PointF| xf.pos(PointF::new(p.x / sx, p.y / sy));
+            taken[0].iter().map(on_page).collect()
+        };
+        let taken = core(&mut f, &added);
+        for (a, b) in taken.iter().zip(&corners) {
+            assert!((*a - *b).length() < 1.0, "{taken:?} {corners:?}");
+        }
+        assert_eq!(taken.len(), 5);
+
+        f.doc.skip_frames(2);
+        right_click(&mut f, at);
+        corners.remove(3);
+        check(&f, &corners);
+        // Undone one by one, and redone.
+        for before in [&added, &dragged, &drawn] {
+            f.doc.undo();
+            assert_eq!(zone(&f), *before);
+        }
+        f.doc.undo();
+        assert!(f.doc.project.page_overrides(id).ocr_ignore_zones.is_empty());
+        for _ in 0..4 {
+            f.doc.redo();
+        }
+        f.frame(Stage::Output, vec![]);
+        check(&f, &corners);
+
+        // A picture zone of clicks is where they were too.
+        f.doc.skip_frames(2);
+        f.doc.zone_tool = ZoneTool::Picture;
+        let t = page.min + vec2(0.4, 0.5) * page.size();
+        let triangle = [t, t + vec2(50.0, 5.0), t + vec2(20.0, 40.0)];
+        for p in triangle {
+            click_with(&mut f, p, Modifiers::COMMAND);
+        }
+        click_with(&mut f, triangle[0], Modifiers::NONE);
+        f.frame(Stage::Output, vec![]);
+        let outlines = outlines_of(&f, PICTURE_ZONE);
+        assert!(same_corners(&outlines[0], &triangle), "{outlines:?}");
+    }
+
+    #[test]
+    fn the_fill_color_is_that_of_the_dewarped_page_shown() {
+        let (mut f, _) = dewarped_page("dewarped-eyedropper");
+        let id = f.doc.current;
+        f.doc.update_page(id, |o| {
+            o.fill_zones
+                .push(FillZone::rect([5.0, 5.0, 8.0, 8.0], FillZone::WHITE))
+        });
+        wait_for_preview(&mut f);
+        let (scene, xf) = f.shown(Stage::Output);
+        let image = f.doc.preview.as_ref().unwrap().image.clone().unwrap();
+        let seen = on_screen(red_box(&image).expect("the mark"), xf.rect(&scene.rect));
+        f.doc.live.eyedropper = Some((id, 0));
+        click_with(&mut f, seen.center(), Modifiers::NONE);
+        let [r, g, b] = f.doc.project.page_overrides(id).fill_zones[0].color;
+        assert!(r > 100 && g < r / 2 && b < r / 2, "{r} {g} {b}");
+    }
+
+    /// Without a dewarping, or when its curves make no model, the zones are where the pixels
+    /// of the page they are kept in are.
+    #[test]
+    fn the_zones_of_a_page_left_as_it_is_are_not_moved() {
+        let (mut f, mark) = dewarped_page("not-dewarped");
+        let id = f.doc.current;
+        let r = f.doc.plan(id).expect("a plan").page_rect;
+        // Curves that cross, then no dewarping.
+        f.doc.update_page(id, |o| {
+            o.dewarp_curves.as_mut().unwrap().bottom[2] = [700.0, -300.0];
+        });
+        for mode in [DewarpMode::Manual, DewarpMode::Off] {
+            f.doc.set_options(|o| o.output.dewarping = mode);
+            f.doc.update_page(id, |o| o.fill_zones.clear());
+            wait_for_preview(&mut f);
+            let preview = f.doc.preview.as_ref().unwrap();
+            assert!(preview.dewarping.is_none(), "{mode:?}");
+            let image = preview.image.clone().unwrap();
+            let (scene, xf) = f.shown(Stage::Output);
+            let seen = on_screen(red_box(&image).expect("the mark"), xf.rect(&scene.rect));
+            let flat = xf.pos(scene.o_to_scene.map(mark));
+            assert!((seen.center() - flat).length() < 1.0, "{seen:?} {flat:?}");
+            let zone = seen.expand(4.0);
+            hold_ctrl(&mut f, true);
+            f.drag(Stage::Output, zone.min, zone.max);
+            hold_ctrl(&mut f, false);
+            let polygon = f.doc.project.page_overrides(id).fill_zones[0]
+                .polygon
+                .clone();
+            for ([x, y], c) in polygon.into_iter().zip(corners_of(zone)) {
+                let p = xf.point(c);
+                assert!(
+                    (x - r.x - p.x).hypot(y - r.y - p.y) < 1e-3,
+                    "{mode:?} {x} {y} {p:?}"
+                );
+            }
+            let outlines = outlines_of(&f, FILL_ZONE);
+            assert!(
+                same_corners(&outlines[0], &corners_of(zone)),
+                "{outlines:?}"
+            );
+        }
     }
 
     #[test]
@@ -1799,23 +2208,7 @@ mod tests {
                 FillZone::WHITE,
             ))
         });
-        // The preview of the page.
-        let started = std::time::Instant::now();
-        loop {
-            f.frame(Stage::Output, vec![]);
-            for reply in f.workers.poll() {
-                assert!(f.doc.on_reply(reply).is_none());
-            }
-            if f.doc
-                .preview
-                .as_ref()
-                .is_some_and(|p| p.image.is_some() && !p.is_pending())
-            {
-                break;
-            }
-            assert!(started.elapsed().as_secs() < 60, "no preview");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        wait_for_preview(&mut f);
         let (scene, xf) = f.shown(Stage::Output);
         let shown = xf.rect(&scene.rect);
         // Esc gives up.

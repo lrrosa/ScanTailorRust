@@ -21,7 +21,9 @@ use scantailor_imageproc::binary::BinaryImage;
 use scantailor_imageproc::dewarp::geom::V2;
 use scantailor_imageproc::dewarp::marginal::marginal_model;
 use scantailor_imageproc::dewarp::model::{Curve, DistortionModel};
-use scantailor_imageproc::dewarp::raster::{dewarp_gray, dewarp_rgb, source_to_output};
+use scantailor_imageproc::dewarp::raster::{
+    dewarp_gray, dewarp_rgb, output_to_source, source_to_output,
+};
 use scantailor_imageproc::dewarp::surface::CylindricalSurfaceDewarper;
 use scantailor_imageproc::dewarp::{self, Method, width};
 use scantailor_imageproc::skew::{Skew, SkewFinder};
@@ -85,6 +87,7 @@ const WIDTHS_DPI: f64 = 300.0;
 const TRACING_DPI: f64 = 200.0;
 
 /// The model of a page and how its output is rendered through it.
+#[derive(Clone, Debug)]
 pub struct Dewarping {
     /// The model, in original image pixels.
     pub model: DistortionModel,
@@ -96,7 +99,7 @@ pub struct Dewarping {
     /// The rotation of the dewarped page about its middle, after it ("post deskew"), in degrees;
     /// 0 for none.
     rotation: f64,
-    /// The output size the rotation was found for.
+    /// The output size it was found for.
     size: (u32, u32),
 }
 
@@ -332,15 +335,39 @@ impl Dewarping {
         })
     }
 
-    /// Where a point of the page without dewarping (output pixels) goes in the dewarped one;
+    /// The size of the output it was found for, pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Where a point of the original image (pixels) goes in the dewarped page (output pixels);
     /// `None` where the model fails.
-    fn try_map(&self, p: PointF) -> Option<PointF> {
-        let orig = V2::from(self.out_to_orig.map(p));
-        let q = source_to_output(&self.dewarper, &self.domain, orig)
+    pub fn original_to_output(&self, p: PointF) -> Option<PointF> {
+        let q = source_to_output(&self.dewarper, &self.domain, V2::from(p))
             .ok()
             .filter(|q| q.is_finite())
             .map(PointF::from)?;
         Some(self.turn().map_or(q, |t| t.map(q)))
+    }
+
+    /// The point of the original image (pixels) that a point of the dewarped page (output
+    /// pixels) shows: the inverse of [`Dewarping::original_to_output`]. `None` where the model
+    /// fails.
+    pub fn output_to_original(&self, p: PointF) -> Option<PointF> {
+        let p = match self.turn() {
+            Some(t) => t.inverse()?.map(p),
+            None => p,
+        };
+        output_to_source(&self.dewarper, &self.domain, V2::from(p))
+            .ok()
+            .filter(|q| q.is_finite())
+            .map(PointF::from)
+    }
+
+    /// Where a point of the page without dewarping (output pixels) goes in the dewarped one;
+    /// `None` where the model fails.
+    fn try_map(&self, p: PointF) -> Option<PointF> {
+        self.original_to_output(self.out_to_orig.map(p))
     }
 
     /// Where a point of the page without dewarping (output pixels) goes in the dewarped one;
@@ -529,6 +556,54 @@ mod tests {
         let spread = ys.iter().cloned().fold(f64::MIN, f64::max)
             - ys.iter().cloned().fold(f64::MAX, f64::min);
         assert!(spread < 0.5, "{ys:?}");
+    }
+
+    /// What is pointed at on a dewarped page is found in the original, and goes back there.
+    #[test]
+    fn points_of_the_dewarped_page_go_to_the_original_and_back() {
+        // Unlike curves, on a page seen at an angle, its letters evened out and turned
+        // afterwards.
+        let curve = |y0: f64, sag: f64, slope: f64| {
+            let point = |i: i32| {
+                let x = 40.0 + i as f64 * 11.0;
+                let off = (x - 150.0) / 110.0;
+                V2::new(x, y0 + sag * (1.0 - off * off) + slope * off)
+            };
+            Curve::new((0..=20).map(point).collect())
+        };
+        let model = DistortionModel::new(curve(60.0, 25.0, 6.0), curve(270.0, -8.0, -4.0));
+        let (w, h) = (600, 660);
+        let orig_to_out = Affine2::scale(2.0, 2.0);
+        let mut d = Dewarping::with_model(model, 2.0, &orig_to_out, (w, h), &[]).unwrap();
+        let even = width::WidthCorrection::new(vec![0.0, 0.2, 0.55, 0.8, 1.0]);
+        d.dewarper.set_width_correction(even);
+        d.rotation = 1.5;
+        let mut moved = 0.0f64;
+        for y in (0..=h).step_by(20) {
+            for x in (0..=w).step_by(20) {
+                let p = PointF::new(x as f64, y as f64);
+                let o = d.output_to_original(p).expect("a point of the original");
+                let q = d.original_to_output(o).expect("a point of the output");
+                assert!(
+                    (q.x - p.x).hypot(q.y - p.y) < 1e-6,
+                    "{p:?} -> {o:?} -> {q:?}"
+                );
+                let flat = orig_to_out.map(o);
+                moved = moved.max((flat.x - p.x).hypot(flat.y - p.y));
+                assert_eq!(d.map_point(flat), q);
+            }
+        }
+        assert!(moved > 20.0, "{moved}");
+        // As the page is rendered: a mark is where its middle goes.
+        let mut src = GrayImage::filled(300, 330, 255);
+        for y in 146..154 {
+            for x in 124..132 {
+                src.set(x, y, 0);
+            }
+        }
+        let seen = dark_centroid(&d.gray(&src, w, h).unwrap());
+        let p = d.original_to_output(PointF::new(128.0, 150.0)).unwrap();
+        assert!((seen.0 - p.x).hypot(seen.1 - p.y) < 1.0, "{seen:?} {p:?}");
     }
 
     #[test]

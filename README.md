@@ -289,7 +289,8 @@ the progress and the GPU in use at the bottom.
   the page (with the next click, the color around it as written) or makes it white again; the
   panel chooses what is added: such an area, a picture or an area of text of a
   [mixed page](#mixed-pages-and-picture-zones), or an area that [OCR](#searchable-pdfs-ocr) does
-  not read, hatched because the page still shows it; the choice stays from page to page;
+  not read, hatched because the page still shows it; the choice stays from page to page; on a
+  [dewarped](#dewarping) page an area is drawn, and shown, where it is on the page as written;
   in the panel, Even out the illumination turns it on or off for this color page (off for a
   cover or a photograph). After writing, an orange mark in the list shows the pages with ink
   just outside their content box, which may cut text; a check mark the pages written, gray when
@@ -1054,6 +1055,13 @@ perspective, `CylindricalSurfaceDewarper`), and the page is rendered from the sc
 angle. A page with too few lines of text, or whose model fails, is left as it is.
 `depth_perception` (1 to 3, 2 by default) is how deep the cylinder is taken to be: more when
 pages come out too narrow in the middle, less when too wide.
+
+The areas of a page (fill zones, picture zones, areas OCR does not read) are kept in the pixels of
+the page before the dewarping, which takes their corners along: when it is changed or turned off,
+the corners stay on what they were drawn on. The GUI shows the areas where they end up, and takes
+what is pointed at on the dewarped page back through the model: an area drawn over a stain covers
+it in the written page. The MCP server and the project file take the pixels of the page before the
+dewarping.
 
 `marginal` (ScanTailor Advanced) is for pages that curl up near the spine, scanned on a dark
 background: the top and the bottom curves start as the top and the bottom of the content box,

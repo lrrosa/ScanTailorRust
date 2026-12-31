@@ -22,6 +22,7 @@ use scantailor_core::io::{InputImage, OutputImage, SourceImage};
 use scantailor_core::pdf::write::Cancelled;
 use scantailor_core::project::PictureZone;
 use scantailor_core::stages::color::PageColors;
+use scantailor_core::stages::dewarp::Dewarping;
 use scantailor_core::stages::output::{self, RenderJob};
 use scantailor_core::{
     Accelerator, BatchError, BatchReport, Dpi, ImageAnalysis, PageId, PagePlan, PdfReport, PdfStep,
@@ -557,7 +558,8 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             } else {
                 r.job.clone()
             };
-            let (out, detection) = output::render_with_colors(&shared.accel, &src, &job);
+            let page = output::render_page(&shared.accel, &src, &job);
+            let out = page.image;
             let (w, h) = out.size();
             // A texture larger than the driver takes would end the program.
             let max_side = shared.ctx.input(|i| i.max_texture_side);
@@ -576,8 +578,9 @@ fn run_preview(shared: &Shared, r: PreviewRequest) -> Reply {
             Ok(RenderedPreview {
                 tex,
                 image: Arc::new(out),
-                colors: detection.map(|d| d.colors),
+                colors: page.colors.map(|d| d.colors),
                 curves,
+                dewarping: page.dewarping.map(Arc::new),
             })
         })
         .map_err(|e| format!("{e:#}"));
@@ -598,6 +601,8 @@ pub struct RenderedPreview {
     pub colors: Option<PageColors>,
     /// The curves of the dewarping, for a page rendered without it.
     pub curves: Option<DewarpCurves>,
+    /// The dewarping it was rendered with, to know where it takes the zones.
+    pub dewarping: Option<Arc<Dewarping>>,
 }
 
 /// The pages a batch writes.

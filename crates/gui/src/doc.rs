@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use scantailor_core::imageproc::RectF;
 use scantailor_core::project::DpiSource;
 use scantailor_core::stages::color::PageColors;
+use scantailor_core::stages::dewarp::Dewarping;
 use scantailor_core::stages::output::RenderJob;
 use scantailor_core::{
     AspectOutlier, BatchReport, DewarpCurves, DewarpMode, Dpi, ImageAnalysis, ImageOverrides,
@@ -112,6 +113,8 @@ pub struct Preview {
     pub colors: Option<PageColors>,
     /// Shown without its dewarping: the curves it found, to set them by hand.
     pub curves: Option<DewarpCurves>,
+    /// The dewarping of the page shown, if it has one.
+    pub dewarping: Option<Arc<Dewarping>>,
 }
 
 impl Preview {
@@ -1060,6 +1063,7 @@ impl Doc {
                 error: None,
                 colors: None,
                 curves: None,
+                dewarping: None,
             });
         }
         const LOWEST: u32 = 10;
@@ -1264,6 +1268,7 @@ impl Doc {
                         p.error = None;
                         p.colors = rendered.colors;
                         p.curves = rendered.curves;
+                        p.dewarping = rendered.dewarping;
                         None
                     }
                     Err(e) => {

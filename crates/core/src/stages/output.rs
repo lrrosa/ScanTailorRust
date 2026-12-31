@@ -195,6 +195,22 @@ pub fn render_with_colors(
     src: &SourceImage,
     job: &RenderJob,
 ) -> (OutputImage, Option<ColorDetection>) {
+    let page = render_page(accel, src, job);
+    (page.image, page.colors)
+}
+
+/// A page and what was found on it to make it.
+pub struct RenderedPage {
+    pub image: OutputImage,
+    /// In the automatic color mode, the colors of the page; `None` for a blank one.
+    pub colors: Option<ColorDetection>,
+    /// The dewarping the page was made with, which takes its zones along; `None` without one,
+    /// or when it found no curves.
+    pub dewarping: Option<Dewarping>,
+}
+
+/// The page of `job` as [`render_with_colors`] makes it, with its dewarping.
+pub fn render_page(accel: &Accelerator, src: &SourceImage, job: &RenderJob) -> RenderedPage {
     let (w, h) = (job.size.0.max(1), job.size.1.max(1));
     let inv = job.orig_to_out.inverse().unwrap_or(Affine2::IDENTITY);
     let content = job
@@ -228,7 +244,11 @@ pub fn render_with_colors(
         content,
         dewarping.as_ref(),
     );
-    (image, detection)
+    RenderedPage {
+        image,
+        colors: detection,
+        dewarping,
+    }
 }
 
 /// The pictures the mixed mode finds on the page of `job` by itself, without its picture zones
