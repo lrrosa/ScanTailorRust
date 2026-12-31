@@ -352,7 +352,9 @@ static TOOLS: &[Tool] = &[
         title: "Preview page",
         description: "Renders a page as it will be written, then reduces it to fit max_size \
             pixels and max_dpi (black and white becomes gray), and returns the image. region zooms into a part of \
-            the page, e.g. with max_dpi 600 to check the binarization at full resolution.",
+            the page, e.g. with max_dpi 600 to check the binarization at full resolution. The page is \
+            shown dewarped, when it is: a zone over something seen here is given to set_page with \
+            coordinates preview.",
         read_only: true,
         destructive: false,
         schema: || {
@@ -668,7 +670,12 @@ fn page_settings() -> Value {
             "type": ["array", "null"], "items": fill_zone_schema(),
             "description": "Areas filled with a color in the output (stains, punch holes, \
                 stamps), replacing those of the page; [] or null removes them. Coordinates in \
-                pixels of the deskewed page at the image's work_dpi, like content_box."
+                pixels of the deskewed page at the image's work_dpi, like content_box: those of \
+                the page BEFORE its dewarping, which takes the zones along. For a place seen in \
+                preview_page, which shows the page dewarped, give the zone coordinates preview: \
+                fractions of the whole page (what is at fx, fy of the image of a region [x, y, w, h] \
+                is at x + fx * w, y + fy * h), as it is before the changes of this call. They are \
+                kept, and shown by get_page, as pixels."
         },
         "add_fill_zones": {
             "type": "array", "items": fill_zone_schema(),
@@ -720,51 +727,32 @@ fn area_schema() -> Value {
                 "type": "array", "minItems": 3,
                 "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "description": "Corners [x, y]."
+            },
+            "coordinates": {
+                "enum": ["page", "preview"],
+                "description": "page (default): pixels of the deskewed page, before any \
+                    dewarping; preview: fractions (0..1) of the page as preview_page shows it."
             }
         }
     })
 }
 
 fn fill_zone_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "rect": {
-                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
-                "description": "[x, y, width, height]."
-            },
-            "polygon": {
-                "type": "array", "minItems": 3,
-                "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
-                "description": "Corners [x, y]."
-            },
-            "color": {
-                "description": "white (default), black, \"#rrggbb\" or [r, g, b]. In black and \
-                    white output, a light color fills with white and a dark one with black."
-            }
-        }
-    })
+    let mut v = area_schema();
+    v["properties"]["color"] = json!({
+        "description": "white (default), black, \"#rrggbb\" or [r, g, b]. In black and \
+            white output, a light color fills with white and a dark one with black."
+    });
+    v
 }
 
 fn picture_zone_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "rect": {
-                "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
-                "description": "[x, y, width, height]."
-            },
-            "polygon": {
-                "type": "array", "minItems": 3,
-                "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
-                "description": "Corners [x, y]."
-            },
-            "kind": {
-                "enum": ["picture", "text"],
-                "description": "picture (default): kept in color or gray; text: black and white."
-            }
-        }
-    })
+    let mut v = area_schema();
+    v["properties"]["kind"] = json!({
+        "enum": ["picture", "text"],
+        "description": "picture (default): kept in color or gray; text: black and white."
+    });
+    v
 }
 
 /// The schema of `output.posterize`, apart: the options are too deep for one `json!`.

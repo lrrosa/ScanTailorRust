@@ -1,13 +1,13 @@
 //! Drives the server binary over stdio the way an MCP client does.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use base64::Engine;
-use scantailor_core::io::{OutputFormat, OutputImage, TiffCompression, save_image};
+use scantailor_core::io::{OutputFormat, OutputImage, TiffCompression, load_image, save_image};
 use scantailor_core::{Dpi, sample};
 use serde_json::{Value, json};
 
@@ -538,6 +538,174 @@ fn page_settings_from_a_file() {
     assert!(is_error, "{content:?}");
     let (content, is_error) = s.call("set_pages", json!({"file": file, "pages": []}));
     assert!(is_error, "{content:?}");
+}
+
+/// The box of the red pixels of an image file, `[x, y, width, height]` as fractions of its size.
+fn red_box(file: &Path) -> Option<[f64; 4]> {
+    let page = load_image(file).unwrap();
+    let rgb = page.color.expect("a page in color");
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..rgb.height() {
+        for x in 0..rgb.width() {
+            let [r, g, b] = rgb.get(x, y);
+            if r > 100 && g < r / 2 && b < r / 2 {
+                (x0, y0) = (x0.min(x), y0.min(y));
+                (x1, y1) = (x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    let (w, h) = (rgb.width() as f64, rgb.height() as f64);
+    let (x, y) = (x0 as f64 / w, y0 as f64 / h);
+    (x1 > 0).then_some([x, y, x1 as f64 / w - x, y1 as f64 / h - y])
+}
+
+/// A zone over a mark, from where `preview_page` shows it, covers it in the written file, on a
+/// page dewarped as on one that is not.
+#[test]
+fn zones_from_the_preview_of_a_dewarped_page() {
+    let name = format!("st-mcp-dewarped-{}", std::process::id());
+    let tmp = TempDir(std::env::temp_dir().join(name));
+    std::fs::create_dir_all(&tmp.0).unwrap();
+    // A spread whose left page has a red mark.
+    let mut scan = sample::spread(150, 1.5, true);
+    for y in 300..336 {
+        for x in 180..216 {
+            let i = (y * scan.width() as usize + x) * 3;
+            scan.data_mut()[i..i + 3].copy_from_slice(&[210, 0, 0]);
+        }
+    }
+    let input = tmp.0.join("scan.png");
+    save_image(
+        &OutputImage::Rgb(scan),
+        &input,
+        OutputFormat::Png,
+        Dpi::square(150),
+        TiffCompression::None,
+    )
+    .unwrap();
+    let root = tmp.0.to_str().unwrap();
+    let mut s = Session::start(&["--accel", "cpu", "--allow-dir", root]);
+    let out = tmp.0.join("out");
+    let output = json!({"dpi": 300, "color_mode": "color_grayscale", "format": "png"});
+    s.call_json(
+        "new_project",
+        json!({"inputs": [input], "output_dir": out, "options": {"output": output}}),
+    );
+    s.call_json("analyze", json!({}));
+
+    // Where the mark is in the preview, and in the file written.
+    let seen = |s: &mut Session| {
+        let (content, is_error) = s.call("preview_page", json!({"page": "0L", "format": "png"}));
+        assert!(!is_error, "{content:?}");
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(content[1]["data"].as_str().unwrap())
+            .unwrap();
+        let file = tmp.0.join("preview.png");
+        std::fs::write(&file, png).unwrap();
+        red_box(&file)
+    };
+    let written = |s: &mut Session| {
+        let report = s.call_json("process", json!({"pages": ["0L"], "wait_seconds": 300}));
+        red_box(&out.join(report["outputs"][0]["file"].as_str().unwrap()))
+    };
+    // A little more than the mark.
+    let around = |[x, y, w, h]: [f64; 4]| [x - 0.004, y - 0.004, w + 0.008, h + 0.008];
+    // That box in the pixels of the page, taking the preview for the page as it is.
+    let flat = |s: &mut Session, [x, y, w, h]: [f64; 4]| {
+        let page = s.call_json("get_page", json!({"page": "0L"}));
+        let r = &page["layout"]["page_rect"];
+        let r = ["x", "y", "w", "h"].map(|k| r[k].as_f64().unwrap());
+        [r[0] + x * r[2], r[1] + y * r[3], w * r[2], h * r[3]]
+    };
+
+    let corners = |page: &Value, zones: &str| -> Vec<[f64; 2]> {
+        serde_json::from_value(page["overrides"][zones][0]["polygon"].clone()).unwrap()
+    };
+
+    // Without a dewarping, both are the same zone.
+    let mark = around(seen(&mut s).expect("the mark"));
+    let rect = flat(&mut s, mark);
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": [{"rect": rect}]}),
+    );
+    let pixels = corners(&page, "fill_zones");
+    assert_eq!(written(&mut s), None);
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": [{"rect": mark, "coordinates": "preview"}]}),
+    );
+    for (a, b) in corners(&page, "fill_zones").iter().zip(&pixels) {
+        // The output has a whole number of pixels, the page has not.
+        assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 0.5, "{a:?} {b:?}");
+    }
+    assert_eq!(written(&mut s), None);
+
+    // Curves that take the mark elsewhere: the pixels of the page are not where they were.
+    let curves = json!({
+        "top": [[130, 100], [430, 230], [720, 120]],
+        "bottom": [[110, 1130], [410, 1150], [700, 1140]],
+    });
+    s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": [], "dewarping": "manual", "dewarp_curves": curves}),
+    );
+    let mark = around(seen(&mut s).expect("the mark"));
+    let rect = flat(&mut s, mark);
+    s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": [{"rect": rect}]}),
+    );
+    assert!(written(&mut s).is_some());
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": [{"rect": mark, "coordinates": "preview"}]}),
+    );
+    assert_eq!(written(&mut s), None);
+    assert_eq!(seen(&mut s), None);
+    // Kept in the pixels of the page, where it is no rectangle.
+    let kept = corners(&page, "fill_zones");
+    assert!((kept[0][1] - kept[1][1]).abs() > 1.0, "{kept:?}");
+
+    // The other zones, as polygons and with set_pages, are the same place.
+    let [x, y, w, h] = mark;
+    let polygon = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+    let zone = json!([{"polygon": polygon, "coordinates": "preview"}]);
+    s.call_json(
+        "set_pages",
+        json!({"pages": [
+            {"page": "0L", "fill_zones": null, "add_fill_zones": zone},
+            {"page": "0L", "picture_zones": zone},
+            {"page": "0L", "add_ocr_ignore_zones": zone},
+        ]}),
+    );
+    let page = s.call_json("get_page", json!({"page": "0L"}));
+    for zones in ["fill_zones", "picture_zones", "ocr_ignore_zones"] {
+        for (a, b) in corners(&page, zones).iter().zip(&kept) {
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6, "{zones}: {page}");
+        }
+    }
+    assert_eq!(written(&mut s), None);
+
+    // With other settings in the same call, it is on the page that was seen: the curves taken
+    // away, it is still on the mark. A rotation turns the pixels of the page: refused.
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0L", "dewarping": "off", "margins": 20, "fill_zones": zone}),
+    );
+    for (a, b) in corners(&page, "fill_zones").iter().zip(&kept) {
+        assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6, "{page}");
+    }
+    assert_eq!(written(&mut s), None);
+    let (content, is_error) = s.call(
+        "set_page",
+        json!({"page": "0L", "rotation": 5, "fill_zones": zone}),
+    );
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(
+        is_error && text.contains("set the rotation first"),
+        "{text}"
+    );
 }
 
 /// Clients start the server with every session, used or not: the GPU, which takes hundreds of

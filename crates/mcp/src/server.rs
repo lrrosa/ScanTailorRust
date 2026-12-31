@@ -8,11 +8,12 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
-use scantailor_core::imageproc::{Rect, RectF};
+use scantailor_core::imageproc::{Affine2, PointF, Rect, RectF};
 use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::ocr::tesseract::split_languages;
 use scantailor_core::preview::SheetView;
 use scantailor_core::project::{BatchError, FillZone, OcrIgnoreZone, PictureZone};
+use scantailor_core::stages::dewarp::Dewarping;
 use scantailor_core::{
     Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves,
     FULL_BOX_SENSITIVITY, ImageAnalysis, ImageOverrides, OrientationSource, OutputFiles,
@@ -767,7 +768,8 @@ impl Server {
         let id = self.page_arg(a)?;
         self.ensure_analyzed(id.image)?;
         let p = project_mut(&mut self.project)?;
-        let mut o = settings_of_page(a, p, id, p.page_overrides(id))?;
+        let current = p.page_overrides(id);
+        let mut o = settings_of_page(a, p, id, current, &self.accel, &mut self.cache)?;
         p.set_page_overrides(id, o.clone())?;
         let reanalyzed = p.images[id.image].analysis.is_none();
         if a.get::<bool>("zones_from_pictures")?.unwrap_or(false) {
@@ -831,12 +833,14 @@ impl Server {
         let p = project_mut(&mut self.project)?;
         let mut changes: BTreeMap<PageId, PageOverrides> = BTreeMap::new();
         for (n, (item, &id)) in items.iter().zip(&ids).enumerate() {
+            // Zones placed on the preview of a dewarped page take a moment: its curves are found.
+            ctx.check()?;
             let args = Args::new(item, tool)?;
             let current = match changes.get(&id) {
                 Some(o) => o.clone(),
                 None => p.page_overrides(id),
             };
-            let o = settings_of_page(&args, p, id, current)
+            let o = settings_of_page(&args, p, id, current, &self.accel, &mut self.cache)
                 .with_context(|| format!("nothing was changed: {}", where_(n, Some(id))))?;
             changes.insert(id, o);
         }
@@ -1645,23 +1649,98 @@ fn ocr_info() -> Value {
     }
 }
 
-/// [`page_settings`] for the page `id` of `p`, in which a new content box has to be.
+/// [`page_settings`] for the page `id` of `p`, in which a new content box has to be; zones placed
+/// on its preview are on that of `p`, which has none of the new settings yet.
 fn settings_of_page(
     a: &Args,
     p: &Project,
     id: PageId,
     current: PageOverrides,
+    accel: &Accelerator,
+    cache: &mut SourceCache,
 ) -> Result<PageOverrides> {
     p.page_analysis(id)?;
-    let o = page_settings(a, current)?;
+    let mut shown: Option<ShownPage> = None;
+    let o = page_settings(a, current, &mut |corner| {
+        let page = match shown.take() {
+            Some(page) => page,
+            None => ShownPage::new(p, id, accel, cache)?,
+        };
+        shown.insert(page).to_page(corner)
+    })?;
+    // The pixels of the page turn with it.
+    ensure!(
+        shown.is_none() || o.rotation == p.page_overrides(id).rotation,
+        "zones with coordinates preview are on the page as it is now, which a new rotation turns: \
+         set the rotation first, then the zones from a new preview_page"
+    );
     if a.has("content_box") {
         p.check_content_box(id, &o)?;
     }
     Ok(o)
 }
 
+/// A page as `preview_page` shows it and `process` writes it: where what is seen there is in
+/// the pixels of the deskewed page, which its zones are kept in. The dewarping takes them along.
+struct ShownPage {
+    /// The output, pixels.
+    size: (u32, u32),
+    /// Output pixels of the page without its dewarping -> original image pixels.
+    to_original: Affine2,
+    dewarping: Option<Dewarping>,
+    /// Original image pixels -> pixels of the deskewed page.
+    to_page: Affine2,
+}
+
+impl ShownPage {
+    /// The page `id` of `p` with its settings; its image is loaded only if it is dewarped.
+    fn new(p: &Project, id: PageId, accel: &Accelerator, cache: &mut SourceCache) -> Result<Self> {
+        let job = p.render_job(&p.plan_for(id)?, None)?;
+        // As the page is rendered: a blank one has no dewarping.
+        let content = job
+            .content
+            .map(|r| r.intersect(&Rect::of_size(job.size.0, job.size.1)))
+            .filter(|r| !r.is_empty());
+        let dewarping = match job.dewarp.as_ref().zip(content) {
+            Some((d, content)) => {
+                let src = cache.get(&p.images[id.image].input())?;
+                p.analysis(id.image)?.check_source(&src)?;
+                Dewarping::find(accel, &src, d, &job.orig_to_out, job.size, job.dpi, content)
+            }
+            None => None,
+        };
+        Ok(Self {
+            size: job.size,
+            to_original: job.orig_to_out.inverse().context("the page has no size")?,
+            dewarping,
+            to_page: p.page_transform(id)?.0,
+        })
+    }
+
+    /// The point of the deskewed page (pixels) seen at `x`, `y`, fractions of the page shown.
+    fn to_page(&self, [x, y]: [f64; 2]) -> Result<[f64; 2]> {
+        let seen = PointF::new(x * self.size.0 as f64, y * self.size.1 as f64);
+        let original = match &self.dewarping {
+            Some(d) => d
+                .output_to_original(seen)
+                .with_context(|| format!("the dewarping of the page fails at [{x}, {y}]"))?,
+            None => self.to_original.map(seen),
+        };
+        let q = self.to_page.map(original);
+        Ok([q.x, q.y])
+    }
+}
+
+/// Takes a corner of a zone on the page as `preview_page` shows it (fractions of its size) to
+/// the pixels of the deskewed page: [`ShownPage::to_page`].
+type FromPreview<'a> = &'a mut dyn FnMut([f64; 2]) -> Result<[f64; 2]>;
+
 /// The overrides of a page after the arguments of `set_page` are applied to `current`.
-fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
+fn page_settings(
+    a: &Args,
+    current: PageOverrides,
+    from_preview: FromPreview,
+) -> Result<PageOverrides> {
     let mut o = if a.get::<bool>("reset")?.unwrap_or(false) {
         PageOverrides::default()
     } else {
@@ -1734,14 +1813,14 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             .unwrap_or_default()
             .iter()
             .enumerate()
-            .map(|(n, z)| fill_zone(z).with_context(|| format!("fill_zones[{n}]")))
+            .map(|(n, z)| fill_zone(z, from_preview).with_context(|| format!("fill_zones[{n}]")))
             .collect::<Result<_>>()?;
     }
     if a.has("add_fill_zones") {
         let zones: Vec<Value> = a.get("add_fill_zones")?.unwrap_or_default();
         for (n, z) in zones.iter().enumerate() {
             o.fill_zones
-                .push(fill_zone(z).with_context(|| format!("add_fill_zones[{n}]"))?);
+                .push(fill_zone(z, from_preview).with_context(|| format!("add_fill_zones[{n}]"))?);
         }
     }
     if a.has("picture_zones") {
@@ -1750,7 +1829,9 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             .unwrap_or_default()
             .iter()
             .enumerate()
-            .map(|(n, z)| picture_zone(z).with_context(|| format!("picture_zones[{n}]")))
+            .map(|(n, z)| {
+                picture_zone(z, from_preview).with_context(|| format!("picture_zones[{n}]"))
+            })
             .collect::<Result<_>>()?;
     }
     if a.has("picture_shape") {
@@ -1773,8 +1854,9 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
     if a.has("add_picture_zones") {
         let zones: Vec<Value> = a.get("add_picture_zones")?.unwrap_or_default();
         for (n, z) in zones.iter().enumerate() {
-            o.picture_zones
-                .push(picture_zone(z).with_context(|| format!("add_picture_zones[{n}]"))?);
+            o.picture_zones.push(
+                picture_zone(z, from_preview).with_context(|| format!("add_picture_zones[{n}]"))?,
+            );
         }
     }
     if a.has("ocr_languages") {
@@ -1789,14 +1871,17 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
             .unwrap_or_default()
             .iter()
             .enumerate()
-            .map(|(n, z)| ocr_zone(z).with_context(|| format!("ocr_ignore_zones[{n}]")))
+            .map(|(n, z)| {
+                ocr_zone(z, from_preview).with_context(|| format!("ocr_ignore_zones[{n}]"))
+            })
             .collect::<Result<_>>()?;
     }
     if a.has("add_ocr_ignore_zones") {
         let zones: Vec<Value> = a.get("add_ocr_ignore_zones")?.unwrap_or_default();
         for (n, z) in zones.iter().enumerate() {
-            o.ocr_ignore_zones
-                .push(ocr_zone(z).with_context(|| format!("add_ocr_ignore_zones[{n}]"))?);
+            o.ocr_ignore_zones.push(
+                ocr_zone(z, from_preview).with_context(|| format!("add_ocr_ignore_zones[{n}]"))?,
+            );
         }
     }
     o.check()?;
@@ -1804,18 +1889,41 @@ fn page_settings(a: &Args, current: PageOverrides) -> Result<PageOverrides> {
 }
 
 /// An area of `set_page` that OCR does not read: a rect or a polygon.
-fn ocr_zone(v: &Value) -> Result<OcrIgnoreZone> {
+fn ocr_zone(v: &Value, from_preview: FromPreview) -> Result<OcrIgnoreZone> {
     Ok(OcrIgnoreZone {
-        polygon: zone_polygon(v)?,
+        polygon: zone_polygon(v, from_preview)?,
     })
 }
 
-/// The corners of a zone of `set_page`: `{"rect": [x, y, w, h]}` or `{"polygon": [[x, y], ...]}`.
-fn zone_polygon(v: &Value) -> Result<Vec<[f64; 2]>> {
+/// The corners of a zone of `set_page`, in pixels of the deskewed page: `{"rect": [x, y, w, h]}`
+/// or `{"polygon": [[x, y], ...]}`, in those pixels or, with `"coordinates": "preview"`, in
+/// fractions of the page as `preview_page` shows it.
+fn zone_polygon(v: &Value, from_preview: FromPreview) -> Result<Vec<[f64; 2]>> {
+    let on_preview = match v.get("coordinates") {
+        None | Some(Value::Null) => false,
+        Some(c) => match c.as_str() {
+            Some("page") => false,
+            Some("preview") => true,
+            _ => bail!("coordinates is page or preview, not {c}"),
+        },
+    };
+    let check_fractions = |values: &[f64]| {
+        ensure!(
+            !on_preview || values.iter().all(|v| (0.0..=1.0).contains(v)),
+            "with coordinates preview, a zone is in fractions of the page (0..1)"
+        );
+        Ok(())
+    };
     let polygon = match (v.get("rect"), v.get("polygon")) {
         (Some(r), None) => {
-            let r: [f64; 4] =
+            let mut r: [f64; 4] =
                 serde_json::from_value(r.clone()).context("rect is [x, y, width, height]")?;
+            check_fractions(&r)?;
+            if on_preview {
+                // Cut at the edges of the page, like the region of a preview.
+                r[2] = r[2].min(1.0 - r[0]);
+                r[3] = r[3].min(1.0 - r[1]);
+            }
             ensure!(
                 r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0,
                 "rect is [x, y, width, height] with a positive width and height"
@@ -1823,7 +1931,10 @@ fn zone_polygon(v: &Value) -> Result<Vec<[f64; 2]>> {
             FillZone::rect(r, FillZone::WHITE).polygon
         }
         (None, Some(p)) => {
-            serde_json::from_value(p.clone()).context("polygon is a list of [x, y] corners")?
+            let p: Vec<[f64; 2]> =
+                serde_json::from_value(p.clone()).context("polygon is a list of [x, y] corners")?;
+            check_fractions(p.as_flattened())?;
+            p
         }
         _ => bail!("a zone has either rect or polygon"),
     };
@@ -1831,31 +1942,34 @@ fn zone_polygon(v: &Value) -> Result<Vec<[f64; 2]>> {
         polygon.len() >= 3 && polygon.iter().flatten().all(|v| v.is_finite()),
         "a polygon has at least three corners"
     );
+    if on_preview {
+        return polygon.into_iter().map(from_preview).collect();
+    }
     Ok(polygon)
 }
 
 /// A picture zone of `set_page`: a rect or a polygon, with an optional kind, "picture" (the
 /// default) or "text".
-fn picture_zone(v: &Value) -> Result<PictureZone> {
+fn picture_zone(v: &Value, from_preview: FromPreview) -> Result<PictureZone> {
     let kind = match v.get("kind") {
         None | Some(Value::Null) => PictureZoneKind::Picture,
         Some(k) => serde_json::from_value(k.clone()).context("kind is picture or text")?,
     };
     Ok(PictureZone {
-        polygon: zone_polygon(v)?,
+        polygon: zone_polygon(v, from_preview)?,
         kind,
     })
 }
 
 /// A fill zone of `set_page`: `{"rect": [x, y, w, h]}` or `{"polygon": [[x, y], ...]}`, with an
 /// optional color: "white", "black", "#rrggbb" or [r, g, b].
-fn fill_zone(v: &Value) -> Result<FillZone> {
+fn fill_zone(v: &Value, from_preview: FromPreview) -> Result<FillZone> {
     let color = match v.get("color") {
         None | Some(Value::Null) => FillZone::WHITE,
         Some(c) => parse_color(c)?,
     };
     Ok(FillZone {
-        polygon: zone_polygon(v)?,
+        polygon: zone_polygon(v, from_preview)?,
         color,
     })
 }
@@ -2562,7 +2676,10 @@ mod tests {
             content_box: Some([1.0, 2.0, 3.0, 4.0]),
             ..Default::default()
         };
-        let set = |v: Value| Args::new(&v, tool).and_then(|a| page_settings(&a, boxed.clone()));
+        // A preview of 200 x 100 pixels, 10 pixels into the page.
+        let seen = &mut |[x, y]: [f64; 2]| Ok([10.0 + x * 200.0, y * 100.0]);
+        let mut set =
+            |v: Value| Args::new(&v, tool).and_then(|a| page_settings(&a, boxed.clone(), seen));
         // A page has one content: a box, the whole page or none.
         let o = set(json!({"page": "0", "full_page": true})).unwrap();
         assert!(o.full_page && o.content_box.is_none() && !o.blank);
@@ -2604,7 +2721,7 @@ mod tests {
             &json!({"page": "0", "add_picture_zones": [{"rect": [1, 1, 1, 1], "kind": "picture"}]}),
             tool,
         )
-        .and_then(|a| page_settings(&a, o.clone()))
+        .and_then(|a| page_settings(&a, o.clone(), &mut |_| bail!("no preview")))
         .unwrap();
         assert_eq!(more.picture_zones.len(), 3);
         for bad in [
@@ -2620,6 +2737,41 @@ mod tests {
                 .picture_zones
                 .is_empty()
         );
+        // Zones in fractions of the page as its preview shows it, cut at its edges.
+        let o = set(json!({"page": "0", "fill_zones": [
+            {"rect": [0.5, 0.25, 0.75, 0.5], "coordinates": "preview"},
+            {"polygon": [[0, 0], [1, 0], [0, 1]], "coordinates": "preview"},
+            {"rect": [0.5, 0.25, 0.75, 0.5], "coordinates": "page"},
+            {"rect": [0.5, 0.25, 0.75, 0.5], "coordinates": null},
+        ]}))
+        .unwrap();
+        let polygons: Vec<_> = o.fill_zones.iter().map(|z| z.polygon.clone()).collect();
+        let seen_at = vec![[110.0, 25.0], [210.0, 25.0], [210.0, 75.0], [110.0, 75.0]];
+        assert_eq!(polygons[0], seen_at);
+        assert_eq!(polygons[1], [[10.0, 0.0], [210.0, 0.0], [10.0, 100.0]]);
+        let pixels = FillZone::rect([0.5, 0.25, 0.75, 0.5], FillZone::WHITE).polygon;
+        assert_eq!(polygons[2..], [pixels.clone(), pixels]);
+        for (bad, why) in [
+            (
+                json!({"rect": [300, 200, 40, 50], "coordinates": "preview"}),
+                "fractions",
+            ),
+            (
+                json!({"polygon": [[0, 0], [2, 0], [0, 1]], "coordinates": "preview"}),
+                "fractions",
+            ),
+            (
+                json!({"rect": [1, 0, 0.5, 0.5], "coordinates": "preview"}),
+                "positive width",
+            ),
+            (
+                json!({"rect": [0, 0, 1, 1], "coordinates": "scan"}),
+                "page or preview",
+            ),
+        ] {
+            let e = set(json!({"page": "0", "add_ocr_ignore_zones": [bad]})).unwrap_err();
+            assert!(format!("{e:#}").contains(why), "{e:#}");
+        }
         // OCR: the languages of the page, and the areas it does not read.
         let o = set(
             json!({"page": "0", "ocr_languages": "por, eng", "ocr_ignore_zones": [
@@ -2635,7 +2787,7 @@ mod tests {
             ]}),
             tool,
         )
-        .and_then(|a| page_settings(&a, o))
+        .and_then(|a| page_settings(&a, o, &mut |_| bail!("no preview")))
         .unwrap();
         assert_eq!(more.ocr_languages, None);
         assert_eq!(more.ocr_ignore_zones.len(), 2);

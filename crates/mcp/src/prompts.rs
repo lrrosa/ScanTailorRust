@@ -176,7 +176,11 @@ number) rather than guessing a new box;
 - full_page: true for a page whose whole is content (a cover, a picture to the edges);
 - blank: true for a page without content (it is written blank, the size of the others);
 - rotation: the deskew angle in degrees clockwise, 0 for none;
-- fill_zones: white (or another color) over stains, punch holes and stamps;
+- fill_zones: white (or another color) over stains, punch holes and stamps. Over what you saw \
+in preview_page, give a zone with coordinates preview, in fractions of the page shown: \
+{\"rect\": [0.1, 0.2, 0.05, 0.04], \"coordinates\": \"preview\"}. On a dewarped page only these are \
+where the preview shows them: the pixels that zones take otherwise are those of the page before \
+the dewarping. The same goes for picture_zones and ocr_ignore_zones;
 - picture_zones: on a mixed page, a picture the detection missed or cut (kind picture), or \
 text it took for a picture (kind text); zones_from_pictures: true makes zones of the pictures \
 found, to correct them one by one;

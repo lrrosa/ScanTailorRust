@@ -593,6 +593,15 @@ one project open and offers these tools:
 | `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as lossless JBIG2 or CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page |
 | `job_status` | Wait for the work that goes on in the background, ask how far it is, or stop it (`stop`) |
 
+The areas of a page (`fill_zones`, `picture_zones`, `ocr_ignore_zones` and their `add_` forms in
+`set_page` and `set_pages`) are in pixels of the deskewed page, like `content_box`: on a
+[dewarped](#dewarping) page, those of the page before the dewarping, which are not where
+`preview_page` shows them. An area over something seen there is given with
+`"coordinates": "preview"`, in fractions of the page shown, dewarped or not:
+`{"rect": [0.1, 0.2, 0.05, 0.04], "coordinates": "preview"}`, `[x, y, width, height]`, or a
+`polygon`. The server takes its corners back through the dewarping and keeps them in those pixels,
+as `get_page` shows them.
+
 It also offers three prompts, ready-made requests that walk an agent through a whole job and
 tell it what to look for at each step (Claude Code shows them as `/mcp__scantailor__<name>`,
 Claude Desktop in its prompt menu). Their arguments are optional: the agent asks for what is
@@ -1060,8 +1069,8 @@ The areas of a page (fill zones, picture zones, areas OCR does not read) are kep
 the page before the dewarping, which takes their corners along: when it is changed or turned off,
 the corners stay on what they were drawn on. The GUI shows the areas where they end up, and takes
 what is pointed at on the dewarped page back through the model: an area drawn over a stain covers
-it in the written page. The MCP server and the project file take the pixels of the page before the
-dewarping.
+it in the written page. The project file has the pixels of the page before the dewarping; the
+[MCP server](#mcp-server) takes those, or places on the page as its preview shows it.
 
 `marginal` (ScanTailor Advanced) is for pages that curl up near the spine, scanned on a dark
 background: the top and the bottom curves start as the top and the bottom of the content box,
