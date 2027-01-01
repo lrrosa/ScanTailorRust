@@ -1,35 +1,39 @@
-This version came out of a whole manual of 498 pages processed by an AI. Spiral holes, chapter tabs and blank pages are recognized better, a page can have OCR settings of its own, and long books no longer stop halfway in Claude and other AI applications.
+This version came out of a service manual processed by an AI: 50 loose photocopied sheets, with printed frames, punched holes and circuit diagrams. The pages need far fewer corrections by hand, pale photocopies come out whole, and a searchable PDF no longer fills up with words read in the drawings.
 
-## What's new in 0.4.0
+## What's new in 0.4.1
 
 In the application, the command line and the MCP server:
 
-- **Spiral holes**: on a light background a scan shows only the pale shadows of the slots of a spiral, and they were taken for content. They are now left out, so the pages of such a book line up again. In that manual, the pages whose content box reached the holes went from 125 to 13, most of them because their text goes that far.
-- **Chapter tabs**: a black tab with a white number at the edge of the paper is now part of the page, instead of being cut off as a shadow.
-- **Blank pages**: pages with only holes or specks are recognized as blank, and are no longer turned or split in two.
-- **Skew**: handwriting or a few marks no longer turn a page. The larger the skew found, the surer it has to be.
-- **OCR languages of a page**: a cover in Portuguese and a text in English can each be read in their own language.
-- **Areas that OCR does not read**: mark logos and handwriting that give nonsense words. The page still shows them; they are only left out of the text of the PDF.
-- **PDF**: the exported file has its creation date.
+- **Printed frames**: a frame printed around the page, as in service manuals and forms, is now its content box. Punched holes, the shadows of a spiral and the dirt outside it are left out. In that manual all 40 framed pages had to be corrected before; now 37 have the box that was set by hand, within 3.5 mm.
+- **Loose sheets**: dirt along the edge of the paper is no longer taken for a piece of the next page, and the margin is not cut off with it.
+- **Light prints**: pages whose letters break because the copy is pale are recognized. With *Thicker on light prints* in the *Output* stage, or `--threshold-auto`, each of them gets the threshold that keeps its letters whole.
+- **Skew of diagrams**: where the lettering leaves the angle open, as in circuit diagrams, the long vertical lines settle it.
+- **Blank pages**: those with only punched holes, staples or the marks of a spiral along the edges are recognized as blank.
+- **Fewer false warnings**: an upright page is no longer said to be maybe upside down because of labels in its drawing, and around a content box set by hand only text is reported, not holes and specks.
+
+Searchable PDFs:
+
+- **Drawings left out**: OCR can skip the drawings and pictures of the pages, where it reads words that are not there. *Leave out the drawings* in the *Output* stage, or `--pdf-ocr-skip-drawings`.
+- **Least confidence**: leaves out the lines of text that Tesseract is not sure of. The pages are not read again for it. With these two, 300 of the 7,900 false words in the drawings of that manual are left, and 97% of the good words of its text stay.
+- **Text on its side**: say how the text of a page runs, or of an area such as a circuit diagram, and OCR reads it. A search finds the words in their place. Titles and larger labels are read; most of the small lettering of a diagram is beyond Tesseract.
+- **Title, author and language** of the book in the PDF.
 
 In the application:
 
-- The two OCR settings are in the *Output* stage: the languages in the options of the page, the areas drawn on the page like the fill zones.
-- *Fix Orientation* marks the images that may be upside down but have too little text to be turned.
-- The kind of area to draw stays chosen from page to page.
+- A page can have its own despeckling, next to its thickness.
+- The areas of a page with dewarping are shown and kept where you draw them. Before, an area drawn over a stain could miss it in the written page.
 
 For AI applications (MCP server):
 
-- **Long books**: `analyze`, `process` and `export_pdf` go on in the background and answer within 45 seconds, before the application gives up on them. The new tool `job_status` waits for the rest, tells how far the work is, or stops it.
-- **Nothing is lost**: while the pages are written, the project is saved every 15 seconds. If the server is closed in the middle, the AI opens that file and writes only the pages that are left.
-- **Many corrections at once**: `set_pages` also takes its list from a JSON file.
-- **Smaller answers**: long books are summed up, and large images are reduced before they are sent.
-- **Previews**: thin strokes in a reduced preview of the output show as they will be written.
+- **`find_specks`**: lists the marks that stand alone on the written pages, each with a picture of what is around it, for the AI to erase those that are dirt. Those that may be ink, such as a comma, a dash or the dots of a program listing, are only counted. It erases nothing by itself.
+- **Areas by what was seen**: `preview_sheet` tells where each page is in the picture and its resolution, and areas can be given as fractions of the page in `preview_sheet` or `preview_page`, with dewarping too.
+- **Pencil notes and faint stamps**: an area of a page can have a threshold and a despeckling of its own (`bw_zones`).
+- `job_status` also tells the result of a work that ended in its own call.
 
 ### After updating
 
-- The recognition of holes, tabs, blank pages and skew applies to pages analyzed with this version.
-- A project that uses the OCR settings of a page does not open in earlier versions. The others still do.
+- Frames, cuts, skew, blank pages and light prints are found when a page is analyzed: analyze an older project again to have them.
+- A project that uses one of the new settings (light prints, the despeckling of a page or an area, text on its side, drawings left out, least confidence, or the title, author and language of the PDF) does not open in earlier versions. The others still do.
 - AI applications that are open keep the old server until their session ends: start them again. The Claude Desktop extension of 0.3.2 or later follows the application.
 
 ## Downloads
