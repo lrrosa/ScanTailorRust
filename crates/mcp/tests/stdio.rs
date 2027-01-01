@@ -132,7 +132,7 @@ fn session() {
 
     let (list, _) = s.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
     for t in tools {
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
     }
@@ -306,6 +306,42 @@ fn session() {
     assert_eq!(sheet["pages"][1]["column"], 1);
     assert!(sheet["pages"][0]["warnings"].is_array(), "{sheet}");
     assert_eq!(content[1]["mimeType"], "image/jpeg");
+    // Where the picture of a page is, and what it shows of the page: a zone over it is there.
+    let (image_w, image_h) = {
+        let jpeg = base64::engine::general_purpose::STANDARD
+            .decode(content[1]["data"].as_str().unwrap())
+            .unwrap();
+        let file = tmp.0.join("sheet.jpg");
+        std::fs::write(&file, jpeg).unwrap();
+        let sheet = load_image(&file).unwrap();
+        (sheet.gray.width() as f64, sheet.gray.height() as f64)
+    };
+    let right = &sheet["pages"][1];
+    let four = |v: &Value| serde_json::from_value::<[f64; 4]>(v.clone()).unwrap();
+    let (picture, area) = (four(&right["picture"]), four(&right["page_area"]));
+    assert!(picture[0] > image_w / 2.0 && picture[0] + picture[2] <= image_w);
+    assert!(picture[1] + picture[3] <= image_h, "{picture:?}");
+    // At the 150 DPI of the scan.
+    let dpi = right["dpi"].as_f64().unwrap();
+    for i in [2, 3] {
+        let pixels = area[i] * dpi / 150.0;
+        assert!((pixels - picture[i]).abs() <= 1.0, "{right}");
+    }
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "add_fill_zones": [
+            {"rect": [0.5, 0.25, 0.1, 0.05], "coordinates": "sheet"}
+        ]}),
+    );
+    let corner = &page["overrides"]["fill_zones"][0]["polygon"][0];
+    for (i, part) in [(0, 0.5), (1, 0.25)] {
+        let expected = area[i] + part * area[i + 2];
+        assert!(
+            (corner[i].as_f64().unwrap() - expected).abs() < 0.5,
+            "{page}"
+        );
+    }
+    s.call_json("set_page", json!({"page": "0R", "fill_zones": null}));
     let (content, is_error) = s.call("preview_sheet", json!({"offset": 5}));
     assert!(is_error && content[0]["text"].as_str().unwrap().contains("no pages"));
 
@@ -342,8 +378,29 @@ fn session() {
     let bytes = std::fs::read(&pdf).unwrap();
     assert!(bytes.starts_with(b"%PDF-") && bytes.ends_with(b"%%EOF\n"));
     assert_eq!(report["bytes"], bytes.len());
+    assert_eq!(report["title"], Value::Null);
     let project = s.call_json("get_project", json!({}));
     assert_eq!(project["options"]["pdf"]["jpeg_quality"], 70);
+    // What the PDF says of the book is kept in the options, and taken back with null.
+    let about = json!({"path": pdf, "title": "Um livro", "author": " ", "language": "por"});
+    let report = s.call_json("export_pdf", about);
+    assert_eq!(report["title"], "Um livro", "{report}");
+    assert_eq!(
+        (&report["author"], &report["language"]),
+        (&Value::Null, &json!("pt"))
+    );
+    let says = |what: &str| {
+        let bytes = std::fs::read(&pdf).unwrap();
+        bytes.windows(what.len()).any(|w| w == what.as_bytes())
+    };
+    assert!(says("/Title (Um livro)") && says("/Lang (pt)"));
+    let (content, is_error) = s.call("export_pdf", json!({"path": pdf, "language": "português"}));
+    assert!(is_error, "{content:?}");
+    s.call_json(
+        "export_pdf",
+        json!({"path": pdf, "title": null, "language": null}),
+    );
+    assert!(!says("/Title") && !says("/Lang"));
     let (_, is_error) = s.call("export_pdf", json!({"path": "/elsewhere/book.pdf"}));
     assert!(is_error, "paths outside --allow-dir must be refused");
 
@@ -374,8 +431,33 @@ fn session() {
                 .starts_with("Tesseract")
         );
         assert_eq!(report["ocr"]["languages"], "eng");
+        assert_eq!(report["language"], "en");
         assert!(report["pages"][0]["words"].is_u64(), "{report}");
         assert!(out_dir.join("ocr").join("scan_1L.tif.hocr").exists());
+        // Without the unsure lines, and a page read turned: only that one is read again.
+        s.call_json(
+            "set_page",
+            json!({"page": "0R", "ocr_rotation": "right", "ocr_zones": [
+                {"rect": [0, 0, 0.5, 0.5], "coordinates": "preview", "rotation": "left"},
+            ]}),
+        );
+        let args =
+            json!({"path": searchable, "ocr_min_confidence": 100, "ocr_skip_drawings": true});
+        let mut report = s.call_json("export_pdf", args);
+        assert_eq!(report["ocr"]["recognized"], 2, "{report}");
+        let right = report["pages"][1].take();
+        assert_eq!(
+            (&right["ocr_rotation"], &right["ocr_areas"]),
+            (&json!(90), &json!(1))
+        );
+        assert_eq!(right["words"], 0, "{right}");
+        let args = json!({"path": searchable, "ocr_min_confidence": 0});
+        let report = s.call_json("export_pdf", args);
+        assert_eq!(report["ocr"]["cached"], 2, "{report}");
+        s.call_json(
+            "set_page",
+            json!({"page": "0R", "ocr_rotation": null, "ocr_zones": null}),
+        );
     }
     let project = s.call_json("get_project", json!({}));
     assert_eq!(project["options"]["pdf"]["ocr"], true);
@@ -403,6 +485,64 @@ fn session() {
     assert!(is_error, "{content:?}");
     let page = s.call_json("set_page", json!({"page": "0L", "fill_zones": null}));
     assert!(page["overrides"].get("fill_zones").is_none(), "{page}");
+
+    // The black and white of a page: its own despeckling, and areas with settings of their own.
+    let zone = json!({"rect": [10, 10, 40, 20], "despeckle": "off"});
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "despeckle": "cautious", "bw_zones": [zone], "add_bw_zones": [
+            {"rect": [0.1, 0.1, 0.2, 0.2], "coordinates": "preview", "threshold_adjustment": 30}
+        ]}),
+    );
+    assert_eq!(page["effective"]["despeckle"], "cautious", "{page}");
+    let zones = page["overrides"]["bw_zones"].as_array().unwrap();
+    assert_eq!(zones.len(), 2, "{page}");
+    assert_eq!(zones[0]["polygon"][2], json!([50.0, 30.0]));
+    assert_eq!(zones[0]["despeckle"], "off");
+    assert!(zones[0].get("threshold_adjustment").is_none(), "{page}");
+    assert_eq!(zones[1]["threshold_adjustment"], 30);
+    assert_eq!(page["output_status"], "outdated", "{page}");
+    for (zone, why) in [
+        (json!({"rect": [10, 10, 40, 20]}), "a threshold_adjustment"),
+        (
+            json!({"rect": [10, 10, 40, 20], "despeckle": "some"}),
+            "despeckle is",
+        ),
+    ] {
+        let (content, is_error) = s.call("set_page", json!({"page": "0R", "bw_zones": [zone]}));
+        let text = content[0]["text"].as_str().unwrap();
+        assert!(is_error && text.contains(why), "{text}");
+    }
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "despeckle": null, "bw_zones": null}),
+    );
+    assert_eq!(page["effective"]["despeckle"], "normal", "{page}");
+    assert!(page["overrides"].get("bw_zones").is_none(), "{page}");
+
+    // The threshold of each page as its print needs, unless the page has its own.
+    let options = s.call_json(
+        "set_options",
+        json!({"options": {"output": {"threshold": {"auto": true}}}}),
+    );
+    assert_eq!(options["options"]["output"]["threshold"]["auto"], true);
+    assert!(options.get("threshold_auto_note").is_none(), "{options}");
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "threshold_adjustment": null}),
+    );
+    let found = &page["analysis"]["light_print"];
+    assert!(found.is_i64() || found.is_u64(), "{page}");
+    assert_eq!(&page["effective"]["threshold"]["adjustment"], found);
+    let page = s.call_json(
+        "set_page",
+        json!({"page": "0R", "threshold_adjustment": 10}),
+    );
+    assert_eq!(page["effective"]["threshold"]["adjustment"], 10);
+    s.call_json(
+        "set_options",
+        json!({"options": {"output": {"threshold": {"auto": null}}}}),
+    );
 
     // The pictures found made zones: the page stops finding them by itself, until told to.
     let page = s.call_json(
@@ -474,6 +614,14 @@ fn work_goes_on_in_the_background() {
     // Asked again, as when the answer was lost.
     let again = s.call_json("job_status", json!({}));
     assert_eq!(again, done);
+    // And after a call that ended by itself.
+    let whole = s.call_json(
+        "analyze",
+        json!({"from_stage": "select_content", "wait_seconds": 300}),
+    );
+    assert_eq!(whole["analyzed"], 4, "{whole}");
+    let after = s.call_json("job_status", json!({}));
+    assert_eq!(after, json!({"finished": "analyze", "result": whole}));
 
     let begun = s.call_json("process", json!({"wait_seconds": 0}));
     assert_eq!(begun["running"], "process", "{begun}");
@@ -706,6 +854,92 @@ fn zones_from_the_preview_of_a_dewarped_page() {
         is_error && text.contains("set the rotation first"),
         "{text}"
     );
+}
+
+/// The specks listed come with the zones that cover them, on a page that is dewarped too, where
+/// they are no rectangles.
+#[test]
+fn specks_of_a_dewarped_page_are_found_and_covered() {
+    let name = format!("st-mcp-specks-{}", std::process::id());
+    let tmp = TempDir(std::env::temp_dir().join(name));
+    std::fs::create_dir_all(&tmp.0).unwrap();
+    // A spread with blots above and below the text of its left page.
+    let mut scan = sample::spread(150, 1.5, false).to_gray();
+    for (x, y) in [(400, 1215), (600, 1190), (250, 1200), (500, 70)] {
+        for dy in 0..7 {
+            for dx in 0..7 {
+                scan.set(x + dx, y + dy, 20);
+            }
+        }
+    }
+    let input = tmp.0.join("scan.png");
+    let none = TiffCompression::None;
+    let scan = OutputImage::Gray(scan);
+    save_image(&scan, &input, OutputFormat::Png, Dpi::square(150), none).unwrap();
+    let root = tmp.0.to_str().unwrap();
+    let mut s = Session::start(&["--accel", "cpu", "--allow-dir", root]);
+    let out = tmp.0.join("out");
+    s.call_json(
+        "new_project",
+        json!({"inputs": [input], "output_dir": out, "options": {"output": {"dpi": 300}}}),
+    );
+    s.call_json("analyze", json!({}));
+    let curves = json!({
+        "top": [[130, 100], [430, 230], [720, 120]],
+        "bottom": [[110, 1130], [410, 1150], [700, 1140]],
+    });
+    s.call_json(
+        "set_page",
+        json!({"page": "0L", "content_box": [60, 40, 700, 1215], "dewarping": "manual",
+               "dewarp_curves": curves}),
+    );
+    let find = |s: &mut Session| {
+        let (content, is_error) = s.call("find_specks", json!({"pages": ["0L"]}));
+        assert!(!is_error, "{content:?}");
+        let found: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+        (found, content)
+    };
+    let (found, content) = find(&mut s);
+    assert!(found["marks"].as_u64().unwrap() >= 4, "{found}");
+    // The letters near others are counted only.
+    assert!(found["doubtful_not_listed"].is_u64(), "{found}");
+    assert_eq!(content[1]["mimeType"], "image/png", "{found}");
+    assert_eq!(found["pages"][0]["page"], "0L");
+    let marks = found["pages"][0]["marks"].as_array().unwrap();
+    for (i, mark) in marks.iter().enumerate() {
+        assert_eq!(mark["n"], i + 1, "{found}");
+        assert!(mark["size_mm"].as_f64().unwrap() >= 0.6, "{found}");
+    }
+    let zones: Vec<Value> = marks.iter().map(|m| m["zone"].clone()).collect();
+    let corners: Vec<[f64; 2]> = serde_json::from_value(zones[0]["polygon"].clone()).unwrap();
+    assert!((corners[0][1] - corners[1][1]).abs() > 1.0, "{corners:?}");
+
+    // Filled, they are gone; and so they are where the threshold of their areas takes all away.
+    let covered = json!({"page": "0L", "add_fill_zones": zones});
+    s.call_json("set_page", covered);
+    assert_eq!(find(&mut s).0["marks"], 0);
+    let faint: Vec<Value> = zones
+        .into_iter()
+        .map(|mut z| {
+            z["threshold_adjustment"] = json!(-250);
+            z
+        })
+        .collect();
+    s.call_json(
+        "set_page",
+        json!({"page": "0L", "fill_zones": null, "bw_zones": faint}),
+    );
+    assert_eq!(find(&mut s).0["marks"], 0);
+    s.call_json("set_page", json!({"page": "0L", "bw_zones": null}));
+    assert_eq!(find(&mut s).0["marks"], found["marks"]);
+    // A page in gray has none.
+    s.call_json(
+        "set_page",
+        json!({"page": "0L", "color_mode": "color_grayscale"}),
+    );
+    let (gray, _) = find(&mut s);
+    assert_eq!(gray["marks"], 0, "{gray}");
+    assert_eq!(gray["not_black_and_white"], json!(["0L"]), "{gray}");
 }
 
 /// Clients start the server with every session, used or not: the GPU, which takes hundreds of

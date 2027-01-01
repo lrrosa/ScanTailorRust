@@ -25,17 +25,20 @@ use crate::guard::guard;
 use crate::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use crate::memory;
 use crate::ocr::tesseract::split_languages;
-use crate::ocr::{OcrSettings, Recognizer, TesseractOcr};
+use crate::ocr::{OcrArea, OcrSettings, Recognizer, TesseractOcr};
 use crate::params::{
-    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves, DewarpMode,
-    FULL_BOX_SENSITIVITY, HAlign, LayoutType, Margins, Mode, Orientation, OutputOptions,
-    PictureShape, PictureZoneKind, ProcessingOptions, TextColor, VAlign,
+    ColorMode, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, Despeckling, DewarpCurves,
+    DewarpMode, FULL_BOX_SENSITIVITY, HAlign, LayoutType, Margins, Mode, Orientation,
+    OutputOptions, PictureShape, PictureZoneKind, ProcessingOptions, TextColor, ThresholdSettings,
+    VAlign,
 };
-use crate::pdf::write::{PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf};
+use crate::pdf::write::{
+    LIKELY_NOISE, PdfReport, PdfSkipped, PdfSource, PdfStep, SkipCause, write_pdf,
+};
 use crate::stages::color::PageColors;
 use crate::stages::dewarp::DewarpJob;
-use crate::stages::output::{PaletteJob, PictureJob, RenderJob};
-use crate::stages::split::{SplitLayout, SubPage};
+use crate::stages::output::{BwArea, PaletteJob, PictureJob, RenderJob};
+use crate::stages::split::{CutLine, SplitLayout, SubPage};
 use crate::stages::{content, deskew, layout, orientation, output, split};
 
 /// The version of the project files this program writes; it reads the ones up to it. 2: settings
@@ -58,10 +61,15 @@ use crate::stages::{content, deskew, layout, orientation, output, split};
 /// pictures ([`crate::params::OutputOptions::picture_box_sensitivity`]). 13: the split at
 /// vertical lines ([`crate::params::ProcessingOptions::split_detection`]). 14: the languages of a
 /// page and the areas OCR does not read ([`PageOverrides::ocr_languages`],
-/// [`PageOverrides::ocr_ignore_zones`]). A project is
+/// [`PageOverrides::ocr_ignore_zones`]). 15: the automatic adjustment of the threshold
+/// ([`crate::params::ThresholdSettings::auto`]), the despeckling of a page and the areas with
+/// a threshold or a despeckling of their own ([`PageOverrides::despeckle`],
+/// [`PageOverrides::bw_zones`]), text that OCR reads turned ([`PageOverrides::ocr_rotation`],
+/// [`PageOverrides::ocr_zones`]) or leaves out (drawings, unsure words), and the title, the
+/// author and the language of the PDF ([`crate::pdf::write::PdfOptions`]). A project is
 /// written as the lowest version that holds what it has ([`Project::file_version`]), which older
 /// programs still read.
-pub const PROJECT_VERSION: u32 = 14;
+pub const PROJECT_VERSION: u32 = 15;
 
 /// The error of [`Project::load`] for a file saved by a newer version of the program, in a format
 /// this one cannot read: its own type, so that the GUI can say it in the user's language.
@@ -176,6 +184,13 @@ pub struct PageOverrides {
     pub color_mode: Option<ColorMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub threshold_adjustment: Option<i32>,
+    /// The despeckling of this page ([`crate::params::OutputOptions::despeckle`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub despeckle: Option<Despeckling>,
+    /// Areas whose black-and-white text has a threshold or a despeckling of its own, in their
+    /// order: the last one counts where they overlap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bw_zones: Vec<BwZone>,
     /// Even out the illumination of this color or grayscale page, or not
     /// ([`crate::params::OutputOptions::normalize_illumination`]); turned on here, it whitens the margins of
     /// the page too.
@@ -207,6 +222,19 @@ pub struct PageOverrides {
     /// as they are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ocr_ignore_zones: Vec<OcrIgnoreZone>,
+    /// The turn clockwise that makes the text of this page upright, for OCR: a page whose text
+    /// lies on its side, as a wide table does. The output is not turned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr_rotation: Option<Orientation>,
+    /// Areas whose text OCR reads apart from that of the page, each turned in its own way, such
+    /// as a drawing whose labels lie on their side. An area can be there twice, for labels that
+    /// go two ways.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ocr_zones: Vec<OcrZone>,
+    /// Whether OCR leaves out the drawings found on this page
+    /// ([`crate::pdf::write::PdfOptions::ocr_skip_drawings`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr_skip_drawings: Option<bool>,
 }
 
 impl PageOverrides {
@@ -235,9 +263,49 @@ impl PageOverrides {
         Ok(())
     }
 
-    /// Whether the page has settings of its own for OCR.
+    /// Whether the page has settings of its own for OCR that version 14 knows.
     fn has_ocr_settings(&self) -> bool {
         self.ocr_languages.is_some() || !self.ocr_ignore_zones.is_empty()
+    }
+
+    /// Whether it has settings that only version 15 knows.
+    fn has_settings_of_15(&self) -> bool {
+        self.despeckle.is_some()
+            || !self.bw_zones.is_empty()
+            || self.ocr_rotation.is_some()
+            || !self.ocr_zones.is_empty()
+            || self.ocr_skip_drawings.is_some()
+    }
+}
+
+/// An area of a page whose black-and-white text is made with a threshold or a despeckling of its
+/// own: a pencil note the despeckling would eat, a stamp too light for the threshold of the page.
+/// What it does not say is as on the rest of the page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BwZone {
+    /// The corners `[x, y]` of the area in deskewed page pixels at the work resolution (like
+    /// `content_box`); at least three.
+    pub polygon: Vec<[f64; 2]>,
+    /// As [`PageOverrides::threshold_adjustment`]: on the threshold of the whole page, not on one
+    /// found in the area. It may take it nearer to the white of the paper than on a whole page,
+    /// for what is almost as light.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold_adjustment: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub despeckle: Option<Despeckling>,
+}
+
+impl BwZone {
+    pub fn points(&self) -> Vec<PointF> {
+        self.polygon
+            .iter()
+            .map(|&[x, y]| PointF::new(x, y))
+            .collect()
+    }
+
+    /// Whether the polygon has at least three corners, all finite.
+    pub fn is_valid(&self) -> bool {
+        self.polygon.len() >= 3 && self.polygon.iter().flatten().all(|v| v.is_finite())
     }
 }
 
@@ -250,6 +318,31 @@ pub struct OcrIgnoreZone {
 }
 
 impl OcrIgnoreZone {
+    pub fn points(&self) -> Vec<PointF> {
+        self.polygon
+            .iter()
+            .map(|&[x, y]| PointF::new(x, y))
+            .collect()
+    }
+
+    /// Whether the polygon has at least three corners, all finite.
+    pub fn is_valid(&self) -> bool {
+        self.polygon.len() >= 3 && self.polygon.iter().flatten().all(|v| v.is_finite())
+    }
+}
+
+/// An area of a page whose text OCR reads apart from that of the page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OcrZone {
+    /// The corners `[x, y]` of the area in deskewed page pixels at the work resolution (like
+    /// `content_box`); at least three.
+    pub polygon: Vec<[f64; 2]>,
+    /// The turn clockwise that makes its text upright.
+    #[serde(default, skip_serializing_if = "Orientation::is_none")]
+    pub rotation: Orientation,
+}
+
+impl OcrZone {
     pub fn points(&self) -> Vec<PointF> {
         self.polygon
             .iter()
@@ -465,6 +558,16 @@ pub struct PageAnalysis {
     /// found around it (`PageFinder`); otherwise the paper is the whole page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_box: Option<RectF>,
+    /// The frame printed around the page, in deskewed page pixels, when the content box was
+    /// detected by one ([`crate::stages::frame`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_box: Option<RectF>,
+    /// The adjustment of Otsu's threshold that the letters of the page need not to break, when it
+    /// is a light print; 0 for a clear one ([`output::light_print_adjustment`]). The pages take it
+    /// with [`crate::params::ThresholdSettings::auto`]. `None` for a blank page, and in the
+    /// analyses of older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_print: Option<i32>,
 }
 
 impl PageAnalysis {
@@ -505,7 +608,11 @@ impl PageAnalysis {
                 && (size.1 - self.page_size[1]).abs() <= SLACK,
             "a page has a size that its outline does not give"
         );
-        for (what, b) in [("content", &self.content_box), ("paper", &self.paper_box)] {
+        for (what, b) in [
+            ("content", &self.content_box),
+            ("paper", &self.paper_box),
+            ("frame", &self.frame_box),
+        ] {
             if let Some(b) = b {
                 ensure!(lies_in(b, size), "the {what} box is not in its page");
             }
@@ -537,6 +644,10 @@ pub struct ImageAnalysis {
     pub work_size: [u32; 2],
     pub split: SplitLayout,
     pub split_detected: bool,
+    /// On a page that is not cut, the lines its text was looked for between: see
+    /// [`split::Detected`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_between: Option<[CutLine; 2]>,
     pub pages: Vec<PageAnalysis>,
 }
 
@@ -843,15 +954,29 @@ impl OutputFiles<'_> {
     /// whole path of the output file, so that no page was up to date after the folder of the
     /// project moved.
     fn stamps(&self, plan: &PagePlan) -> Result<[String; 2]> {
-        let p = self.project;
-        let job = p.render_job(plan, None)?;
-        let img = p.image(plan.id.image)?;
+        let img = self.project.image(plan.id.image)?;
         let input = io::input_signature(&img.path).map(|(len, time)| {
             let time = time
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_nanos());
             (len, time)
         });
+        let made_with = self.made_with(plan)?;
+        let path = self.path(plan.id);
+        let folder = img.path.parent().unwrap_or(Path::new(""));
+        Ok(
+            [path_from(folder, &path), path.display().to_string()].map(|path| {
+                let text = format!("{made_with}|{path}|{input:?}");
+                format!("{:016x}", fnv1a(text.as_bytes()))
+            }),
+        )
+    }
+
+    /// The settings that the output file of `plan` is made with, as its stamp has them: those
+    /// that older versions did not have are in it only where they change the file.
+    fn made_with(&self, plan: &PagePlan) -> Result<String> {
+        let p = self.project;
+        let job = p.render_job(plan, None)?;
         // The filters that are on, the dewarping and the pictures of a mixed page are in the
         // job; a filter turned off, the depth of a dewarping that is off, or the pictures of a
         // page that is not mixed, change no file. Files written before the filters, the
@@ -868,11 +993,18 @@ impl OutputFiles<'_> {
             even_letter_widths: false,
             morphology: None,
             picture_box_sensitivity: FULL_BOX_SENSITIVITY,
+            // What the pages take from it is in the job.
+            threshold: ThresholdSettings {
+                auto: false,
+                ..p.options.output.threshold
+            },
             ..p.options.output.clone()
         };
-        let made_with = format!("{job:?}|{output:?}")
+        Ok(format!("{job:?}|{output:?}")
             .replace(", pictures: None", "")
             .replace(", palette: None", "")
+            .replace(", bw_zones: []", "")
+            .replace(", auto: false", "")
             .replace(", text_color: Black, text_colors: 6, posterize: None", "")
             .replace(
                 ", picture_shape: Free, higher_picture_sensitivity: false",
@@ -885,15 +1017,7 @@ impl OutputFiles<'_> {
             .replace(", picture_box_sensitivity: 100", "")
             .replace(", box_sensitivity: None", "")
             .replace(", dewarping: Off, depth_perception: 2.0", "")
-            .replace(", filters: []", "");
-        let path = self.path(plan.id);
-        let folder = img.path.parent().unwrap_or(Path::new(""));
-        Ok(
-            [path_from(folder, &path), path.display().to_string()].map(|path| {
-                let text = format!("{made_with}|{path}|{input:?}");
-                format!("{:016x}", fnv1a(text.as_bytes()))
-            }),
-        )
+            .replace(", filters: []", ""))
     }
 
     /// Whether the output file of `plan` is the one its current settings give.
@@ -1220,7 +1344,20 @@ impl Project {
             .images
             .iter()
             .any(|i| i.pages.values().any(PageOverrides::has_ocr_settings));
-        if ocr_settings {
+        let pdf = &self.options.pdf;
+        let of_15 = output.threshold.auto
+            || pdf.ocr_min_confidence > 0
+            || pdf.ocr_skip_drawings
+            || pdf.title.is_some()
+            || pdf.author.is_some()
+            || pdf.language.is_some()
+            || self
+                .images
+                .iter()
+                .any(|i| i.pages.values().any(PageOverrides::has_settings_of_15));
+        if of_15 {
+            15
+        } else if ocr_settings {
             14
         } else if !self.options.split_detection.is_whitespace() {
             13
@@ -1733,10 +1870,10 @@ impl Project {
             maybe_upside_down = a.maybe_upside_down;
             a.detected_orientation
         } else if opts.detect_orientation && pimg.overrides.orientation.is_none() {
-            let evidence =
-                orientation::evidence(&src.gray, dpi.x.min(dpi.y), otsu_threshold_of(&src.gray));
-            maybe_upside_down =
-                evidence.maybe_upside_down() && opts.orientation == Orientation::None;
+            let (d, threshold) = (dpi.x.min(dpi.y), otsu_threshold_of(&src.gray));
+            let evidence = orientation::evidence(&src.gray, d, threshold);
+            maybe_upside_down = opts.orientation == Orientation::None
+                && orientation::maybe_upside_down(&src.gray, d, threshold, &evidence);
             let found = evidence.orientation();
             if let Some(o) = found.filter(|&o| o != opts.orientation) {
                 log::info!(
@@ -1799,21 +1936,28 @@ impl Project {
         let threshold = otsu_threshold_of(&gray);
 
         let layout_type = pimg.overrides.layout.unwrap_or(opts.layout);
-        let (split, split_detected) = match pimg.overrides.split {
+        let (split, split_detected, look_between) = match pimg.overrides.split {
             // A hand-written project or an older version can hold any cut.
             Some(s) => {
                 s.check()
                     .map_err(|e| anyhow!("invalid manual split: {e}"))?;
-                (s, false)
+                (s, false, None)
             }
             None => match kept(PipelineStage::SplitPages) {
-                Some(a) => (a.split, a.split_detected),
-                None => (
-                    split::detect_split_by(&gray, threshold, layout_type, opts.split_detection),
-                    layout_type != LayoutType::SinglePageUncut,
-                ),
+                Some(a) => (a.split, a.split_detected, a.look_between),
+                None => {
+                    let detection = opts.split_detection;
+                    let found = split::detect_split_by(&gray, threshold, layout_type, detection);
+                    let detected = layout_type != LayoutType::SinglePageUncut;
+                    (found.layout, detected, found.look_between)
+                }
             },
         };
+        // The part of a page that is not cut which is looked at for its text.
+        let text_area = look_between.map(|[left, right]| {
+            let cut = SplitLayout::SinglePageCut { left, right };
+            cut.pages(ww, wh, opts.layout_direction).remove(0).1
+        });
 
         let darkest = gray.darkest();
         let mut pages = Vec::new();
@@ -1834,7 +1978,7 @@ impl Project {
                 let s = deskew::find_page_skew(
                     &gray,
                     analysis_dpi,
-                    &map_points(&w_to_a, &outline),
+                    &map_points(&w_to_a, text_area.as_ref().unwrap_or(&outline)),
                     threshold,
                     opts.deskew.max_angle,
                 );
@@ -1849,6 +1993,7 @@ impl Project {
             let (pw, ph) = frame.page_size();
             let whole_page = RectF::new(0.0, 0.0, pw, ph);
 
+            let mut frame_box = None;
             let (content_box, content_detected, paper_box) = if po.blank {
                 (None, false, None)
             } else {
@@ -1887,9 +2032,18 @@ impl Project {
                     (Some(paper.unwrap_or(whole_page)), false)
                 } else {
                     let outline150 = map_points(&Affine2::scale(c, c), &frame.outline_in_page());
-                    let found =
-                        content::find_content_box(&gray150, &outline150, opts.content.detection);
-                    (found.map(from150), true)
+                    let text150 = text_area.as_ref().map(|area| {
+                        let in_page = map_points(&frame.work_to_page(), area);
+                        map_points(&Affine2::scale(c, c), &in_page)
+                    });
+                    let found = content::find_content_box(
+                        &gray150,
+                        &outline150,
+                        text150.as_ref().unwrap_or(&outline150),
+                        opts.content.detection,
+                    );
+                    frame_box = found.frame.map(from150);
+                    (found.content.map(from150), true)
                 };
                 let paper = paper.and_then(|r| content::paper_around(r, content_box, whole_page));
                 (content_box, detected, paper)
@@ -1904,6 +2058,28 @@ impl Project {
                 frame.rotation = rotation;
             }
             let (pw, ph) = frame.page_size();
+            let light_print = content_box
+                .map(|content| {
+                    let c = analysis_dpi as f64 / work_dpi as f64;
+                    let scale = Affine2::scale(c, c);
+                    let to_page = a_to_w.then(&frame.work_to_page()).then(&scale);
+                    let inv = to_page.inverse().context("degenerate page transform")?;
+                    let (w, h) = (
+                        (pw * c).ceil().max(1.0) as u32,
+                        (ph * c).ceil().max(1.0) as u32,
+                    );
+                    let page = accel.warp_gray(&gray, &inv, w, h, 255);
+                    let outline = map_points(&scale, &frame.outline_in_page());
+                    let content = scale.map_rect_bounds(&content).to_rect_outer();
+                    anyhow::Ok(output::light_print_adjustment(
+                        accel,
+                        &page,
+                        &outline,
+                        content,
+                        analysis_dpi,
+                    ))
+                })
+                .transpose()?;
             pages.push(PageAnalysis {
                 sub,
                 skew,
@@ -1913,6 +2089,8 @@ impl Project {
                 content_box,
                 content_detected,
                 paper_box,
+                frame_box,
+                light_print,
             });
         }
 
@@ -1930,6 +2108,7 @@ impl Project {
             work_size: [work.size.0, work.size.1],
             split,
             split_detected,
+            look_between,
             pages,
         })
     }
@@ -2130,10 +2309,18 @@ impl Project {
             .has_content
             .then(|| page_to_out.map_rect_bounds(&plan.content).to_rect_outer());
 
-        let mut threshold = oo.threshold;
-        if let Some(adj) = po.threshold_adjustment {
-            threshold.adjustment = adj;
-        }
+        let threshold = self.page_threshold(plan.id);
+        let despeckle = po.despeckle.map_or(oo.despeckle, Despeckling::level);
+        let bw_zones = po
+            .bw_zones
+            .iter()
+            .filter(|z| z.is_valid())
+            .map(|z| BwArea {
+                polygon: map_points(&page_to_out, &z.points()),
+                delta: z.threshold_adjustment,
+                despeckle: z.despeckle.map_or(despeckle, Despeckling::level),
+            })
+            .collect();
         let fill_zones = po
             .fill_zones
             .iter()
@@ -2163,7 +2350,7 @@ impl Project {
             dpi: (out.x, out.y),
             color_mode,
             binarize: threshold.to_params(),
-            despeckle: oo.despeckle,
+            despeckle,
             morphology: oo.morphology.map(|c| c.clamp(0.0, 1.0)),
             // Turned on for one page, the illumination needs white margins there.
             white_margins: oo.white_margins || po.normalize_illumination == Some(true),
@@ -2190,7 +2377,38 @@ impl Project {
                 }),
             pictures,
             palette: PaletteJob::of(oo, color_mode),
+            bw_zones,
         })
+    }
+
+    /// The threshold of the page `id`, with its own adjustment if it has one, else the one it
+    /// gets without ([`Project::automatic_adjustment`]).
+    pub fn page_threshold(&self, id: PageId) -> ThresholdSettings {
+        let own = self.page_overrides(id).threshold_adjustment;
+        ThresholdSettings {
+            adjustment: own.unwrap_or_else(|| self.automatic_adjustment(id)),
+            ..self.options.output.threshold
+        }
+    }
+
+    /// The adjustment of the threshold that the page `id` gets without one of its own: the one
+    /// found for it ([`PageAnalysis::light_print`]) when they are automatic, or that of the book.
+    pub fn automatic_adjustment(&self, id: PageId) -> i32 {
+        let threshold = &self.options.output.threshold;
+        let found = self.page_analysis(id).ok().and_then(|p| p.light_print);
+        found
+            .filter(|_| threshold.is_auto())
+            .unwrap_or(threshold.adjustment)
+    }
+
+    /// How many pages with content have an analysis of an older version, which did not look at
+    /// how light their print is: they get no automatic adjustment until they are analyzed again.
+    pub fn pages_of_unknown_print(&self) -> usize {
+        let analyses = self.images.iter().filter_map(|i| i.analysis.as_ref());
+        analyses
+            .flat_map(|a| &a.pages)
+            .filter(|p| p.content_box.is_some() && p.light_print.is_none())
+            .count()
     }
 
     /// Original image pixels -> deskewed page pixels at the work resolution, and the frame of
@@ -2257,8 +2475,16 @@ impl Project {
         let px_per_mm = dpi / crate::geometry::MM_PER_INCH;
         // The first pixels out are left out: two resamplings of a tight box differ by one.
         let depth = (INK_NEAR_MM * px_per_mm).round() as u32;
-        let [left, top, right, bottom] =
-            content::ink_outside(&bw, boxed, 2, depth).map(|n| n as f64 / px_per_mm);
+        // A box set by hand leaves out what is outside it on purpose, and a printed frame is the
+        // edge of the content: only text that they cut counts.
+        let page = self.page_analysis(plan.id)?;
+        let meant = !page.content_detected || page.frame_box.is_some();
+        let found = if meant {
+            content::text_outside(&bw, boxed, 2, depth)
+        } else {
+            content::ink_outside(&bw, boxed, 2, depth)
+        };
+        let [left, top, right, bottom] = found.map(|n| n as f64 / px_per_mm);
         Ok(InkOutside {
             left,
             top,
@@ -2619,39 +2845,50 @@ impl Project {
     /// file, before any dewarping.
     fn ocr_settings(&self, plan: &PagePlan) -> OcrSettings {
         let po = self.page_overrides(plan.id);
-        let zones: Vec<Vec<PointF>> = po
-            .ocr_ignore_zones
-            .iter()
-            .filter(|z| z.is_valid())
-            .map(OcrIgnoreZone::points)
-            .collect();
-        let ignore = match self.analysis(plan.id.image) {
-            Ok(a) if !zones.is_empty() => {
-                let out = self.options.output.dpi;
-                let page_to_out =
-                    Affine2::translate(-plan.page_rect.x, -plan.page_rect.y).then(&Affine2::scale(
-                        out.x as f64 / a.work_dpi as f64,
-                        out.y as f64 / a.work_dpi as f64,
-                    ));
-                zones.iter().map(|z| map_points(&page_to_out, z)).collect()
-            }
-            _ => Vec::new(),
-        };
+        let out = self.options.output.dpi;
+        let page_to_out = self.analysis(plan.id.image).ok().map(|a| {
+            Affine2::translate(-plan.page_rect.x, -plan.page_rect.y).then(&Affine2::scale(
+                out.x as f64 / a.work_dpi as f64,
+                out.y as f64 / a.work_dpi as f64,
+            ))
+        });
+        let placed = |points: Vec<PointF>| page_to_out.as_ref().map(|to| map_points(to, &points));
         OcrSettings {
             languages: po.ocr_languages.clone(),
-            ignore,
+            ignore: po
+                .ocr_ignore_zones
+                .iter()
+                .filter(|z| z.is_valid())
+                .filter_map(|z| placed(z.points()))
+                .collect(),
+            rotation: po.ocr_rotation.unwrap_or_default(),
+            areas: po
+                .ocr_zones
+                .iter()
+                .filter(|z| z.is_valid())
+                .filter_map(|z| {
+                    Some(OcrArea {
+                        polygon: placed(z.points())?,
+                        rotation: z.rotation,
+                    })
+                })
+                .collect(),
+            skip_drawings: po
+                .ocr_skip_drawings
+                .unwrap_or(self.options.pdf.ocr_skip_drawings),
         }
     }
 
-    /// Takes the areas OCR ignores where the dewarping took them in the output files; the
-    /// curves are found again, from the images of the pages.
-    fn dewarp_ignored(&self, sources: &mut [PdfSource]) -> Result<()> {
-        if sources.iter().all(|s| s.ocr.ignore.is_empty()) {
+    /// Takes the areas OCR ignores or reads apart where the dewarping took them in the output
+    /// files; the curves are found again, from the images of the pages.
+    fn dewarp_ocr_areas(&self, sources: &mut [PdfSource]) -> Result<()> {
+        let has_areas = |s: &PdfSource| !s.ocr.ignore.is_empty() || !s.ocr.areas.is_empty();
+        if !sources.iter().any(has_areas) {
             return Ok(());
         }
         let accel = Accelerator::cpu();
         let plans = self.plan();
-        for s in sources.iter_mut().filter(|s| !s.ocr.ignore.is_empty()) {
+        for s in sources.iter_mut().filter(|s| has_areas(s)) {
             let Some(plan) = plans.iter().find(|p| p.id == s.page) else {
                 continue;
             };
@@ -2661,7 +2898,14 @@ impl Project {
             }
             let src = self.images[s.page.image].load()?;
             self.check_render(plan.id, &src, &job)?;
-            s.ocr.ignore = output::dewarped_polygons(&accel, &src, &job, &s.ocr.ignore);
+            let mut areas = s.ocr.ignore.clone();
+            areas.extend(s.ocr.areas.iter().map(|a| a.polygon.clone()));
+            let mut areas = output::dewarped_polygons(&accel, &src, &job, &areas);
+            let apart = areas.split_off(s.ocr.ignore.len());
+            s.ocr.ignore = areas;
+            for (area, polygon) in s.ocr.areas.iter_mut().zip(apart) {
+                area.polygon = polygon;
+            }
         }
         Ok(())
     }
@@ -2695,8 +2939,8 @@ impl Project {
             let ocr = TesseractOcr::new(&self.options.pdf.ocr_languages)
                 .context("cannot read the text of the pages")?;
             check_page_languages(&ocr, &mut sources)?;
-            self.dewarp_ignored(&mut sources)
-                .context("cannot place the areas that OCR ignores")?;
+            self.dewarp_ocr_areas(&mut sources)
+                .context("cannot place the areas of OCR")?;
             Some(ocr)
         } else {
             None
@@ -2729,6 +2973,20 @@ impl Project {
                 o.cached,
                 o.failed
             );
+            if o.dropped_words > 0 || o.drawings > 0 {
+                log::info!(
+                    "left out of the text: {} unsure word(s), {} drawing(s)",
+                    o.dropped_words,
+                    o.drawings
+                );
+            }
+            if o.unsure_words > 0 {
+                log::info!(
+                    "{} of the words are in lines read with a confidence under {LIKELY_NOISE} %: \
+                     most are bits of pictures and stains",
+                    o.unsure_words
+                );
+            }
         }
         Ok(report)
     }
@@ -2833,6 +3091,9 @@ pub fn oriented_gray(src: &SourceImage, geom: &ImageGeometry, dpi: f64) -> GrayI
 
 #[cfg(test)]
 mod tests {
+    use scantailor_imageproc::binarize::ThresholdMethod;
+    use scantailor_imageproc::despeckle::DespeckleLevel;
+
     use super::*;
 
     #[test]
@@ -2983,6 +3244,83 @@ mod tests {
         sub: SubPage::Left,
     };
 
+    /// The automatic adjustment is the one found for each page, of the global threshold only; a
+    /// page's own comes first. What an area does not say is as on its page.
+    #[test]
+    fn black_and_white_settings_of_a_page() {
+        let (dir, mut p) = analyzed_spread("bw");
+        let version = p.file_version();
+        assert!(version < 15);
+        let right = PageId {
+            sub: SubPage::Right,
+            ..LEFT
+        };
+        let pages = &mut p.images[0].analysis.as_mut().unwrap().pages;
+        // What the analysis of an older version does not know.
+        (pages[0].light_print, pages[1].light_print) = (Some(40), None);
+        assert_eq!(p.pages_of_unknown_print(), 1);
+        p.options.output.threshold.adjustment = 5;
+        let adjustments = |p: &Project| [LEFT, right].map(|id| p.page_threshold(id).adjustment);
+        assert_eq!(adjustments(&p), [5, 5]);
+        p.options.output.threshold.auto = true;
+        assert_eq!(adjustments(&p), [40, 5]);
+        assert_eq!(p.file_version(), 15);
+        p.options.output.threshold.method = ThresholdMethod::Sauvola;
+        assert_eq!(adjustments(&p), [5, 5]);
+        p.options.output.threshold = ThresholdSettings {
+            auto: true,
+            ..Default::default()
+        };
+        let own = PageOverrides {
+            threshold_adjustment: Some(-10),
+            ..Default::default()
+        };
+        p.set_page_overrides(LEFT, own).unwrap();
+        assert_eq!(adjustments(&p), [-10, 0]);
+
+        p.options.output.threshold.auto = false;
+        assert_eq!(p.file_version(), version);
+        let zone = |threshold_adjustment, despeckle| BwZone {
+            polygon: vec![[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]],
+            threshold_adjustment,
+            despeckle,
+        };
+        let settings = PageOverrides {
+            threshold_adjustment: Some(7),
+            despeckle: Some(Despeckling::Off),
+            bw_zones: vec![
+                zone(Some(30), None),
+                zone(None, Some(Despeckling::Aggressive)),
+                BwZone {
+                    polygon: vec![[1.0, 1.0]],
+                    ..zone(Some(1), None)
+                },
+            ],
+            ..Default::default()
+        };
+        p.set_page_overrides(LEFT, settings.clone()).unwrap();
+        assert_eq!(p.file_version(), 15);
+        let job = |p: &Project, id| p.render_job(&p.plan_for(id).unwrap(), None).unwrap();
+        let left = job(&p, LEFT);
+        assert_eq!((left.binarize.delta, left.despeckle), (7, None));
+        let areas: Vec<_> = left
+            .bw_zones
+            .iter()
+            .map(|z| (z.delta, z.despeckle))
+            .collect();
+        assert_eq!(
+            areas,
+            [(Some(30), None), (None, Some(DespeckleLevel::Aggressive))]
+        );
+        assert_eq!(job(&p, right).despeckle, p.options.output.despeckle);
+        // In the file of the project.
+        let file = dir.join("book.json");
+        p.save(&file).unwrap();
+        let read = Project::load(&file).unwrap();
+        assert_eq!(read.page_overrides(LEFT), settings);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The areas OCR ignores are in the pixels of the output file, from its corner.
     #[test]
     fn ocr_settings_of_a_page() {
@@ -3010,6 +3348,39 @@ mod tests {
         let corner = ocr.ignore[0][1];
         assert!((corner.x - (dx + 10.0) * scale).abs() < 1e-6, "{corner:?}");
         assert!((corner.y - dy * scale).abs() < 1e-6, "{corner:?}");
+        assert!(ocr.rotation.is_none() && ocr.areas.is_empty() && !ocr.skip_drawings);
+        // Text on its side, areas read apart, and the drawings left out in all pages but one.
+        p.options.pdf.ocr_skip_drawings = true;
+        let area = |polygon: Vec<[f64; 2]>, rotation: Orientation| OcrZone { polygon, rotation };
+        let settings = PageOverrides {
+            ocr_rotation: Some(Orientation::Right),
+            ocr_zones: vec![
+                area(vec![[0.0, 0.0]], Orientation::None),
+                area(
+                    vec![[r.x, r.y], [r.x + 10.0, r.y], [r.x, r.y + 20.0]],
+                    Orientation::Left,
+                ),
+            ],
+            ..Default::default()
+        };
+        p.set_page_overrides(LEFT, settings.clone()).unwrap();
+        let turned = p.ocr_settings(&p.plan_for(LEFT).unwrap());
+        assert_eq!(turned.rotation, Orientation::Right);
+        assert_eq!(turned.areas.len(), 1);
+        assert_eq!(turned.areas[0].rotation, Orientation::Left);
+        assert_eq!(turned.areas[0].polygon[1], corner);
+        assert!(turned.skip_drawings);
+        let keeps = PageOverrides {
+            ocr_skip_drawings: Some(false),
+            ..settings
+        };
+        p.set_page_overrides(LEFT, keeps).unwrap();
+        assert!(!p.ocr_settings(&p.plan_for(LEFT).unwrap()).skip_drawings);
+        let right = PageId {
+            sub: SubPage::Right,
+            ..LEFT
+        };
+        assert!(p.ocr_settings(&p.plan_for(right).unwrap()).skip_drawings);
         let empty = PageOverrides {
             ocr_languages: Some(" + ".into()),
             ..Default::default()
@@ -3261,6 +3632,33 @@ mod tests {
     }
 
     #[test]
+    fn stamps_leave_out_the_settings_older_versions_did_not_have() {
+        let (dir, mut p) = analyzed_spread("made-with");
+        let plan = p.plan_for(LEFT).unwrap();
+        let text = |p: &Project| p.output_files().made_with(&plan).unwrap();
+        let old = text(&p);
+        for name in [
+            "auto:",
+            "bw_zones",
+            "filters",
+            "dewarp",
+            "pictures",
+            "palette",
+            "posterize",
+            "morphology",
+        ] {
+            assert!(!old.contains(name), "{name} in {old}");
+        }
+        // The automatic adjustment changes the pages that need one.
+        p.options.output.threshold.auto = true;
+        for (adjustment, same) in [(None, true), (Some(0), true), (Some(40), false)] {
+            p.images[0].analysis.as_mut().unwrap().pages[0].light_print = adjustment;
+            assert_eq!(text(&p) == old, same, "{adjustment:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn input_files_are_known_by_any_of_their_names() {
         let dir = std::env::temp_dir().join(format!("st-inputs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3477,6 +3875,42 @@ mod tests {
         let single = old.images[0].pages.get_mut(&SubPage::Single).unwrap();
         single.ocr_languages = None;
         assert_eq!(old.file_version(), 7);
+        // And with those of version 15.
+        let of_page: [fn(&mut PageOverrides); 5] = [
+            |o| o.ocr_rotation = Some(Orientation::Right),
+            |o| o.ocr_skip_drawings = Some(true),
+            |o| {
+                o.ocr_zones = vec![OcrZone {
+                    polygon: vec![[0.0, 0.0]; 3],
+                    rotation: Orientation::Left,
+                }]
+            },
+            |o| o.despeckle = Some(Despeckling::Off),
+            |o| {
+                o.bw_zones = vec![BwZone {
+                    polygon: vec![[0.0, 0.0]; 3],
+                    threshold_adjustment: Some(10),
+                    despeckle: None,
+                }]
+            },
+        ];
+        for (n, set) in of_page.into_iter().enumerate() {
+            let mut newer = old.clone();
+            set(newer.images[0].pages.get_mut(&SubPage::Single).unwrap());
+            assert_eq!(newer.file_version(), 15, "{n}");
+        }
+        let of_book: [fn(&mut ProcessingOptions); 5] = [
+            |o| o.pdf.ocr_min_confidence = 50,
+            |o| o.pdf.ocr_skip_drawings = true,
+            |o| o.pdf.title = Some("Title".into()),
+            |o| o.pdf.author = Some("Author".into()),
+            |o| o.pdf.language = Some("pt-BR".into()),
+        ];
+        for (n, set) in of_book.into_iter().enumerate() {
+            let mut newer = old.clone();
+            set(&mut newer.options);
+            assert_eq!(newer.file_version(), 15, "{n}");
+        }
         // And with the morphology.
         old.options.output.morphology = Some(0.5);
         assert_eq!(old.file_version(), 11);

@@ -13,7 +13,7 @@ use eframe::egui::{
 };
 use scantailor_core::finereader;
 use scantailor_core::io::{INPUT_EXTENSIONS, collect_inputs, is_supported_input};
-use scantailor_core::pdf::write::SkipCause;
+use scantailor_core::pdf::write::{LIKELY_NOISE, SkipCause};
 use scantailor_core::project::{NewerProjectVersion, PROJECT_VERSION};
 use scantailor_core::{
     AccelMode, Accelerator, BatchReport, Dpi, OutputStatus, PageId, PdfReport, ProcessingOptions,
@@ -2222,6 +2222,23 @@ fn pdf_dialog(ctx: &Context, report: PdfReport, elapsed: Duration) -> Option<Dia
                 o.recognized + o.cached,
                 words = o.words
             ));
+            if o.dropped_words > 0 {
+                ui.label(trn!(
+                    "{n} unsure word left out.",
+                    "{n} unsure words left out.",
+                    o.dropped_words
+                ));
+            }
+            if o.many_unsure() {
+                ui.label(trn!(
+                    "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence \
+                     of {least} leaves it out.",
+                    "{n} words are unsure, mostly bits of pictures and stains: a least confidence \
+                     of {least} leaves them out.",
+                    o.unsure_words,
+                    least = LIKELY_NOISE
+                ));
+            }
             if o.failed > 0 {
                 ui.add_space(6.0);
                 ui.colored_label(

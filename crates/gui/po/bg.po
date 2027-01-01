@@ -501,6 +501,16 @@ msgid_plural "Text read on {n} pages ({words} words)."
 msgstr[0] "Прочетен е текстът на {n} страница (думи: {words})."
 msgstr[1] "Прочетен е текстът на {n} страници (думи: {words})."
 
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] "Пропуснати несигурни думи: {n}."
+msgstr[1] "Пропуснати несигурни думи: {n}."
+
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] "Несигурни думи: {n}, най-често части от изображения и петна. Най-малка сигурност {least} ги пропуска."
+msgstr[1] "Несигурни думи: {n}, най-често части от изображения и петна. Най-малка сигурност {least} ги пропуска."
+
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
 msgstr[0] "Текстът на {n} страница не можа да бъде прочетен:"
@@ -940,6 +950,12 @@ msgstr "Разделителна способност:"
 msgid "Threshold:"
 msgstr "Праг:"
 
+msgid "Thicker on light prints"
+msgstr "По-дебело при блед печат"
+
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr "Всяка страница получава дебелината, при която буквите остават цели: повече при бледо копие, никаква при ясен печат. Зададената на страницата е с предимство. Страниците, анализирани от по-ранна версия, получават дебелината на всички страници."
+
 msgid "Window:"
 msgstr "Прозорец:"
 
@@ -1015,6 +1031,15 @@ msgstr "Текст с възможност за търсене (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Разчита текста на страниците с Tesseract и го поставя в PDF файла, невидим върху изображенията, за да може да се търси и копира. Отнема няколко секунди на страница; разчетеното се запазва за следващия експорт."
 
+msgid "Leave out the drawings"
+msgstr "Пропускане на чертежите"
+
+msgid "Least confidence:"
+msgstr "Най-малка сигурност:"
+
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr "Редовете, в които Tesseract е по-малко сигурен, се пропускат: при 50 – повечето от прочетеното в изображения и петна и почти никакъв текст. При 0 – нито един. Страниците не се четат отново."
+
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr "Записаните страници в реда на книгата. Още незаписаните страници се пропускат."
 
@@ -1032,6 +1057,23 @@ msgstr "Езици:"
 
 msgid "Not installed: {languages}"
 msgstr "Не са инсталирани: {languages}"
+
+msgid "Its text runs (OCR):"
+msgstr "Текстът ѝ върви (OCR):"
+
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr "Как вървят редовете на тази страница, когато не са изправени, например в таблица, отпечатана настрани. OCR чете страницата завъртяна; страницата остава каквато е. За част от страницата начертайте област с Ctrl."
+
+msgid "OCR leaves out its drawings"
+msgstr "OCR пропуска чертежите ѝ"
+
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] "Същите настройки за OCR за избраните ({n})"
+msgstr[1] "Същите настройки за OCR за избраните ({n})"
+
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr "Схеми, растрирани изображения и щриховка, чиито линии и точки биха се прочели като думи, както и линиите на таблици и рамки. Надписите, които със сигурност са думи, остават."
 
 msgid "Choose the languages of the text."
 msgstr "Изберете езиците на текста."
@@ -1372,11 +1414,38 @@ msgstr "Както в ScanTailor: първо вертикалните линии
 msgid "An area OCR does not read"
 msgstr "Област, която OCR не чете"
 
+msgid "Text that runs upwards (OCR)"
+msgstr "Текст, който върви нагоре (OCR)"
+
+msgid "Text that runs downwards (OCR)"
+msgstr "Текст, който върви надолу (OCR)"
+
+msgid "Upright"
+msgstr "Изправен"
+
+msgid "Upwards"
+msgstr "Нагоре"
+
+msgid "Downwards"
+msgstr "Надолу"
+
+msgid "Upside down"
+msgstr "Обърнат наопаки"
+
 msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr "Области, които OCR не чете (лога, ръкопис): {count}"
 
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr "Области, които OCR чете отделно (легнал текст): {count}"
+
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr "Области със собствена дебелина или премахване на петна: {count}"
+
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr "Текстът в тези области не влиза в PDF файла с възможност за търсене; на страницата те остават видими."
+
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
+msgstr "OCR чете тези области отделно, завъртени така, че текстът им да е изправен: редовете вървят по посоката на стрелката. Страницата остава каквато е."
 
 msgid "As the book ({languages})"
 msgstr "Като книгата ({languages})"
@@ -1387,10 +1456,23 @@ msgstr "Езици за OCR:"
 msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
 msgstr "Езиците на текста на тази страница за PDF файла с възможност за търсене, когато не са тези на книгата, например корица на друг език."
 
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] "Същите езици за избраните ({n})"
-msgstr[1] "Същите езици за избраните ({n})"
+msgid "PDF readers show it instead of the name of the file."
+msgstr "PDF четците го показват вместо името на файла."
+
+msgid "Title:"
+msgstr "Заглавие:"
+
+msgid "Author:"
+msgstr "Автор:"
+
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr "За екранни четци и търсене, например pt-BR, en или ja. Без него е първият език на текста с възможност за търсене."
+
+msgid "Language:"
+msgstr "Език:"
+
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr "Това не е език: напишете го като pt-BR, en или ja."
 
 msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
 msgstr "Текстът му изглежда обърнат наопаки, но е твърде малко, за да се завърти изображението заради него: проверете ориентацията."

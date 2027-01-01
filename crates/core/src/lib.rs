@@ -17,6 +17,7 @@ pub mod pdf;
 pub mod preview;
 pub mod project;
 pub mod sample;
+pub mod specks;
 pub mod stages;
 mod tiff_in;
 
@@ -24,14 +25,15 @@ pub use accel::{AccelStats, Accelerator};
 pub use io::{Dpi, InputImage, OutputFormat, OutputImage, SourceImage, TiffCompression};
 pub use params::{
     AccelMode, ColorMode, ContentOptions, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
-    DEPTH_PERCEPTION_RANGE, DeskewOptions, DewarpCurves, DewarpMode, FULL_BOX_SENSITIVITY, HAlign,
-    LayoutDirection, LayoutOptions, LayoutType, Margins, Mode, Orientation, OutputOptions,
-    PictureShape, PictureZoneKind, Posterize, ProcessingOptions, SplitDetection, TextColor,
-    ThresholdSettings, VAlign,
+    DEPTH_PERCEPTION_RANGE, DeskewOptions, Despeckling, DewarpCurves, DewarpMode,
+    FULL_BOX_SENSITIVITY, HAlign, LayoutDirection, LayoutOptions, LayoutType, Margins, Mode,
+    Orientation, OutputOptions, PictureShape, PictureZoneKind, Posterize, ProcessingOptions,
+    SplitDetection, TextColor, ThresholdSettings, VAlign,
 };
+pub use pdf::info::{language_of_text, language_tag};
 pub use pdf::write::{PdfBilevelCompression, PdfImageCompression, PdfOptions, PdfReport, PdfStep};
 pub use project::{
-    AspectOutlier, BatchError, BatchReport, ImageAnalysis, ImageOverrides, InkOutside,
+    AspectOutlier, BatchError, BatchReport, BwZone, ImageAnalysis, ImageOverrides, InkOutside,
     OrientationSource, OutputFiles, OutputRecord, OutputStatus, PageAnalysis, PageId,
     PageOverrides, PagePlan, PipelineStage, Project, ProjectImage, SkewInfo, aspect_outliers,
 };

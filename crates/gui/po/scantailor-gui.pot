@@ -708,6 +708,18 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: app.rs
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] ""
+msgstr[1] ""
+
+#: app.rs
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
 msgstr[0] ""
@@ -1314,6 +1326,30 @@ msgid "An area OCR does not read"
 msgstr ""
 
 #: panels.rs
+msgid "Text that runs upwards (OCR)"
+msgstr ""
+
+#: panels.rs
+msgid "Text that runs downwards (OCR)"
+msgstr ""
+
+#: panels.rs
+msgid "Upright"
+msgstr ""
+
+#: panels.rs
+msgid "Upwards"
+msgstr ""
+
+#: panels.rs
+msgid "Downwards"
+msgstr ""
+
+#: panels.rs
+msgid "Upside down"
+msgstr ""
+
+#: panels.rs
 msgid "Free shape"
 msgstr ""
 
@@ -1394,6 +1430,10 @@ msgid "Thickness:"
 msgstr ""
 
 #: panels.rs
+msgid "Despeckle:"
+msgstr ""
+
+#: panels.rs
 msgid "Even out the illumination"
 msgstr ""
 
@@ -1462,6 +1502,14 @@ msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr ""
 
 #: panels.rs
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr ""
+
+#: panels.rs
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr ""
+
+#: panels.rs
 msgid "Ctrl+drag adds:"
 msgstr ""
 
@@ -1471,6 +1519,10 @@ msgstr ""
 
 #: panels.rs
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
+msgstr ""
+
+#: panels.rs
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
 msgstr ""
 
 #: panels.rs
@@ -1514,6 +1566,14 @@ msgid "Threshold:"
 msgstr ""
 
 #: panels.rs
+msgid "Thicker on light prints"
+msgstr ""
+
+#: panels.rs
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr ""
+
+#: panels.rs
 msgid "Window:"
 msgstr ""
 
@@ -1527,10 +1587,6 @@ msgstr ""
 
 #: panels.rs
 msgid "Window {window} px, coefficient {coef}"
-msgstr ""
-
-#: panels.rs
-msgid "Despeckle:"
 msgstr ""
 
 #: panels.rs
@@ -1678,6 +1734,18 @@ msgid "Read the text of the pages with Tesseract and put it in the PDF, invisibl
 msgstr ""
 
 #: panels.rs
+msgid "Leave out the drawings"
+msgstr ""
+
+#: panels.rs
+msgid "Least confidence:"
+msgstr ""
+
+#: panels.rs
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr ""
+
+#: panels.rs
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr ""
 
@@ -1698,6 +1766,28 @@ msgid "Not installed: {languages}"
 msgstr ""
 
 #: panels.rs
+msgid "Its text runs (OCR):"
+msgstr ""
+
+#: panels.rs
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr ""
+
+#: panels.rs
+msgid "OCR leaves out its drawings"
+msgstr ""
+
+#: panels.rs
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: panels.rs
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr ""
+
+#: panels.rs
 msgid "As the book ({languages})"
 msgstr ""
 
@@ -1710,10 +1800,28 @@ msgid "The languages of the text of this page, for the searchable PDF, where the
 msgstr ""
 
 #: panels.rs
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] ""
-msgstr[1] ""
+msgid "PDF readers show it instead of the name of the file."
+msgstr ""
+
+#: panels.rs
+msgid "Title:"
+msgstr ""
+
+#: panels.rs
+msgid "Author:"
+msgstr ""
+
+#: panels.rs
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr ""
+
+#: panels.rs
+msgid "Language:"
+msgstr ""
+
+#: panels.rs
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr ""
 
 #: panels.rs
 msgid "Languages:"

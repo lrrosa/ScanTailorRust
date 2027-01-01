@@ -143,6 +143,10 @@ pub enum ZoneTool {
     Text,
     /// An area whose text OCR does not read (an OCR ignore zone).
     OcrIgnore,
+    /// An area whose text OCR reads on its side, its lines going up (an OCR zone).
+    OcrUp,
+    /// An area whose text OCR reads on its side, its lines going down.
+    OcrDown,
 }
 
 /// The list of a page that a zone is in ([`PageOverrides`]).
@@ -151,6 +155,8 @@ pub enum ZoneList {
     Fill,
     Picture,
     OcrIgnore,
+    Ocr,
+    BlackWhite,
 }
 
 /// The settings of a project that undo and redo bring back: the options, and those of every
@@ -433,6 +439,14 @@ impl Doc {
     #[cfg(test)]
     pub fn skip_frames(&mut self, n: u64) {
         self.frame += n;
+    }
+
+    /// The next edit goes in the step of undo of the last one, as long after it as it is: what is
+    /// typed in a field is undone together.
+    pub fn keep_editing(&mut self) {
+        if self.edited.is_some() {
+            self.edited = Some(self.frame);
+        }
     }
 
     /// Later edits are a step of undo of their own, even in the next frame.

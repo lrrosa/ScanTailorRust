@@ -11,17 +11,17 @@ use scantailor_core::imageproc::dewarp::geom::V2;
 use scantailor_core::imageproc::dewarp::model::Curve;
 use scantailor_core::imageproc::dewarp::surface::{CylindricalSurfaceDewarper, State};
 use scantailor_core::imageproc::{Affine2, PointF, RectF};
-use scantailor_core::project::{FillZone, OcrIgnoreZone, PictureZone};
+use scantailor_core::project::{FillZone, OcrIgnoreZone, OcrZone, PictureZone};
 use scantailor_core::stages::dewarp::Dewarping;
 use scantailor_core::{
-    CutLine, DewarpCurves, DewarpMode, OutputImage, PageId, PageOverrides, PictureZoneKind,
-    SplitLayout,
+    CutLine, DewarpCurves, DewarpMode, Orientation, OutputImage, PageId, PageOverrides,
+    PictureZoneKind, SplitLayout,
 };
 
 use crate::doc::{Doc, ZoneList, ZoneTool};
 use crate::i18n::{self, tr};
 use crate::scene::{
-    self, CONTENT, CURVE, FILL_ZONE, OCR_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE,
+    self, BW_ZONE, CONTENT, CURVE, FILL_ZONE, OCR_ZONE, PICTURE_ZONE, SPLIT, Scene, TEXT_ZONE,
 };
 use crate::stage::Stage;
 use crate::view::{Xf, paint_hatch};
@@ -787,41 +787,105 @@ fn distance_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     (a + ab * t - p).length()
 }
 
-/// The color a zone is drawn in.
-fn zone_color(tool: ZoneTool) -> Color32 {
-    match tool {
-        ZoneTool::Fill => FILL_ZONE,
-        ZoneTool::Picture => PICTURE_ZONE,
-        ZoneTool::Text => TEXT_ZONE,
-        ZoneTool::OcrIgnore => OCR_ZONE,
+/// How a zone is drawn: the color of its outline, and what is in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    color: Color32,
+    inside: Inside,
+}
+
+/// What is drawn in a zone. The page still shows under it, as the output does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Inside {
+    Nothing,
+    /// Lines across it: OCR does not read it.
+    Hatching,
+    /// An arrow that goes as its lines of text do, which this turn makes upright for OCR.
+    Arrow(Orientation),
+}
+
+impl Look {
+    const fn plain(color: Color32) -> Self {
+        Self {
+            color,
+            inside: Inside::Nothing,
+        }
+    }
+
+    const NOT_READ: Self = Self {
+        color: OCR_ZONE,
+        inside: Inside::Hatching,
+    };
+
+    const fn read(rotation: Orientation) -> Self {
+        Self {
+            color: OCR_ZONE,
+            inside: Inside::Arrow(rotation),
+        }
+    }
+
+    /// That of the zones `tool` draws.
+    fn of_tool(tool: ZoneTool) -> Self {
+        match tool {
+            ZoneTool::Fill => Self::plain(FILL_ZONE),
+            ZoneTool::Picture => Self::plain(PICTURE_ZONE),
+            ZoneTool::Text => Self::plain(TEXT_ZONE),
+            ZoneTool::OcrIgnore => Self::NOT_READ,
+            ZoneTool::OcrUp => Self::read(Orientation::Right),
+            ZoneTool::OcrDown => Self::read(Orientation::Left),
+        }
     }
 }
 
-/// The outline of a zone, over lines across it if OCR does not read it: the page still shows
-/// under them, as the output does.
-fn paint_zone(painter: &egui::Painter, pts: Vec<Pos2>, color: Color32, hatched: bool) {
-    if hatched {
-        let lines = Stroke::new(1.0, color.gamma_multiply(0.45));
-        paint_hatch(painter, &pts, painter.clip_rect(), 9.0, lines);
+/// The outline of a zone, over what is in it.
+fn paint_zone(painter: &egui::Painter, pts: Vec<Pos2>, look: Look) {
+    let color = look.color;
+    match look.inside {
+        Inside::Nothing => {}
+        Inside::Hatching => {
+            let lines = Stroke::new(1.0, color.gamma_multiply(0.45));
+            paint_hatch(painter, &pts, painter.clip_rect(), 9.0, lines);
+        }
+        Inside::Arrow(rotation) => {
+            let area = Rect::from_points(&pts);
+            let (along, side) = match rotation {
+                Orientation::None => (vec2(1.0, 0.0), area.width()),
+                Orientation::Right => (vec2(0.0, -1.0), area.height()),
+                Orientation::UpsideDown => (vec2(-1.0, 0.0), area.width()),
+                Orientation::Left => (vec2(0.0, 1.0), area.height()),
+            };
+            let arrow = along * (side * 0.6).min(80.0);
+            painter.arrow(area.center() - arrow / 2.0, arrow, Stroke::new(2.0, color));
+        }
     }
     painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, color)));
 }
 
-/// The zones of a page: the list each is in, its place there, its corners and its color.
-fn zones_of(o: &PageOverrides) -> Vec<(ZoneList, usize, Vec<[f64; 2]>, Color32)> {
+/// The zones of a page: the list each is in, its place there, its corners and its look.
+fn zones_of(o: &PageOverrides) -> Vec<(ZoneList, usize, Vec<[f64; 2]>, Look)> {
     let fill = o.fill_zones.iter().enumerate();
     let pictures = o.picture_zones.iter().enumerate();
     let ignored = o.ocr_ignore_zones.iter().enumerate();
-    fill.map(|(n, z)| (ZoneList::Fill, n, z.polygon.clone(), FILL_ZONE))
-        .chain(pictures.map(|(n, z)| {
-            let color = match z.kind {
-                PictureZoneKind::Picture => PICTURE_ZONE,
-                PictureZoneKind::Text => TEXT_ZONE,
-            };
-            (ZoneList::Picture, n, z.polygon.clone(), color)
-        }))
-        .chain(ignored.map(|(n, z)| (ZoneList::OcrIgnore, n, z.polygon.clone(), OCR_ZONE)))
-        .collect()
+    let read = o.ocr_zones.iter().enumerate();
+    let bw = o.bw_zones.iter().enumerate();
+    fill.map(|(n, z)| {
+        let look = Look::plain(FILL_ZONE);
+        (ZoneList::Fill, n, z.polygon.clone(), look)
+    })
+    .chain(pictures.map(|(n, z)| {
+        let look = Look::plain(match z.kind {
+            PictureZoneKind::Picture => PICTURE_ZONE,
+            PictureZoneKind::Text => TEXT_ZONE,
+        });
+        (ZoneList::Picture, n, z.polygon.clone(), look)
+    }))
+    .chain(ignored.map(|(n, z)| (ZoneList::OcrIgnore, n, z.polygon.clone(), Look::NOT_READ)))
+    .chain(read.map(|(n, z)| (ZoneList::Ocr, n, z.polygon.clone(), Look::read(z.rotation))))
+    .chain(bw.map(|(n, z)| {
+        let look = Look::plain(BW_ZONE);
+        (ZoneList::BlackWhite, n, z.polygon.clone(), look)
+    }))
+    .collect()
 }
 
 /// Adds a zone of what `tool` draws.
@@ -838,6 +902,13 @@ fn add_zone(o: &mut PageOverrides, tool: ZoneTool, polygon: Vec<[f64; 2]>) {
         ZoneTool::Picture => o.picture_zones.push(picture(PictureZoneKind::Picture)),
         ZoneTool::Text => o.picture_zones.push(picture(PictureZoneKind::Text)),
         ZoneTool::OcrIgnore => o.ocr_ignore_zones.push(OcrIgnoreZone { polygon }),
+        ZoneTool::OcrUp | ZoneTool::OcrDown => o.ocr_zones.push(OcrZone {
+            polygon,
+            rotation: match tool {
+                ZoneTool::OcrDown => Orientation::Left,
+                _ => Orientation::Right,
+            },
+        }),
     }
 }
 
@@ -851,6 +922,8 @@ fn remove_zone(o: &mut PageOverrides, list: ZoneList, n: usize) {
         ZoneList::Fill => remove(&mut o.fill_zones, n),
         ZoneList::Picture => remove(&mut o.picture_zones, n),
         ZoneList::OcrIgnore => remove(&mut o.ocr_ignore_zones, n),
+        ZoneList::Ocr => remove(&mut o.ocr_zones, n),
+        ZoneList::BlackWhite => remove(&mut o.bw_zones, n),
     }
 }
 
@@ -860,6 +933,8 @@ fn polygon_mut(o: &mut PageOverrides, list: ZoneList, n: usize) -> Option<&mut V
         ZoneList::Fill => o.fill_zones.get_mut(n).map(|z| &mut z.polygon),
         ZoneList::Picture => o.picture_zones.get_mut(n).map(|z| &mut z.polygon),
         ZoneList::OcrIgnore => o.ocr_ignore_zones.get_mut(n).map(|z| &mut z.polygon),
+        ZoneList::Ocr => o.ocr_zones.get_mut(n).map(|z| &mut z.polygon),
+        ZoneList::BlackWhite => o.bw_zones.get_mut(n).map(|z| &mut z.polygon),
     }
 }
 
@@ -920,12 +995,12 @@ impl ZoneMap {
     }
 }
 
-/// The zones of the current page (filled, pictures, not read by OCR), as polygons, where they
-/// take effect ([`ZoneMap`]): drawn, removed with a right click; their corners shown near the
-/// pointer, dragged, removed with a right click, and added with Ctrl and a click on a side. A
-/// new zone (of the kind of `doc.zone_tool`) is a rectangle dragged with Ctrl held, or a polygon
-/// of corners clicked with Ctrl held, closed by a click on its first corner or Enter (Esc drops
-/// it).
+/// The zones of the current page (filled, pictures, not read by OCR or read on their side, in a
+/// black and white of their own), as polygons, where they take effect ([`ZoneMap`]): drawn,
+/// removed with a right click; their corners shown near the pointer, dragged, removed with a
+/// right click, and added with Ctrl and a click on a side. A new zone (of the kind of
+/// `doc.zone_tool`) is a rectangle dragged with Ctrl held, or a polygon of corners clicked with
+/// Ctrl held, closed by a click on its first corner or Enter (Esc drops it).
 fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf, viewport: Rect) {
     let id = doc.current;
     let Some(plan) = doc.plan(id) else { return };
@@ -961,9 +1036,8 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf
     // The fill color of a zone picked from the page: the next click.
     if let Some((page, n)) = doc.live.eyedropper {
         if page == id {
-            for (list, _, polygon, color) in &all {
-                let hatched = *list == ZoneList::OcrIgnore;
-                paint_zone(painter, outline(polygon), *color, hatched);
+            for (.., polygon, look) in &all {
+                paint_zone(painter, outline(polygon), *look);
             }
             // The color is that of the page shown, wherever the dewarping took it from.
             pick_fill_color(ui, doc, n, painter, xf.rect(&sheet), viewport);
@@ -984,10 +1058,10 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf
     let mut changed: Option<(ZoneList, usize, Vec<[f64; 2]>)> = None;
     let mut drag = None;
     let mut released = false;
-    for (list, n, polygon, color) in &all {
-        let (list, n, color) = (*list, *n, *color);
+    for (list, n, polygon, look) in &all {
+        let (list, n, color) = (*list, *n, look.color);
         let pts = outline(polygon);
-        paint_zone(painter, pts.clone(), color, list == ZoneList::OcrIgnore);
+        paint_zone(painter, pts.clone(), *look);
         let bounds = Rect::from_points(&pts);
         let shown = bounds.intersect(viewport);
         if !shown.is_positive() {
@@ -1130,13 +1204,13 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf
         pts.extend(hover.filter(|p| viewport.contains(*p)));
         painter.add(egui::Shape::line(
             pts.clone(),
-            Stroke::new(1.5, zone_color(tool)),
+            Stroke::new(1.5, Look::of_tool(tool).color),
         ));
         painter.circle(
             pts[0],
             5.0,
             Color32::WHITE,
-            Stroke::new(1.5, zone_color(tool)),
+            Stroke::new(1.5, Look::of_tool(tool).color),
         );
     }
     if let Some(corners) = closed {
@@ -1189,8 +1263,7 @@ fn zones(ui: &Ui, doc: &mut Doc, painter: &egui::Painter, scene: &Scene, xf: &Xf
             r.right_bottom(),
             r.left_bottom(),
         ];
-        let hatched = tool == ZoneTool::OcrIgnore;
-        paint_zone(painter, corners, zone_color(tool), hatched);
+        paint_zone(painter, corners, Look::of_tool(tool));
         if released || !down {
             doc.live.fill = None;
             // A rectangle on the page as it is shown.
@@ -1214,13 +1287,63 @@ mod tests {
     use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput};
     use scantailor_core::io::{OutputImage, TiffCompression, save_image};
     use scantailor_core::{
-        Accelerator, Dpi, OutputFormat, OutputStatus, ProcessingOptions, Project, sample,
+        Accelerator, BwZone, Dpi, OutputFormat, OutputStatus, ProcessingOptions, Project, sample,
     };
 
     use super::*;
     use crate::doc::Pick;
     use crate::view::{FIT_MARGIN, outlines_in, texts_in};
     use crate::worker::{BatchPages, Phase};
+
+    /// The zones of every list are told apart, changed and removed in it.
+    #[test]
+    fn zones_of_every_list() {
+        let polygon = vec![[10.0, 10.0], [90.0, 10.0], [90.0, 40.0]];
+        let mut o = PageOverrides::default();
+        for tool in [
+            ZoneTool::Fill,
+            ZoneTool::Picture,
+            ZoneTool::Text,
+            ZoneTool::OcrIgnore,
+            ZoneTool::OcrUp,
+            ZoneTool::OcrDown,
+        ] {
+            add_zone(&mut o, tool, polygon.clone());
+            let drawn = zones_of(&o).iter().any(|z| z.3 == Look::of_tool(tool));
+            assert!(drawn, "{tool:?}");
+        }
+        let turns: Vec<_> = o.ocr_zones.iter().map(|z| z.rotation).collect();
+        assert_eq!(turns, [Orientation::Right, Orientation::Left]);
+        o.bw_zones.push(BwZone {
+            polygon,
+            threshold_adjustment: Some(60),
+            despeckle: None,
+        });
+        let zones = zones_of(&o);
+        let colors: Vec<Color32> = zones.iter().map(|z| z.3.color).collect();
+        assert_eq!(
+            colors,
+            [
+                FILL_ZONE,
+                PICTURE_ZONE,
+                TEXT_ZONE,
+                OCR_ZONE,
+                OCR_ZONE,
+                OCR_ZONE,
+                BW_ZONE
+            ]
+        );
+        for (i, (list, n, ..)) in zones.iter().enumerate() {
+            polygon_mut(&mut o, *list, *n).unwrap()[0] = [i as f64, 0.0];
+        }
+        for (i, (.., corners, _)) in zones_of(&o).iter().enumerate() {
+            assert_eq!(corners[0], [i as f64, 0.0]);
+        }
+        for (list, n, ..) in zones.iter().rev() {
+            remove_zone(&mut o, *list, *n);
+        }
+        assert_eq!(o, PageOverrides::default());
+    }
 
     /// A project with one analyzed spread, shown in a headless egui context.
     struct Fixture {

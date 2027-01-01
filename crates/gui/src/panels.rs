@@ -5,11 +5,11 @@ use eframe::egui::{
     self, Color32, ComboBox, DragValue, Grid, RichText, Slider, SliderClamping, Ui,
 };
 use scantailor_core::{
-    ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, DewarpMode, Dpi, Filter, FilterSetting,
-    HAlign, LayoutDirection, LayoutType, Margins, Mode, Orientation, OrientationSource,
-    OutputFormat, OutputStatus, PageId, PageOverrides, PdfBilevelCompression, PdfImageCompression,
-    PdfOptions, PictureShape, Posterize, SplitDetection, SplitLayout, TextColor, ThresholdMethod,
-    TiffCompression, VAlign,
+    ColorMode, DEPTH_PERCEPTION_RANGE, DespeckleLevel, Despeckling, DewarpMode, Dpi, Filter,
+    FilterSetting, HAlign, LayoutDirection, LayoutType, Margins, Mode, Orientation,
+    OrientationSource, OutputFormat, OutputStatus, PageId, PageOverrides, PdfBilevelCompression,
+    PdfImageCompression, PdfOptions, PictureShape, Posterize, SplitDetection, SplitLayout,
+    TextColor, ThresholdMethod, TiffCompression, VAlign, language_of_text, language_tag,
 };
 
 use std::ops::RangeInclusive;
@@ -458,6 +458,17 @@ fn level_name(l: Option<DespeckleLevel>) -> &'static str {
     }
 }
 
+/// A list of the levels of despeckling.
+fn level_combo(ui: &mut Ui, id: &str, level: &mut Option<DespeckleLevel>) {
+    ComboBox::from_id_salt(id)
+        .selected_text(level_name(*level))
+        .show_ui(ui, |ui| {
+            for l in LEVELS {
+                ui.selectable_value(level, l, level_name(l));
+            }
+        });
+}
+
 fn dewarp_name(m: DewarpMode) -> &'static str {
     match m {
         DewarpMode::Off => tr!("Off"),
@@ -893,6 +904,18 @@ fn zone_tool_name(t: ZoneTool) -> &'static str {
         ZoneTool::Picture => tr!("A picture"),
         ZoneTool::Text => tr!("An area of text"),
         ZoneTool::OcrIgnore => tr!("An area OCR does not read"),
+        ZoneTool::OcrUp => tr!("Text that runs upwards (OCR)"),
+        ZoneTool::OcrDown => tr!("Text that runs downwards (OCR)"),
+    }
+}
+
+/// How the lines of text of a page run on it, by the turn that makes them upright.
+fn text_direction_name(o: Orientation) -> &'static str {
+    match o {
+        Orientation::None => tr!("Upright"),
+        Orientation::Right => tr!("Upwards"),
+        Orientation::Left => tr!("Downwards"),
+        Orientation::UpsideDown => tr!("Upside down"),
     }
 }
 
@@ -1079,18 +1102,29 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             o.color_mode = (color != oo.color_mode).then_some(color)
         });
     }
-    let mut thickness = po.threshold_adjustment.unwrap_or(oo.threshold.adjustment);
+    let automatic = doc.project.automatic_adjustment(id);
+    let mut thickness = po.threshold_adjustment.unwrap_or(automatic);
     // Of the text, in black and white on mixed pages too.
     ui.add_enabled_ui(color != ColorMode::ColorGrayscale, |ui| {
         ui.horizontal(|ui| {
             ui.label(tr!("Thickness:"));
-            ui.add(slider(&mut thickness, -50..=50));
+            ui.add(slider(&mut thickness, -60..=60));
         });
     });
-    if thickness != po.threshold_adjustment.unwrap_or(oo.threshold.adjustment) {
-        doc.update_page(id, |o| {
-            o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness)
+    let own_thickness = (thickness != automatic).then_some(thickness);
+    if thickness != po.threshold_adjustment.unwrap_or(automatic) {
+        doc.update_page(id, |o| o.threshold_adjustment = own_thickness);
+    }
+    let mut despeckle = po.despeckle.map_or(oo.despeckle, Despeckling::level);
+    ui.add_enabled_ui(color != ColorMode::ColorGrayscale, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tr!("Despeckle:"));
+            level_combo(ui, "page despeckle", &mut despeckle);
         });
+    });
+    let own_despeckle = (despeckle != oo.despeckle).then(|| despeckle.into());
+    if despeckle != po.despeckle.map_or(oo.despeckle, Despeckling::level) {
+        doc.update_page(id, |o| o.despeckle = own_despeckle);
     }
     // Evened out illumination of a color or grayscale page, as all pages have it (which needs
     // their white margins) or not: off for a cover or a photograph.
@@ -1158,7 +1192,12 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     if all {
         doc.set_options(|o| {
             o.output.color_mode = color;
-            o.output.threshold.adjustment = thickness;
+            // Without one set on the page, all keep what they get: theirs, if it is automatic.
+            if let Some(thickness) = own_thickness {
+                o.output.threshold.adjustment = thickness;
+                o.output.threshold.auto = false;
+            }
+            o.output.despeckle = despeckle;
             o.output.normalize_illumination = even;
             o.output.white_margins |= even;
             o.output.dewarping = dewarp;
@@ -1166,6 +1205,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         doc.update_all_pages(|o| {
             o.color_mode = None;
             o.threshold_adjustment = None;
+            o.despeckle = None;
             o.normalize_illumination = None;
             o.dewarping = None;
         });
@@ -1173,7 +1213,8 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     for p in selected {
         doc.update_page(p, |o| {
             o.color_mode = (color != oo.color_mode).then_some(color);
-            o.threshold_adjustment = (thickness != oo.threshold.adjustment).then_some(thickness);
+            o.threshold_adjustment = own_thickness;
+            o.despeckle = own_despeckle;
             o.normalize_illumination = (even != even_all).then_some(even);
             o.dewarping = (dewarp != oo.dewarping).then_some(dewarp);
         });
@@ -1220,6 +1261,18 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         "Areas OCR does not read (logos, handwriting): {count}",
         count = po.ocr_ignore_zones.len()
     ));
+    if !po.ocr_zones.is_empty() {
+        ui.label(tr!(
+            "Areas OCR reads apart (text on its side): {count}",
+            count = po.ocr_zones.len()
+        ));
+    }
+    if !po.bw_zones.is_empty() {
+        ui.label(tr!(
+            "Areas with a thickness or despeckling of their own: {count}",
+            count = po.bw_zones.len()
+        ));
+    }
     ui.horizontal(|ui| {
         ui.label(tr!("Ctrl+drag adds:"));
         let tool = &mut doc.zone_tool;
@@ -1231,6 +1284,8 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                     ZoneTool::Picture,
                     ZoneTool::Text,
                     ZoneTool::OcrIgnore,
+                    ZoneTool::OcrUp,
+                    ZoneTool::OcrDown,
                 ] {
                     ui.selectable_value(tool, t, zone_tool_name(t));
                 }
@@ -1241,11 +1296,20 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                  gray, an area of text is written in black and white, whatever is found there."
             ));
     });
-    if doc.zone_tool == ZoneTool::OcrIgnore {
-        ui.small(tr!(
-            "The text of these areas is left out of the searchable PDF; the page still shows \
-             them."
-        ));
+    match doc.zone_tool {
+        ZoneTool::OcrIgnore => {
+            ui.small(tr!(
+                "The text of these areas is left out of the searchable PDF; the page still \
+                 shows them."
+            ));
+        }
+        ZoneTool::OcrUp | ZoneTool::OcrDown => {
+            ui.small(tr!(
+                "OCR reads these areas apart, turned so that their text is upright: the lines \
+                 of text run as the arrow does. The page stays as it is."
+            ));
+        }
+        ZoneTool::Fill | ZoneTool::Picture | ZoneTool::Text => {}
     }
     ui.small(tr!(
         "Hold Ctrl and drag on the page to add a rectangle, or click its corners to add a \
@@ -1257,12 +1321,16 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
     ));
     let any = !po.fill_zones.is_empty()
         || !po.picture_zones.is_empty()
-        || !po.ocr_ignore_zones.is_empty();
+        || !po.ocr_ignore_zones.is_empty()
+        || !po.ocr_zones.is_empty()
+        || !po.bw_zones.is_empty();
     if any && ui.button(tr!("Remove the areas of this page")).clicked() {
         doc.update_page(id, |o| {
             o.fill_zones.clear();
             o.picture_zones.clear();
             o.ocr_ignore_zones.clear();
+            o.ocr_zones.clear();
+            o.bw_zones.clear();
         });
     }
     if matches!(color, ColorMode::Mixed | ColorMode::Auto) {
@@ -1294,7 +1362,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         }
     }
     ui.add_space(6.0);
-    page_ocr_languages(ui, doc);
+    page_ocr(ui, doc);
 
     section(ui, tr!("All pages"));
     let mut o = oo.clone();
@@ -1329,6 +1397,17 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
                     ui.selectable_value(&mut o.threshold.method, m, method_name(m));
                 }
             });
+        ui.end_row();
+        ui.label("");
+        ui.add_enabled(
+            o.threshold.method == ThresholdMethod::Otsu,
+            egui::Checkbox::new(&mut o.threshold.auto, tr!("Thicker on light prints")),
+        )
+        .on_hover_text(tr!(
+            "Each page gets the thickness that keeps its letters whole: more on a light copy, \
+             none on a clear print. One set on the page comes first. Pages analyzed by an \
+             earlier version get the thickness of all pages."
+        ));
         ui.end_row();
         let local = o.threshold.method.uses_window();
         ui.label(tr!("Window:"));
@@ -1365,13 +1444,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         }
         ui.end_row();
         ui.label(tr!("Despeckle:"));
-        ComboBox::from_id_salt("despeckle")
-            .selected_text(level_name(o.despeckle))
-            .show_ui(ui, |ui| {
-                for l in LEVELS {
-                    ui.selectable_value(&mut o.despeckle, l, level_name(l));
-                }
-            });
+        level_combo(ui, "despeckle", &mut o.despeckle);
         ui.end_row();
         ui.label(tr!("Morphology:"));
         ui.horizontal(|ui| {
@@ -1607,6 +1680,7 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
             ui.add(slider(&mut pdf.jpeg_quality, 10..=100));
         });
     });
+    pdf_about(ui, doc, &mut pdf);
     let was_on = pdf.ocr;
     ui.checkbox(&mut pdf.ocr, tr!("Searchable text (OCR)"))
         .on_hover_text(tr!(
@@ -1616,6 +1690,18 @@ fn output(ui: &mut Ui, doc: &mut Doc) -> Option<Action> {
         ));
     if pdf.ocr {
         ocr_languages(ui, &mut pdf, !was_on);
+        ui.checkbox(&mut pdf.ocr_skip_drawings, tr!("Leave out the drawings"))
+            .on_hover_text(drawings_tip());
+        ui.horizontal(|ui| {
+            ui.label(tr!("Least confidence:"));
+            ui.add(slider(&mut pdf.ocr_min_confidence, 0..=100).suffix(" %"));
+        })
+        .response
+        .on_hover_text(tr!(
+            "Lines of text that Tesseract is less sure of are left out: at 50, most of what it \
+             reads in pictures and stains, and hardly any text. At 0 none is. The pages are not \
+             read again."
+        ));
     }
     if pdf != doc.project.options.pdf {
         doc.set_options(|o| o.pdf = pdf);
@@ -1726,9 +1812,82 @@ fn language_names(text: &str) -> Vec<String> {
     names.into_iter().map(String::from).collect()
 }
 
+/// How OCR reads the current page, where it is not as the book: its languages, how its text runs,
+/// and its drawings; given to the other selected pages.
+fn page_ocr(ui: &mut Ui, doc: &mut Doc) {
+    let id = doc.current;
+    page_ocr_languages(ui, doc);
+    let po = doc.project.page_overrides(id);
+    let mut direction = po.ocr_rotation.unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.label(tr!("Its text runs (OCR):"));
+        ComboBox::from_id_salt("page text direction")
+            .selected_text(text_direction_name(direction))
+            .show_ui(ui, |ui| {
+                for o in [
+                    Orientation::None,
+                    Orientation::Right,
+                    Orientation::Left,
+                    Orientation::UpsideDown,
+                ] {
+                    ui.selectable_value(&mut direction, o, text_direction_name(o));
+                }
+            })
+            .response
+            .on_hover_text(tr!(
+                "How the lines of text of this page run, when they are not upright, as in a \
+                 table printed on its side. OCR reads the page turned; the page stays as it is. \
+                 For a part of a page, draw an area with Ctrl."
+            ));
+    });
+    if direction != po.ocr_rotation.unwrap_or_default() {
+        doc.update_page(id, |o| {
+            o.ocr_rotation = (!direction.is_none()).then_some(direction);
+        });
+    }
+    let as_book = doc.project.options.pdf.ocr_skip_drawings;
+    let mut skip = po.ocr_skip_drawings.unwrap_or(as_book);
+    if ui
+        .checkbox(&mut skip, tr!("OCR leaves out its drawings"))
+        .on_hover_text(drawings_tip())
+        .changed()
+    {
+        doc.update_page(id, |o| {
+            o.ocr_skip_drawings = (skip != as_book).then_some(skip);
+        });
+    }
+    let others = selected_others(doc, Stage::Output);
+    if !others.is_empty()
+        && ui
+            .button(trn!(
+                "Same OCR settings on {n} selected page",
+                "Same OCR settings on {n} selected pages",
+                others.len()
+            ))
+            .clicked()
+    {
+        let own = doc.project.page_overrides(id);
+        for p in others {
+            doc.update_page(p, |o| {
+                o.ocr_languages = own.ocr_languages.clone();
+                o.ocr_rotation = own.ocr_rotation;
+                o.ocr_skip_drawings = own.ocr_skip_drawings;
+            });
+        }
+    }
+}
+
+/// What leaving out the drawings does, for its tooltips.
+fn drawings_tip() -> &'static str {
+    tr!(
+        "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, \
+         and the rules of tables and frames. Their labels that are surely words stay."
+    )
+}
+
 /// The languages of the text of the current page for OCR, where they are not those of the book:
-/// chosen as those are, and given to the other selected pages. With none chosen, the page is
-/// read in the languages of the book again: it has no empty list.
+/// chosen as those are. With none chosen, the page is read in the languages of the book again: it
+/// has no empty list.
 fn page_ocr_languages(ui: &mut Ui, doc: &mut Doc) {
     let id = doc.current;
     let own = doc.project.page_overrides(id).ocr_languages;
@@ -1784,23 +1943,83 @@ fn page_ocr_languages(ui: &mut Ui, doc: &mut Doc) {
     {
         missing_languages(ui, &chosen, installed);
     }
-    let languages = (!chosen.is_empty()).then(|| chosen.join("+"));
     if chosen != before {
-        doc.update_page(id, |o| o.ocr_languages = languages.clone());
+        let languages = (!chosen.is_empty()).then(|| chosen.join("+"));
+        doc.update_page(id, |o| o.ocr_languages = languages);
     }
-    let others = selected_others(doc, Stage::Output);
-    if !others.is_empty()
-        && ui
-            .button(trn!(
-                "Same languages on {n} selected page",
-                "Same languages on {n} selected pages",
-                others.len()
-            ))
-            .clicked()
-    {
-        for p in others {
-            doc.update_page(p, |o| o.ocr_languages = languages.clone());
+}
+
+/// A text among the options of the PDF, in a row of a grid: `value` is what `taken` makes of it,
+/// while it is typed too. What is typed until the field is left is one step of undo. Returns the
+/// text while it is being typed.
+fn pdf_text(
+    ui: &mut Ui,
+    doc: &mut Doc,
+    label: &str,
+    (key, hint, tip): (&str, &str, &str),
+    value: &mut Option<String>,
+    taken: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    ui.label(label);
+    let id = egui::Id::unique(("pdf text", key));
+    let typed: Option<String> = ui.data(|d| d.get_temp(id));
+    let typing = typed.is_some();
+    if typing {
+        doc.keep_editing();
+    }
+    let mut text = typed.or_else(|| value.clone()).unwrap_or_default();
+    let field = egui::TextEdit::singleline(&mut text)
+        .hint_text(hint)
+        .desired_width(220.0);
+    let mut r = ui.add(field);
+    if !tip.is_empty() {
+        r = r.on_hover_text(tip);
+    }
+    ui.end_row();
+    if r.changed() {
+        *value = taken(&text);
+    }
+    // The text as it is typed is shown until the field is left, and then what was taken of it.
+    let typed = (r.has_focus() && (typing || r.changed())).then_some(text);
+    ui.data_mut(|d| match &typed {
+        Some(t) => {
+            d.insert_temp(id, t.clone());
         }
+        None => d.remove::<String>(id),
+    });
+    typed
+}
+
+/// What the PDF says of the book: its title, its author and its language.
+fn pdf_about(ui: &mut Ui, doc: &mut Doc, pdf: &mut PdfOptions) {
+    let some = |t: &str| (!t.trim().is_empty()).then(|| t.to_string());
+    let of_text = language_of_text(&pdf.ocr_languages).filter(|_| pdf.ocr);
+    let language_hint = of_text.as_deref().unwrap_or("pt-BR");
+    let mut typed = None;
+    Grid::new("pdf about").num_columns(2).show(ui, |ui| {
+        let tip = tr!("PDF readers show it instead of the name of the file.");
+        let about = ("title", "", tip);
+        pdf_text(ui, doc, tr!("Title:"), about, &mut pdf.title, some);
+        let about = ("author", "", "");
+        pdf_text(ui, doc, tr!("Author:"), about, &mut pdf.author, some);
+        let tip = tr!(
+            "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first \
+             language of the searchable text."
+        );
+        let about = ("language", language_hint, tip);
+        let language = &mut pdf.language;
+        typed = pdf_text(ui, doc, tr!("Language:"), about, language, |t| {
+            language_tag(t).ok()
+        });
+    });
+    // Not at its first letter, nor at the hyphen that the country comes after.
+    let typed = typed.as_deref().unwrap_or_default().trim();
+    let typed = typed.trim_end_matches(['-', '_']);
+    if typed.len() > 1 && language_tag(typed).is_err() {
+        ui.colored_label(
+            WARNING,
+            tr!("This is not a language: write it as in pt-BR, en or ja."),
+        );
     }
 }
 
@@ -1872,8 +2091,11 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use eframe::egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+    use scantailor_core::imageproc::RectF;
+    use scantailor_core::project::DpiSource;
     use scantailor_core::{
-        CutLine, DeskewOptions, ImageOverrides, ProcessingOptions, Project, SubPage,
+        BwZone, CutLine, DeskewOptions, ImageAnalysis, ImageOverrides, PageAnalysis,
+        ProcessingOptions, Project, SubPage,
     };
 
     use super::*;
@@ -2008,13 +2230,93 @@ mod tests {
         panel.doc.selection.extend([1, 2].map(page));
         panel.frame(vec![]);
         assert_eq!(languages(&panel, 1), None);
-        panel.click("Same languages on 2 selected pages");
+        panel.click("Same OCR settings on 2 selected pages");
         for image in [1, 2] {
             assert_eq!(languages(&panel, image).as_deref(), Some("por+eng"));
         }
         let checked = |p: &PageOverrides| p.check().is_ok();
         let images = &panel.doc.project.images;
         assert!(images.iter().flat_map(|i| i.pages.values()).all(checked));
+    }
+
+    /// Text on its side and the drawings of a page, for OCR, are set on it and given to others.
+    #[test]
+    fn a_page_is_read_turned_and_without_its_drawings() {
+        install_languages();
+        let page = |image| PageId { image, ..FIRST };
+        let own = |panel: &Panel, image| {
+            let o = panel.doc.project.page_overrides(page(image));
+            (o.ocr_rotation, o.ocr_skip_drawings)
+        };
+        let mut panel = Panel::new(Stage::Output, ProcessingOptions::default());
+        panel.click("Upright");
+        panel.click_in_list("Upwards");
+        assert_eq!(own(&panel, 0), (Some(Orientation::Right), None));
+        panel.doc.skip_frames(2);
+        panel.click("OCR leaves out its drawings");
+        assert_eq!(own(&panel, 0), (Some(Orientation::Right), Some(true)));
+        panel.doc.selection.extend([1, 2].map(page));
+        panel.frame(vec![]);
+        panel.click("Same OCR settings on 2 selected pages");
+        assert_eq!(own(&panel, 2), (Some(Orientation::Right), Some(true)));
+        // As the book again: nothing of its own.
+        panel.doc.skip_frames(2);
+        panel.click("OCR leaves out its drawings");
+        panel.click("Upwards");
+        panel.click_in_list("Upright");
+        assert_eq!(own(&panel, 0), (None, None));
+        // Those of all pages, with OCR on; a page then says that its drawings are read.
+        panel.click("Searchable text (OCR)");
+        panel.click("Leave out the drawings");
+        assert!(panel.doc.project.options.pdf.ocr_skip_drawings);
+        panel.doc.skip_frames(2);
+        panel.click("OCR leaves out its drawings");
+        assert_eq!(own(&panel, 0), (None, Some(false)));
+    }
+
+    /// The title is taken as it is typed, and undone at once; the language once it is one.
+    #[test]
+    fn the_pdf_says_what_the_book_is() {
+        let mut panel = Panel::new(Stage::Output, ProcessingOptions::default());
+        let type_in = |panel: &mut Panel, label: &str, text: &str| {
+            let at = panel.find(label).right_center() + vec2(90.0, 0.0);
+            panel.drag(at, at);
+            panel.doc.skip_frames(2);
+            for c in text.chars() {
+                panel.frame(vec![Event::Text(c.to_string())]);
+                // Frames without a letter, more than those that an edit goes on over.
+                for _ in 0..3 {
+                    panel.doc.skip_frames(1);
+                    panel.frame(vec![]);
+                }
+                panel.doc.skip_frames(1);
+            }
+        };
+        let pdf = |panel: &Panel| panel.doc.project.options.pdf.clone();
+        type_in(&mut panel, "Title:", "Um livro ");
+        assert_eq!(pdf(&panel).title.as_deref(), Some("Um livro "));
+        type_in(&mut panel, "Author:", "Eu");
+        assert_eq!(pdf(&panel).author.as_deref(), Some("Eu"));
+        panel.doc.undo();
+        assert_eq!(pdf(&panel).author, None);
+        assert_eq!(pdf(&panel).title.as_deref(), Some("Um livro "));
+        panel.doc.undo();
+        assert_eq!(pdf(&panel).title, None);
+
+        let wrong = "This is not a language: write it as in pt-BR, en or ja.";
+        let says = |panel: &Panel| panel.texts.iter().any(|(t, _)| t.contains(wrong));
+        type_in(&mut panel, "Language:", "pt_br");
+        assert_eq!(pdf(&panel).language.as_deref(), Some("pt-BR"));
+        assert!(!says(&panel));
+        type_in(&mut panel, "Language:", " e en");
+        assert!(says(&panel), "{:?}", pdf(&panel).language);
+        assert_eq!(pdf(&panel).language, None);
+        assert!(pdf(&panel).check().is_ok());
+        // Once the field is left, it shows what was taken.
+        let elsewhere = panel.find("Title:").center();
+        panel.drag(elsewhere, elsewhere);
+        panel.frame(vec![]);
+        assert!(!says(&panel));
     }
 
     /// A language that Tesseract does not have is told, and can be taken away.
@@ -2238,5 +2540,107 @@ mod tests {
             let thickness = panel.doc.project.page_overrides(FIRST).threshold_adjustment;
             assert_eq!(thickness.is_some(), on, "{color:?}: {thickness:?}");
         }
+    }
+
+    /// An image that is one page, whose print needs the adjustment `light_print`.
+    fn analysis(light_print: i32) -> ImageAnalysis {
+        let page = RectF::new(0.0, 0.0, 600.0, 800.0);
+        ImageAnalysis {
+            width: 600,
+            height: 800,
+            dpi: Dpi::square(150),
+            dpi_source: DpiSource::File,
+            color: false,
+            orientation: Orientation::None,
+            orientation_source: OrientationSource::default(),
+            detected_orientation: None,
+            maybe_upside_down: false,
+            work_dpi: 150,
+            work_size: [600, 800],
+            split: SplitLayout::SinglePageUncut,
+            split_detected: true,
+            look_between: None,
+            pages: vec![PageAnalysis {
+                sub: SubPage::Single,
+                outline: page.corners().to_vec(),
+                skew: None,
+                rotation: 0.0,
+                page_size: [600.0, 800.0],
+                content_box: Some(page),
+                content_detected: true,
+                paper_box: None,
+                frame_box: None,
+                light_print: Some(light_print),
+            }],
+        }
+    }
+
+    /// A page shows the thickness found for it until it has one of its own, which can be given to
+    /// all pages.
+    #[test]
+    fn the_thickness_of_light_prints() {
+        let mut o = ProcessingOptions::default();
+        o.output.threshold.auto = true;
+        let mut panel = Panel::new(Stage::Output, o);
+        panel.doc.project.images[0].analysis = Some(analysis(45));
+        panel.frame(vec![]);
+        panel.find("45");
+        let own = |panel: &Panel| panel.doc.project.page_overrides(FIRST).threshold_adjustment;
+        let of_all = |panel: &Panel| {
+            let threshold = panel.doc.project.options.output.threshold;
+            (threshold.adjustment, threshold.auto)
+        };
+        // All pages like this one: each with what is found for it.
+        panel.click("Apply to all pages");
+        assert_eq!((own(&panel), of_all(&panel)), (None, (0, true)));
+        let slider = panel.find("Thickness:").right_center() + vec2(40.0, 0.0);
+        panel.drag(slider, slider);
+        let thickness = own(&panel).expect("a thickness of its own");
+        assert_ne!(thickness, 45);
+        assert_eq!(of_all(&panel), (0, true));
+        panel.click("Apply to all pages");
+        assert_eq!((own(&panel), of_all(&panel)), (None, (thickness, false)));
+        // And turned on again for all.
+        panel.click("Thicker on light prints");
+        assert_eq!(of_all(&panel), (thickness, true));
+        panel.find("45");
+    }
+
+    #[test]
+    fn a_page_has_a_despeckling_of_its_own() {
+        let mut panel = Panel::new(Stage::Output, ProcessingOptions::default());
+        let own = |panel: &Panel| panel.doc.project.page_overrides(FIRST).despeckle;
+        // The first list is that of the page.
+        panel.click("Normal");
+        panel.click_in_list("Aggressive");
+        assert_eq!(own(&panel), Some(Despeckling::Aggressive));
+        panel.click("Aggressive");
+        panel.click_in_list("Normal");
+        assert_eq!(own(&panel), None);
+        panel.click("Normal");
+        panel.click_in_list("Aggressive");
+        panel.click("Apply to all pages");
+        assert_eq!(own(&panel), None);
+        let of_all = panel.doc.project.options.output.despeckle;
+        assert_eq!(of_all, Some(DespeckleLevel::Aggressive));
+    }
+
+    /// The areas with settings of their own are made by the other programs; they are shown, and
+    /// removed with the others.
+    #[test]
+    fn areas_with_settings_of_their_own_are_removed() {
+        let mut panel = Panel::new(Stage::Output, ProcessingOptions::default());
+        panel.doc.update_page(FIRST, |o| {
+            o.bw_zones.push(BwZone {
+                polygon: vec![[10.0, 10.0], [90.0, 10.0], [90.0, 40.0]],
+                threshold_adjustment: Some(60),
+                despeckle: Some(Despeckling::Off),
+            });
+        });
+        panel.frame(vec![]);
+        panel.find("Areas with a thickness or despeckling of their own: 1");
+        panel.click("Remove the areas of this page");
+        let overrides = panel.doc.project.page_overrides(FIRST);
+        assert_eq!(overrides, PageOverrides::default());
     }
 }

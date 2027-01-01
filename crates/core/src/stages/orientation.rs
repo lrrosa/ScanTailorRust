@@ -56,6 +56,15 @@ const UPSIDE_DOWN_ASYMMETRY: f64 = 0.3;
 /// From this score on, a page with such an asymmetry is worth a look.
 const MAYBE_UPSIDE_DOWN_SCORE: f64 = 1.5;
 
+/// What the words alone have to show for that.
+const WORDS_UPSIDE_DOWN_SCORE: f64 = 2.0;
+const WORDS_UPSIDE_DOWN_ASYMMETRY: f64 = 0.25;
+/// Letters side by side that are a word or more, not the label of a part in a drawing.
+const MIN_WORD: usize = 8;
+/// The height of the letters of words, pixels at [`DPI`] (1.2 mm): the edge of the paper and the
+/// shadows of a copy leave rows of smaller marks.
+const MIN_WORD_LETTER: i32 = 7;
+
 /// What the detection measured.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OrientationEvidence {
@@ -77,8 +86,9 @@ impl OrientationEvidence {
         self.asymmetry * (self.lines as f64).sqrt()
     }
 
-    /// Whether the text looks upside down, but there is too little of it to turn the page.
-    pub fn maybe_upside_down(&self) -> bool {
+    /// Whether the text looks upside down, but there is too little of it to turn the page. To be
+    /// confirmed with the words of the page alone: see [`maybe_upside_down`].
+    fn maybe_upside_down(&self) -> bool {
         self.line_ratio >= WEAK_LINE_RATIO
             && self.asymmetry <= -UPSIDE_DOWN_ASYMMETRY
             && self.score() <= -MAYBE_UPSIDE_DOWN_SCORE
@@ -138,7 +148,31 @@ pub fn evidence(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidenc
     e
 }
 
+/// Whether the text of `gray` looks upside down without being clear enough to turn the page;
+/// `evidence` is what [`evidence`] gave for it. The parts of a drawing and its labels, which may
+/// stand in any direction, look like lines of text too: so the words alone have to say the same.
+pub fn maybe_upside_down(
+    gray: &GrayImage,
+    dpi: u32,
+    threshold: u8,
+    evidence: &OrientationEvidence,
+) -> bool {
+    if !evidence.maybe_upside_down() {
+        return false;
+    }
+    let words = measure_in(gray, dpi, threshold, true);
+    log::debug!("orientation evidence of the words: {words:?}");
+    words.line_ratio >= WEAK_LINE_RATIO
+        && words.asymmetry <= -WORDS_UPSIDE_DOWN_ASYMMETRY
+        && words.score() <= -WORDS_UPSIDE_DOWN_SCORE
+}
+
 pub fn measure(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidence {
+    measure_in(gray, dpi, threshold, false)
+}
+
+/// [`measure`], of the letters that stand in words across the image only if `words`.
+fn measure_in(gray: &GrayImage, dpi: u32, threshold: u8, words: bool) -> OrientationEvidence {
     let mut bw = BinaryImage::from_gray(gray, threshold);
     let mut d = dpi;
     // Reduced with OR: thin strokes stay.
@@ -149,7 +183,10 @@ pub fn measure(gray: &GrayImage, dpi: u32, threshold: u8) -> OrientationEvidence
     // Of a page with little text, the holes of a binding would be most of the letters.
     remove_hole_rows(&mut bw, d);
     let (map, comps) = find_components(&bw, Connectivity::Conn8);
-    let letters = letter_sized(&comps, d);
+    let mut letters = letter_sized(&comps, d);
+    if words {
+        letters = in_words(&letters, d);
+    }
     let boxes: Vec<Rect> = letters.iter().map(|c| c.rect).collect();
     let (beside, over) = neighbor_directions(&boxes, d);
     if beside + over == 0 {
@@ -217,6 +254,46 @@ fn letter_sized(comps: &[Component], dpi: u32) -> Vec<Component> {
             w <= max && h <= max && w.max(h) >= min && w.max(h) <= 8 * w.min(h).max(1)
         })
         .copied()
+        .collect()
+}
+
+/// The letters that stand in a row of at least [`MIN_WORD`], close to each other and of about
+/// the same height.
+fn in_words(letters: &[Component], dpi: u32) -> Vec<Component> {
+    let min_height = (MIN_WORD_LETTER * dpi as i32 / DPI as i32).max(1);
+    let letters: Vec<Component> = letters
+        .iter()
+        .filter(|c| c.rect.h >= min_height)
+        .copied()
+        .collect();
+    let mut order: Vec<usize> = (0..letters.len()).collect();
+    order.sort_unstable_by_key(|&i| letters[i].rect.x);
+    // The row each letter is in, as the letter it starts with.
+    let mut row: Vec<usize> = (0..letters.len()).collect();
+    for (k, &i) in order.iter().enumerate() {
+        let a = letters[i].rect;
+        let next = order[k + 1..]
+            .iter()
+            .take_while(|&&j| letters[j].rect.x <= a.right() + a.h)
+            .filter(|&&j| {
+                let b = letters[j].rect;
+                let (low, high) = (a.h.min(b.h), a.h.max(b.h));
+                let shared = a.bottom().min(b.bottom()) - a.y.max(b.y);
+                b.x > a.x && 2 * shared >= low && high <= 2 * low
+            })
+            .min_by_key(|&&j| letters[j].rect.x);
+        if let Some(&j) = next {
+            row[j] = row[i];
+        }
+    }
+    let mut size = vec![0usize; letters.len()];
+    for &r in &row {
+        size[r] += 1;
+    }
+    let stands = |i: &usize| size[row[*i]] >= MIN_WORD;
+    (0..letters.len())
+        .filter(stands)
+        .map(|i| letters[i])
         .collect()
 }
 
@@ -473,6 +550,49 @@ mod tests {
         assert_eq!(evidence(0.8, -0.32).orientation(), None);
         assert_eq!(evidence(1.3, 0.32).orientation(), None);
         assert_eq!(OrientationEvidence::default().orientation(), None);
+    }
+
+    /// The labels of a drawing may stand on their heads: the words of its page, the other way up,
+    /// do not say so.
+    #[test]
+    fn labels_upside_down_are_not_the_page() {
+        // Two lines of words at the top, and labels of 4 letters on their heads in the rest.
+        let latin = latin_page();
+        let over = rotate_orthogonal_gray(&latin, 2);
+        let mut g = GrayImage::filled(1200, 1600, 240);
+        let mut copy = |from: &GrayImage, x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+            for y in y {
+                for x in x.clone() {
+                    g.set(x, y, from.get(x, y));
+                }
+            }
+        };
+        copy(&latin, 0..1200, 0..157);
+        for row in 0..18u32 {
+            let y = 160 + row * 60;
+            for i in 0..8 {
+                let x = 110 + i * 130 + (row % 3) * 20;
+                copy(&over, x..x + 32, y..y + 30);
+            }
+        }
+        let doubtful = OrientationEvidence {
+            line_ratio: 2.0,
+            asymmetry: -0.34,
+            lines: 36,
+        };
+        assert!(!maybe_upside_down(&g, 150, 128, &doubtful));
+        // The same of a page whose words are on their heads too.
+        let mut g = over.clone();
+        for v in g.data_mut()[1200 * 500..].iter_mut() {
+            *v = 240;
+        }
+        assert!(maybe_upside_down(&g, 150, 128, &doubtful));
+        // What the whole page says comes first.
+        let clear = OrientationEvidence {
+            asymmetry: 0.34,
+            ..doubtful
+        };
+        assert!(!maybe_upside_down(&g, 150, 128, &clear));
     }
 
     /// Enough lines that say the page is upside down, but not so clearly that it is turned.

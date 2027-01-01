@@ -8,18 +8,21 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::Engine;
+use scantailor_core::imageproc::lone::LoneMark;
 use scantailor_core::imageproc::{Affine2, PointF, Rect, RectF};
 use scantailor_core::io::{self, Dpi, InputImage, OutputImage, SourceImage};
 use scantailor_core::ocr::tesseract::split_languages;
+use scantailor_core::pdf::write::{LIKELY_NOISE, OcrSummary};
 use scantailor_core::preview::SheetView;
-use scantailor_core::project::{BatchError, FillZone, OcrIgnoreZone, PictureZone};
+use scantailor_core::project::{BatchError, FillZone, OcrIgnoreZone, OcrZone, PictureZone};
+use scantailor_core::specks::{self, Doubt, PageMarks};
 use scantailor_core::stages::dewarp::Dewarping;
 use scantailor_core::{
-    Accelerator, AspectOutlier, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS, DewarpCurves,
-    FULL_BOX_SENSITIVITY, ImageAnalysis, ImageOverrides, OrientationSource, OutputFiles,
-    OutputRecord, PageAnalysis, PageId, PageOverrides, PagePlan, PdfBilevelCompression,
-    PdfImageCompression, PdfStep, PictureShape, PictureZoneKind, PipelineStage, ProcessingOptions,
-    Project, SplitLayout, ocr, preview,
+    Accelerator, AspectOutlier, BwZone, DEFAULT_DEPTH_PERCEPTION, DEFAULT_TEXT_COLORS,
+    DewarpCurves, FULL_BOX_SENSITIVITY, ImageAnalysis, ImageOverrides, Orientation,
+    OrientationSource, OutputFiles, OutputRecord, PageAnalysis, PageId, PageOverrides, PagePlan,
+    PdfBilevelCompression, PdfImageCompression, PdfStep, PictureShape, PictureZoneKind,
+    PipelineStage, ProcessingOptions, Project, SplitLayout, ocr, preview,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -41,6 +44,7 @@ const WHILE_WORKING: &[&str] = &[
     "preview_page",
     "preview_analysis",
     "preview_sheet",
+    "find_specks",
     "job_status",
 ];
 
@@ -151,6 +155,7 @@ impl Server {
             "preview_page" => self.preview_page(&a),
             "preview_analysis" => self.preview_analysis(&a),
             "preview_sheet" => self.preview_sheet(&a, ctx),
+            "find_specks" => self.find_specks(&a, ctx),
             "process" => self.process(&a, ctx).map(text),
             "export_pdf" => self.export_pdf(&a, ctx).map(text),
             "job_status" => self.job_status(&a, ctx).map(text),
@@ -276,9 +281,10 @@ impl Server {
         if !self.wait(wait, ctx)? {
             return Ok(self.working());
         }
-        match self.finished.take() {
-            Some((_, Ok(v))) => Ok(self.with_autosave(tool, v)),
-            Some((_, Err(e))) => Err(anyhow!(e)),
+        // It stays for job_status too.
+        match &self.finished {
+            Some((_, Ok(v))) => Ok(self.with_autosave(tool, v.clone())),
+            Some((_, Err(e))) => Err(anyhow!(e.clone())),
             None => bail!("internal error: no result"),
         }
     }
@@ -359,7 +365,8 @@ impl Server {
             Some((tool, Err(e))) => bail!("{tool} failed: {e}"),
             None => Ok(json!({
                 "running": null,
-                "note": "no work was started since the server started",
+                "note": "no work was started (analyze, process, export_pdf or set_pages) since the \
+                    server started",
             })),
         }
     }
@@ -502,6 +509,14 @@ impl Server {
             v["analysis_discarded"] = json!(discarded);
             v["note"] = json!("the images will be analyzed again by analyze or process");
         }
+        let unknown = p.pages_of_unknown_print();
+        if p.options.output.threshold.is_auto() && unknown > 0 {
+            v["threshold_auto_note"] = json!(format!(
+                "{unknown} pages were analyzed by a version that did not measure how light they \
+                 are, and get the adjustment of the options: analyze with from_stage \
+                 select_content measures them"
+            ));
+        }
         Ok(v)
     }
 
@@ -632,6 +647,9 @@ impl Server {
                         })
                 })
                 .collect();
+            if let Some(light) = light_prints(&p, &targets) {
+                v["light_prints"] = light;
+            }
             if !turned.is_empty() {
                 v["turned"] = json!(turned);
                 v["turned_note"] = json!(
@@ -716,10 +734,6 @@ impl Server {
         let o = p.page_overrides(id);
         let img = &p.images[id.image];
         let oo = &p.options.output;
-        let mut threshold = oo.threshold;
-        if let Some(adj) = o.threshold_adjustment {
-            threshold.adjustment = adj;
-        }
         let output = p.output_path(id);
         Ok(json!({
             "page": id,
@@ -747,7 +761,8 @@ impl Server {
                 "match_layout": o.match_layout.unwrap_or(p.options.page_layout.match_layout),
                 "color_mode": o.color_mode.unwrap_or(oo.color_mode),
                 "dewarping": o.dewarping.unwrap_or(oo.dewarping),
-                "threshold": threshold,
+                "threshold": p.page_threshold(id),
+                "despeckle": o.despeckle.unwrap_or(oo.despeckle.into()),
                 "normalize_illumination": o
                     .normalize_illumination
                     .unwrap_or(oo.normalize_illumination),
@@ -1077,58 +1092,17 @@ impl Server {
         let max_columns = (4090 / (cell + 6)).max(1);
         let columns = a.get::<u32>("columns")?.unwrap_or(6).clamp(1, max_columns);
         let max_cells = (columns * (4090 / (cell + 28)).max(1)).min(100) as usize;
-        let offset = a.get::<usize>("offset")?.unwrap_or(0);
         let limit = a.get::<usize>("limit")?.unwrap_or(30).clamp(1, max_cells);
-        let ids: Option<Vec<PageId>> = a
-            .get::<Vec<String>>("pages")?
-            .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
-            .transpose()?;
-        if let Some(ids) = &ids {
-            ensure!(
-                !ids.is_empty() && ids.len() <= max_cells,
-                "give 1 to {max_cells} pages for a cell_size of {cell} and {columns} columns"
-            );
-            let p = project(&self.project)?;
-            for id in ids {
-                p.image(id.image)?;
-            }
-            let todo: Vec<usize> = ids
-                .iter()
-                .map(|id| id.image)
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .filter(|&i| p.images[i].analysis.is_none())
-                .collect();
-            let errors = self.analyze_images(&todo, ctx)?;
-            if let Some(e) = errors.first() {
-                bail!(
-                    "cannot analyze image {} ({}): {}",
-                    e.image,
-                    e.file_name(),
-                    e.error
-                );
-            }
-        }
-        let p = project(&self.project)?;
-        let plans = p.plan();
-        let total = plans.len();
-        let selected: Vec<PagePlan> = match &ids {
-            Some(ids) => ids
-                .iter()
-                .map(|id| {
-                    plans
-                        .iter()
-                        .find(|pl| pl.id == *id)
-                        .cloned()
-                        .with_context(|| format!("no page {id} (see list_pages)"))
-                })
-                .collect::<Result<_>>()?,
-            None => plans.iter().skip(offset).take(limit).cloned().collect(),
-        };
+        let Chosen {
+            pages: selected,
+            offset,
+            total,
+        } = self.chosen_pages(a, limit, ctx)?;
         ensure!(
-            !selected.is_empty(),
-            "no pages to show: {total} analyzed pages, offset {offset} (analyze first, or see list_pages)"
+            selected.len() <= max_cells,
+            "give 1 to {max_cells} pages for a cell_size of {cell} and {columns} columns"
         );
+        let p = project(&self.project)?;
         let columns = columns.min(selected.len() as u32);
         let mut progress = |done: usize, of: usize| {
             ctx.check()?;
@@ -1150,17 +1124,183 @@ impl Server {
             "total_pages": total,
             "pages": pages,
         });
-        if ids.is_none() {
+        if let Some(offset) = offset {
             v["offset"] = json!(offset);
-            if offset + selected.len() < total {
-                v["next_offset"] = json!(offset + selected.len());
-            }
+            next_offset(&mut v, offset, selected.len(), total);
         }
         let unanalyzed = p.unanalyzed();
         if !unanalyzed.is_empty() {
             v["unanalyzed_images"] = json!(unanalyzed);
         }
+        let size = (sheet.width(), sheet.height());
         let image = image_block(&OutputImage::Rgb(sheet), Dpi::square(72), png, &mut v)?;
+        // The pictures are where the image returned has them.
+        if let Some([w, h]) = v.get("image_size").and_then(size_of) {
+            let (fx, fy) = (w / size.0 as f64, h / size.1 as f64);
+            for page in v["pages"].as_array_mut().into_iter().flatten() {
+                if let Some([x, y, w, h]) = page.get("picture").and_then(rect_of) {
+                    page["picture"] = json!([x * fx, y * fy, w * fx, h * fy]);
+                }
+                if let Some(dpi) = page.get("dpi").and_then(Value::as_f64) {
+                    page["dpi"] = json!(dpi * fx);
+                }
+            }
+        }
+        Ok(vec![text_block(v), image])
+    }
+
+    /// The pages that the arguments of a tool name, `pages` (analyzed if they are not) or, from
+    /// `offset` on, `limit` of those analyzed.
+    fn chosen_pages(&mut self, a: &Args, limit: usize, ctx: &Ctx) -> Result<Chosen> {
+        let offset = a.get::<usize>("offset")?.unwrap_or(0);
+        let ids: Option<Vec<PageId>> = a
+            .get::<Vec<String>>("pages")?
+            .map(|v| v.iter().map(|s| s.parse()).collect::<Result<_>>())
+            .transpose()?;
+        if let Some(ids) = &ids {
+            ensure!(!ids.is_empty(), "pages is empty");
+            let p = project(&self.project)?;
+            for id in ids {
+                p.image(id.image)?;
+            }
+            let todo: Vec<usize> = ids
+                .iter()
+                .map(|id| id.image)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter(|&i| p.images[i].analysis.is_none())
+                .collect();
+            let errors = self.analyze_images(&todo, ctx)?;
+            if let Some(e) = errors.first() {
+                bail!(
+                    "cannot analyze image {} ({}): {}",
+                    e.image,
+                    e.file_name(),
+                    e.error
+                );
+            }
+        }
+        let plans = project(&self.project)?.plan();
+        let total = plans.len();
+        let pages: Vec<PagePlan> = match &ids {
+            Some(ids) => ids
+                .iter()
+                .map(|id| {
+                    plans
+                        .iter()
+                        .find(|pl| pl.id == *id)
+                        .cloned()
+                        .with_context(|| format!("no page {id} (see list_pages)"))
+                })
+                .collect::<Result<_>>()?,
+            None => plans.into_iter().skip(offset).take(limit).collect(),
+        };
+        ensure!(
+            !pages.is_empty(),
+            "no pages to show: {total} analyzed pages, offset {offset} (analyze first, or see \
+             list_pages)"
+        );
+        Ok(Chosen {
+            pages,
+            offset: ids.is_none().then_some(offset),
+            total,
+        })
+    }
+
+    fn find_specks(&mut self, a: &Args, ctx: &Ctx) -> Result<Vec<Value>> {
+        let wanted = specks::Wanted {
+            min_mm: a.get::<f64>("min_size")?.unwrap_or(specks::DEFAULT_SIZE_MM),
+            doubtful: a.get::<bool>("doubtful")?.unwrap_or(false),
+            most: MAX_SPECKS,
+        };
+        ensure!(
+            specks::SIZES_MM.contains(&wanted.min_mm),
+            "min_size is {} to {} millimeters",
+            specks::SIZES_MM.start(),
+            specks::SIZES_MM.end()
+        );
+        let limit = a.get::<usize>("limit")?.unwrap_or(usize::MAX).max(1);
+        let chosen = self.chosen_pages(a, limit, ctx)?;
+        let p = project(&self.project)?;
+        let started = Instant::now();
+        let of = chosen.pages.len();
+        // The pages looked at, until there are too many marks for an answer, or it takes long.
+        let mut found: Vec<PageMarks> = Vec::new();
+        let (mut in_color, mut errors) = (Vec::new(), Vec::new());
+        let (mut done, mut marks, mut full) = (0, 0, false);
+        for chunk in chosen.pages.chunks(self.jobs) {
+            ctx.check()?;
+            if full || (done > 0 && started.elapsed() >= LOOKING) {
+                break;
+            }
+            let results = specks::find(p, &self.accel, chunk, wanted);
+            for (plan, result) in chunk.iter().zip(results) {
+                match result {
+                    Ok(Some(page)) => {
+                        full = !found.is_empty() && marks + page.marks.len() > MAX_SPECKS;
+                        if full {
+                            break;
+                        }
+                        marks += page.marks.len();
+                        found.push(page);
+                    }
+                    Ok(None) => in_color.push(plan.id),
+                    Err(e) => errors.push(json!({"page": plan.id, "error": format!("{e:#}")})),
+                }
+                done += 1;
+            }
+            ctx.progress(done, of, &format!("looked at {done} of {of} pages"));
+        }
+
+        let mut n = 0;
+        let mut pages = Vec::new();
+        for page in &found {
+            if page.marks.is_empty() {
+                continue;
+            }
+            let shown = ShownPage::new(p, page.page, &self.accel, &mut self.cache)?;
+            let list: Vec<Value> = page
+                .marks
+                .iter()
+                .map(|m| {
+                    n += 1;
+                    speck_value(n, &m.mark, page, &shown)
+                })
+                .collect::<Result<_>>()?;
+            let mut v = json!({"page": page.page, "marks": list});
+            if page.more > 0 {
+                v["smaller_not_listed"] = json!(page.more);
+            }
+            pages.push(v);
+        }
+        let mut v = json!({
+            "marks": marks,
+            "pages": pages,
+            "pages_looked_at": done,
+        });
+        let doubtful: usize = found.iter().map(|page| page.doubtful).sum();
+        if doubtful > 0 {
+            v["doubtful_not_listed"] = json!(doubtful);
+        }
+        if !in_color.is_empty() {
+            v["not_black_and_white"] = json!(in_color);
+        }
+        if !errors.is_empty() {
+            v["errors"] = json!(errors);
+        }
+        match chosen.offset {
+            Some(offset) => next_offset(&mut v, offset, done, chosen.total),
+            None if done < of => {
+                let left: Vec<PageId> = chosen.pages[done..].iter().map(|pl| pl.id).collect();
+                v["not_looked_at"] = json!(left);
+            }
+            None => {}
+        }
+        if marks == 0 {
+            return Ok(text(v));
+        }
+        let sheet = OutputImage::Rgb(specks::sheet(&found));
+        let image = image_block(&sheet, Dpi::square(72), true, &mut v)?;
         Ok(vec![text_block(v), image])
     }
 
@@ -1208,6 +1348,8 @@ impl Server {
         let quality: Option<u8> = a.get("jpeg_quality")?;
         let ocr: Option<bool> = a.get("ocr")?;
         let ocr_languages: Option<String> = a.get("ocr_languages")?;
+        let min_confidence: Option<u8> = a.get("ocr_min_confidence")?;
+        let skip_drawings: Option<bool> = a.get("ocr_skip_drawings")?;
         let asked: Option<bool> = a.get("details")?;
         let p = project_mut(&mut self.project)?;
         for id in pages.iter().flatten() {
@@ -1233,6 +1375,23 @@ impl Server {
             ensure!(!l.trim().is_empty(), "ocr_languages is empty");
             options.pdf.ocr_languages = l.trim().to_string();
         }
+        if let Some(c) = min_confidence {
+            options.pdf.ocr_min_confidence = c;
+        }
+        if let Some(s) = skip_drawings {
+            options.pdf.ocr_skip_drawings = s;
+        }
+        for (name, option) in [
+            ("title", &mut options.pdf.title),
+            ("author", &mut options.pdf.author),
+            ("language", &mut options.pdf.language),
+        ] {
+            if a.has(name) {
+                let given = a.get::<String>(name)?.map(|v| v.trim().to_string());
+                *option = given.filter(|v| !v.is_empty());
+            }
+        }
+        options.pdf.check()?;
         if options != p.options {
             p.set_options(options);
             self.dirty = true;
@@ -1278,8 +1437,16 @@ impl Server {
                         if let Some(l) = &o.languages {
                             v["ocr_languages"] = json!(l);
                         }
-                        if o.ignored_areas > 0 {
-                            v["ocr_ignored_areas"] = json!(o.ignored_areas);
+                        for (key, n) in [
+                            ("ocr_ignored_areas", o.ignored_areas),
+                            ("ocr_rotation", o.rotation),
+                            ("ocr_areas", o.areas),
+                            ("ocr_drawings_left_out", o.drawings),
+                            ("ocr_dropped_words", o.dropped_words),
+                        ] {
+                            if n > 0 {
+                                v[key] = json!(n);
+                            }
                         }
                         if let Some(e) = &o.error {
                             v["ocr_error"] = json!(e);
@@ -1290,6 +1457,9 @@ impl Server {
                 .collect();
             let mut out = json!({
                 "pdf": report.path,
+                "title": report.title,
+                "author": report.author,
+                "language": report.language,
                 "page_count": pages.len(),
                 "bytes": report.bytes,
                 "seconds": started.elapsed().as_secs_f64(),
@@ -1312,13 +1482,94 @@ impl Server {
             }
             if let Some(o) = &report.ocr {
                 out["ocr"] = json!(o);
-                if o.failed > 0 {
-                    out["note"] = json!("the pages with ocr_error have no text in the PDF");
+                let notes = ocr_notes(o, p.options.pdf.ocr_skip_drawings);
+                if !notes.is_empty() {
+                    out["note"] = json!(notes.join(". "));
                 }
             }
             Ok(out)
         })
     }
+}
+
+/// What the caller of `export_pdf` may want to do about the text that was read, where the drawings
+/// were left out or not.
+fn ocr_notes(o: &OcrSummary, skips_drawings: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    if o.failed > 0 {
+        notes.push("The pages with ocr_error have no text in the PDF".into());
+    }
+    if o.many_unsure() {
+        let mut note = format!(
+            "{} of the {} words are in lines that Tesseract read with a confidence under \
+             {LIKELY_NOISE} %: mostly bits of drawings, screens and stains that are no words. \
+             ocr_min_confidence {LIKELY_NOISE} leaves them out without reading the pages again",
+            o.unsure_words, o.words
+        );
+        if !skips_drawings {
+            note += "; ocr_skip_drawings true does not read the drawings it finds";
+        }
+        notes.push(note);
+    }
+    notes
+}
+
+/// The pages a call is about ([`Server::chosen_pages`]).
+struct Chosen {
+    pages: Vec<PagePlan>,
+    /// Where they begin in those analyzed, when the call does not name them.
+    offset: Option<usize>,
+    /// How many are analyzed.
+    total: usize,
+}
+
+/// The most marks in an answer of `find_specks`.
+const MAX_SPECKS: usize = 100;
+/// How long it looks at pages: the rest is for the next call.
+const LOOKING: Duration = Duration::from_secs(30);
+/// What a zone over a mark covers around it, millimeters: no other ink is that near.
+const AROUND_SPECK_MM: f64 = 0.3;
+
+/// The mark number `n` of `find_specks`, with the zone that erases it.
+fn speck_value(n: usize, mark: &LoneMark, page: &PageMarks, shown: &ShownPage) -> Result<Value> {
+    let (w, h) = (page.size.0 as f64, page.size.1 as f64);
+    let r = &mark.rect;
+    let (ex, ey) = (
+        AROUND_SPECK_MM * page.px_per_mm.0,
+        AROUND_SPECK_MM * page.px_per_mm.1,
+    );
+    let (x0, y0) = (
+        (r.x as f64 - ex).max(0.0) / w,
+        (r.y as f64 - ey).max(0.0) / h,
+    );
+    let (x1, y1) = (
+        (r.right() as f64 + ex).min(w) / w,
+        (r.bottom() as f64 + ey).min(h) / h,
+    );
+    let tenths = |[x, y]: [f64; 2]| [(x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0];
+    let [a, b, c, d] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    let (a, b) = (tenths(shown.to_page(a)?), tenths(shown.to_page(b)?));
+    let (c, d) = (tenths(shown.to_page(c)?), tenths(shown.to_page(d)?));
+    // A dewarped page bends it.
+    let zone = if a[1] == b[1] && b[0] == c[0] && c[1] == d[1] && d[0] == a[0] {
+        json!({"rect": [a[0], a[1], c[0] - a[0], c[1] - a[1]]})
+    } else {
+        json!({"polygon": [a, b, c, d]})
+    };
+    let round = |mm: f64| (mm * 10.0).round() / 10.0;
+    let mut v = json!({"n": n, "size_mm": round(mark.size_mm), "zone": zone});
+    if let Some(gap) = mark.gap_mm {
+        v["gap_mm"] = json!(round(gap));
+    }
+    if let Some(doubt) = mark.doubt {
+        v["may_be"] = json!(match doubt {
+            Doubt::Text => "punctuation",
+            Doubt::Character => "character",
+            Doubt::Line => "dash",
+            Doubt::Row => "row",
+        });
+    }
+    Ok(v)
 }
 
 // ---- work -----------------------------------------------------------------------------------
@@ -1597,7 +1848,44 @@ fn analysis_summary(p: &Project, targets: &[usize]) -> Value {
     if others.len() <= images.len() / 4 {
         v["images_split_unlike_most"] = json!(others);
     }
+    let framed = pages
+        .iter()
+        .filter(|(_, pa)| pa.frame_box.is_some())
+        .count();
+    if framed > 0 {
+        v["boxes_by_a_printed_frame"] = json!(framed);
+    }
     v
+}
+
+/// The pages of the images `targets` whose letters need another threshold than Otsu's not to
+/// break: how many get each adjustment ([`PageAnalysis::light_print`]).
+fn light_prints(p: &Project, targets: &[usize]) -> Option<Value> {
+    let mut pages: BTreeMap<i32, usize> = BTreeMap::new();
+    for analysis in targets
+        .iter()
+        .filter_map(|&i| p.images[i].analysis.as_ref())
+    {
+        for adjustment in analysis.pages.iter().filter_map(|pa| pa.light_print) {
+            if adjustment != 0 {
+                *pages.entry(adjustment).or_default() += 1;
+            }
+        }
+    }
+    if pages.is_empty() {
+        return None;
+    }
+    let mut v = json!({
+        "pages": pages.values().sum::<usize>(),
+        "pages_by_adjustment": pages,
+    });
+    if !p.options.output.threshold.auto {
+        v["note"] = json!(
+            "the letters of these pages would break at the usual threshold: set_options \
+             output.threshold.auto true gives each page its adjustment (light_print)"
+        );
+    }
+    Some(v)
 }
 
 /// The pages of `list_pages` with `brief`: many fit in one answer.
@@ -1661,7 +1949,17 @@ fn settings_of_page(
 ) -> Result<PageOverrides> {
     p.page_analysis(id)?;
     let mut shown: Option<ShownPage> = None;
-    let o = page_settings(a, current, &mut |corner| {
+    let mut area: Option<RectF> = None;
+    let o = page_settings(a, current, &mut |seen, corner| {
+        if seen == SeenIn::Sheet {
+            let r = match area {
+                Some(r) => r,
+                None => preview::overlay_area(p.page_analysis(id)?, &p.plan_for(id)?),
+            };
+            area = Some(r);
+            let [x, y] = corner;
+            return Ok([r.x + x * r.w, r.y + y * r.h]);
+        }
         let page = match shown.take() {
             Some(page) => page,
             None => ShownPage::new(p, id, accel, cache)?,
@@ -1670,9 +1968,9 @@ fn settings_of_page(
     })?;
     // The pixels of the page turn with it.
     ensure!(
-        shown.is_none() || o.rotation == p.page_overrides(id).rotation,
-        "zones with coordinates preview are on the page as it is now, which a new rotation turns: \
-         set the rotation first, then the zones from a new preview_page"
+        (shown.is_none() && area.is_none()) || o.rotation == p.page_overrides(id).rotation,
+        "zones with coordinates preview or sheet are on the page as it is now, which a new \
+         rotation turns: set the rotation first, then the zones from a new preview"
     );
     if a.has("content_box") {
         p.check_content_box(id, &o)?;
@@ -1733,7 +2031,16 @@ impl ShownPage {
 
 /// Takes a corner of a zone on the page as `preview_page` shows it (fractions of its size) to
 /// the pixels of the deskewed page: [`ShownPage::to_page`].
-type FromPreview<'a> = &'a mut dyn FnMut([f64; 2]) -> Result<[f64; 2]>;
+type FromPreview<'a> = &'a mut dyn FnMut(SeenIn, [f64; 2]) -> Result<[f64; 2]>;
+
+/// The picture whose fractions the coordinates of a zone are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeenIn {
+    /// The page of `preview_page`.
+    Preview,
+    /// The picture of the page in the boxes view of `preview_sheet`.
+    Sheet,
+}
 
 /// The overrides of a page after the arguments of `set_page` are applied to `current`.
 fn page_settings(
@@ -1807,6 +2114,25 @@ fn page_settings(
     if a.has("threshold_adjustment") {
         o.threshold_adjustment = a.get("threshold_adjustment")?;
     }
+    if a.has("despeckle") {
+        o.despeckle = a.get("despeckle")?;
+    }
+    if a.has("bw_zones") {
+        let zones: Option<Vec<Value>> = a.get("bw_zones")?;
+        o.bw_zones = zones
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(n, z)| bw_zone(z, from_preview).with_context(|| format!("bw_zones[{n}]")))
+            .collect::<Result<_>>()?;
+    }
+    if a.has("add_bw_zones") {
+        let zones: Vec<Value> = a.get("add_bw_zones")?.unwrap_or_default();
+        for (n, z) in zones.iter().enumerate() {
+            o.bw_zones
+                .push(bw_zone(z, from_preview).with_context(|| format!("add_bw_zones[{n}]"))?);
+        }
+    }
     if a.has("fill_zones") {
         let zones: Option<Vec<Value>> = a.get("fill_zones")?;
         o.fill_zones = zones
@@ -1872,7 +2198,7 @@ fn page_settings(
             .iter()
             .enumerate()
             .map(|(n, z)| {
-                ocr_zone(z, from_preview).with_context(|| format!("ocr_ignore_zones[{n}]"))
+                ocr_ignore_zone(z, from_preview).with_context(|| format!("ocr_ignore_zones[{n}]"))
             })
             .collect::<Result<_>>()?;
     }
@@ -1880,37 +2206,104 @@ fn page_settings(
         let zones: Vec<Value> = a.get("add_ocr_ignore_zones")?.unwrap_or_default();
         for (n, z) in zones.iter().enumerate() {
             o.ocr_ignore_zones.push(
-                ocr_zone(z, from_preview).with_context(|| format!("add_ocr_ignore_zones[{n}]"))?,
+                ocr_ignore_zone(z, from_preview)
+                    .with_context(|| format!("add_ocr_ignore_zones[{n}]"))?,
             );
         }
+    }
+    if a.has("ocr_rotation") {
+        o.ocr_rotation = a.raw("ocr_rotation").map(ocr_rotation).transpose()?;
+    }
+    if a.has("ocr_zones") {
+        let zones: Option<Vec<Value>> = a.get("ocr_zones")?;
+        o.ocr_zones = zones
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(n, z)| ocr_zone(z, from_preview).with_context(|| format!("ocr_zones[{n}]")))
+            .collect::<Result<_>>()?;
+    }
+    if a.has("add_ocr_zones") {
+        let zones: Vec<Value> = a.get("add_ocr_zones")?.unwrap_or_default();
+        for (n, z) in zones.iter().enumerate() {
+            o.ocr_zones
+                .push(ocr_zone(z, from_preview).with_context(|| format!("add_ocr_zones[{n}]"))?);
+        }
+    }
+    if a.has("ocr_skip_drawings") {
+        o.ocr_skip_drawings = a.get("ocr_skip_drawings")?;
     }
     o.check()?;
     Ok(o)
 }
 
+/// An area of `set_page` whose black and white has a threshold, a despeckling or both of its own:
+/// a rect or a polygon.
+fn bw_zone(v: &Value, from_preview: FromPreview) -> Result<BwZone> {
+    let given = |key: &str| v.get(key).filter(|v| !v.is_null()).cloned();
+    let zone = BwZone {
+        polygon: zone_polygon(v, from_preview)?,
+        threshold_adjustment: given("threshold_adjustment")
+            .map(serde_json::from_value)
+            .transpose()
+            .context("threshold_adjustment is a whole number")?,
+        despeckle: given("despeckle")
+            .map(serde_json::from_value)
+            .transpose()
+            .context("despeckle is off, cautious, normal or aggressive")?,
+    };
+    ensure!(
+        zone.threshold_adjustment.is_some() || zone.despeckle.is_some(),
+        "a zone of bw_zones has a threshold_adjustment, a despeckle or both"
+    );
+    Ok(zone)
+}
+
 /// An area of `set_page` that OCR does not read: a rect or a polygon.
-fn ocr_zone(v: &Value, from_preview: FromPreview) -> Result<OcrIgnoreZone> {
+fn ocr_ignore_zone(v: &Value, from_preview: FromPreview) -> Result<OcrIgnoreZone> {
     Ok(OcrIgnoreZone {
         polygon: zone_polygon(v, from_preview)?,
     })
 }
 
+/// An area of `set_page` whose text OCR reads apart: a rect or a polygon, with the turn that makes
+/// its text upright.
+fn ocr_zone(v: &Value, from_preview: FromPreview) -> Result<OcrZone> {
+    Ok(OcrZone {
+        polygon: zone_polygon(v, from_preview)?,
+        rotation: match v.get("rotation").filter(|r| !r.is_null()) {
+            Some(r) => ocr_rotation(r)?,
+            None => Orientation::None,
+        },
+    })
+}
+
+/// A turn of text, by its name or in degrees clockwise.
+fn ocr_rotation(v: &Value) -> Result<Orientation> {
+    let name = v.as_str().map_or_else(|| v.to_string(), String::from);
+    Orientation::parse(&name).with_context(|| {
+        format!("{v} is no turn of text: none, right, upside_down or left, or 90, 180 or 270")
+    })
+}
+
 /// The corners of a zone of `set_page`, in pixels of the deskewed page: `{"rect": [x, y, w, h]}`
-/// or `{"polygon": [[x, y], ...]}`, in those pixels or, with `"coordinates": "preview"`, in
-/// fractions of the page as `preview_page` shows it.
+/// or `{"polygon": [[x, y], ...]}`, in those pixels or, with `"coordinates": "preview"` or
+/// `"sheet"`, in fractions of the page as `preview_page` shows it, or of its picture in
+/// `preview_sheet`.
 fn zone_polygon(v: &Value, from_preview: FromPreview) -> Result<Vec<[f64; 2]>> {
-    let on_preview = match v.get("coordinates") {
-        None | Some(Value::Null) => false,
+    let seen = match v.get("coordinates") {
+        None | Some(Value::Null) => None,
         Some(c) => match c.as_str() {
-            Some("page") => false,
-            Some("preview") => true,
-            _ => bail!("coordinates is page or preview, not {c}"),
+            Some("page") => None,
+            Some("preview") => Some(SeenIn::Preview),
+            Some("sheet") => Some(SeenIn::Sheet),
+            _ => bail!("coordinates is page, preview or sheet, not {c}"),
         },
     };
     let check_fractions = |values: &[f64]| {
         ensure!(
-            !on_preview || values.iter().all(|v| (0.0..=1.0).contains(v)),
-            "with coordinates preview, a zone is in fractions of the page (0..1)"
+            seen.is_none() || values.iter().all(|v| (0.0..=1.0).contains(v)),
+            "with coordinates preview or sheet, a zone is in fractions of the page (0..1)"
         );
         Ok(())
     };
@@ -1919,7 +2312,7 @@ fn zone_polygon(v: &Value, from_preview: FromPreview) -> Result<Vec<[f64; 2]>> {
             let mut r: [f64; 4] =
                 serde_json::from_value(r.clone()).context("rect is [x, y, width, height]")?;
             check_fractions(&r)?;
-            if on_preview {
+            if seen.is_some() {
                 // Cut at the edges of the page, like the region of a preview.
                 r[2] = r[2].min(1.0 - r[0]);
                 r[3] = r[3].min(1.0 - r[1]);
@@ -1942,8 +2335,8 @@ fn zone_polygon(v: &Value, from_preview: FromPreview) -> Result<Vec<[f64; 2]>> {
         polygon.len() >= 3 && polygon.iter().flatten().all(|v| v.is_finite()),
         "a polygon has at least three corners"
     );
-    if on_preview {
-        return polygon.into_iter().map(from_preview).collect();
+    if let Some(seen) = seen {
+        return polygon.into_iter().map(|p| from_preview(seen, p)).collect();
     }
     Ok(polygon)
 }
@@ -2115,14 +2508,29 @@ fn image_brief(p: &Project, i: usize) -> Value {
 }
 
 fn page_brief(i: usize, pa: &PageAnalysis) -> Value {
-    json!({
+    let mut v = json!({
         "page": PageId { image: i, sub: pa.sub },
         "rotation": pa.rotation,
         "skew": skew_value(pa),
         "content_box": pa.content_box.map(rect4),
         "content_detected": pa.content_detected,
         "paper_box": pa.paper_box.map(rect4),
-    })
+    });
+    if let Some(frame) = pa.frame_box {
+        v["frame_box"] = json!(rect4(frame));
+    }
+    if let Some(adjustment) = pa.light_print {
+        v["light_print"] = json!(adjustment);
+    }
+    v
+}
+
+fn rect_of(v: &Value) -> Option<[f64; 4]> {
+    serde_json::from_value(v.clone()).ok()
+}
+
+fn size_of(v: &Value) -> Option<[f64; 2]> {
+    serde_json::from_value(v.clone()).ok()
 }
 
 fn rect4(r: RectF) -> [f64; 4] {
@@ -2316,6 +2724,9 @@ fn with_defaults(v: &mut Value) {
         v["page_layout"]["auto_margins"] = json!(false);
     }
     let out = &mut v["output"];
+    if out["threshold"].get("auto").is_none() {
+        out["threshold"]["auto"] = json!(false);
+    }
     if out.get("filters").is_none() {
         out["filters"] = json!([]);
     }
@@ -2459,7 +2870,7 @@ impl SourceCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scantailor_core::{DewarpMode, TextColor, sample};
+    use scantailor_core::{Despeckling, DewarpMode, TextColor, sample};
 
     /// An idle server lets go of the last image, and loads it again when it is needed.
     /// An image too large for a client goes as a JPEG, smaller if it must be.
@@ -2616,6 +3027,12 @@ mod tests {
         .unwrap();
         assert_eq!(back.output, o.output);
         assert!(patch_options(&o, &json!({"output": {"morphology": 1.5}})).is_err());
+        // The automatic adjustment of the threshold, left out of a file when it is off.
+        let auto = patch_options(&o, &json!({"output": {"threshold": {"auto": true}}})).unwrap();
+        assert!(auto.output.threshold.auto && !o.output.threshold.auto);
+        assert_eq!(options_value(&o)["output"]["threshold"]["auto"], false);
+        let back = patch_options(&auto, &json!({"output": {"threshold": {"auto": null}}})).unwrap();
+        assert_eq!(back.output.threshold, o.output.threshold);
         assert!(patch_options(&o, &json!({"output": {"picture_box_sensitivity": 101}})).is_err());
         // A resolution of 0 would make images of an impossible size: the server would abort.
         for bad in [
@@ -2676,8 +3093,14 @@ mod tests {
             content_box: Some([1.0, 2.0, 3.0, 4.0]),
             ..Default::default()
         };
-        // A preview of 200 x 100 pixels, 10 pixels into the page.
-        let seen = &mut |[x, y]: [f64; 2]| Ok([10.0 + x * 200.0, y * 100.0]);
+        // A preview of 200 x 100 pixels, 10 pixels into the page, and a picture of the whole page,
+        // of 300 x 200 pixels, in a sheet.
+        let seen = &mut |seen_in: SeenIn, [x, y]: [f64; 2]| {
+            Ok(match seen_in {
+                SeenIn::Preview => [10.0 + x * 200.0, y * 100.0],
+                SeenIn::Sheet => [x * 300.0, y * 200.0],
+            })
+        };
         let mut set =
             |v: Value| Args::new(&v, tool).and_then(|a| page_settings(&a, boxed.clone(), seen));
         // A page has one content: a box, the whole page or none.
@@ -2721,7 +3144,7 @@ mod tests {
             &json!({"page": "0", "add_picture_zones": [{"rect": [1, 1, 1, 1], "kind": "picture"}]}),
             tool,
         )
-        .and_then(|a| page_settings(&a, o.clone(), &mut |_| bail!("no preview")))
+        .and_then(|a| page_settings(&a, o.clone(), &mut |_, _| bail!("no preview")))
         .unwrap();
         assert_eq!(more.picture_zones.len(), 3);
         for bad in [
@@ -2743,6 +3166,7 @@ mod tests {
             {"polygon": [[0, 0], [1, 0], [0, 1]], "coordinates": "preview"},
             {"rect": [0.5, 0.25, 0.75, 0.5], "coordinates": "page"},
             {"rect": [0.5, 0.25, 0.75, 0.5], "coordinates": null},
+            {"rect": [0.5, 0.25, 0.75, 0.5], "coordinates": "sheet"},
         ]}))
         .unwrap();
         let polygons: Vec<_> = o.fill_zones.iter().map(|z| z.polygon.clone()).collect();
@@ -2750,7 +3174,9 @@ mod tests {
         assert_eq!(polygons[0], seen_at);
         assert_eq!(polygons[1], [[10.0, 0.0], [210.0, 0.0], [10.0, 100.0]]);
         let pixels = FillZone::rect([0.5, 0.25, 0.75, 0.5], FillZone::WHITE).polygon;
-        assert_eq!(polygons[2..], [pixels.clone(), pixels]);
+        assert_eq!(polygons[2..4], [pixels.clone(), pixels]);
+        let in_sheet = vec![[150.0, 50.0], [300.0, 50.0], [300.0, 150.0], [150.0, 150.0]];
+        assert_eq!(polygons[4], in_sheet);
         for (bad, why) in [
             (
                 json!({"rect": [300, 200, 40, 50], "coordinates": "preview"}),
@@ -2766,12 +3192,59 @@ mod tests {
             ),
             (
                 json!({"rect": [0, 0, 1, 1], "coordinates": "scan"}),
-                "page or preview",
+                "page, preview or sheet",
             ),
         ] {
             let e = set(json!({"page": "0", "add_ocr_ignore_zones": [bad]})).unwrap_err();
             assert!(format!("{e:#}").contains(why), "{e:#}");
         }
+        // Areas of the black and white: with a threshold, a despeckling or both.
+        let o = set(
+            json!({"page": "0", "despeckle": "off", "threshold_adjustment": 5, "bw_zones": [
+                {"rect": [1, 2, 3, 4], "despeckle": "aggressive", "threshold_adjustment": null},
+                {"rect": [0, 0, 1, 1], "coordinates": "sheet", "threshold_adjustment": -20},
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(o.despeckle, Some(Despeckling::Off));
+        let areas: Vec<_> = o
+            .bw_zones
+            .iter()
+            .map(|z| (z.threshold_adjustment, z.despeckle))
+            .collect();
+        assert_eq!(
+            areas,
+            [(None, Some(Despeckling::Aggressive)), (Some(-20), None)]
+        );
+        assert_eq!(o.bw_zones[1].polygon[2], [300.0, 200.0]);
+        for (bad, why) in [
+            (
+                json!({"rect": [1, 1, 1, 1]}),
+                "a threshold_adjustment, a despeckle",
+            ),
+            (
+                json!({"rect": [1, 1, 1, 1], "despeckle": null}),
+                "a threshold_adjustment",
+            ),
+            (
+                json!({"rect": [1, 1, 1, 1], "despeckle": "much"}),
+                "despeckle is",
+            ),
+            (
+                json!({"rect": [1, 1, 1, 1], "threshold_adjustment": 0.5}),
+                "whole number",
+            ),
+            (
+                json!({"rect": [1, 1, 0, 1], "despeckle": "off"}),
+                "positive width",
+            ),
+        ] {
+            let e = set(json!({"page": "0", "bw_zones": [bad]})).unwrap_err();
+            assert!(format!("{e:#}").contains(why), "{e:#}");
+        }
+        let o = set(json!({"page": "0", "despeckle": null, "bw_zones": []})).unwrap();
+        assert!(o.despeckle.is_none() && o.bw_zones.is_empty());
+        assert!(set(json!({"page": "0", "despeckle": "much"})).is_err());
         // OCR: the languages of the page, and the areas it does not read.
         let o = set(
             json!({"page": "0", "ocr_languages": "por, eng", "ocr_ignore_zones": [
@@ -2787,12 +3260,47 @@ mod tests {
             ]}),
             tool,
         )
-        .and_then(|a| page_settings(&a, o, &mut |_| bail!("no preview")))
+        .and_then(|a| page_settings(&a, o, &mut |_, _| bail!("no preview")))
         .unwrap();
         assert_eq!(more.ocr_languages, None);
         assert_eq!(more.ocr_ignore_zones.len(), 2);
         assert!(set(json!({"page": "0", "ocr_languages": " + "})).is_err());
         assert!(set(json!({"page": "0", "ocr_ignore_zones": [{"rect": [1, 1, 0, 1]}]})).is_err());
+        // Text on its side, of the page and of areas of it; the same area for two directions.
+        let o = set(
+            json!({"page": "0", "ocr_rotation": "left", "ocr_skip_drawings": false, "ocr_zones": [
+                {"rect": [1, 2, 3, 4], "rotation": "right"},
+                {"rect": [0, 0, 1, 1], "coordinates": "sheet"},
+            ], "add_ocr_zones": [{"rect": [1, 2, 3, 4], "rotation": 180}]}),
+        )
+        .unwrap();
+        assert_eq!(o.ocr_rotation, Some(Orientation::Left));
+        assert_eq!(o.ocr_skip_drawings, Some(false));
+        let turns: Vec<_> = o.ocr_zones.iter().map(|z| z.rotation).collect();
+        assert_eq!(
+            turns,
+            [
+                Orientation::Right,
+                Orientation::None,
+                Orientation::UpsideDown
+            ]
+        );
+        assert_eq!(o.ocr_zones[1].polygon[2], [300.0, 200.0]);
+        for (turn, want) in [
+            (json!(90), Some(Orientation::Right)),
+            (json!("270"), Some(Orientation::Left)),
+            (json!("none"), Some(Orientation::None)),
+            (json!(null), None),
+        ] {
+            let o = set(json!({"page": "0", "ocr_rotation": turn})).unwrap();
+            assert_eq!(o.ocr_rotation, want, "{turn}");
+        }
+        for bad in [json!(45), json!("up"), json!([90])] {
+            let zone = json!({"rect": [1, 1, 1, 1], "rotation": bad});
+            let e = set(json!({"page": "0", "ocr_zones": [zone]})).unwrap_err();
+            assert!(format!("{e:#}").contains("is no turn of text"), "{e:#}");
+            assert!(set(json!({"page": "0", "ocr_rotation": bad})).is_err());
+        }
         // The curves of the manual dewarping.
         let curves = json!({"top": [[10, 10], [50, 5], [90, 10]], "bottom": [[10, 90], [90, 90]]});
         let o = set(json!({"page": "0", "dewarp_curves": curves})).unwrap();
@@ -2809,6 +3317,35 @@ mod tests {
                 .dewarp_curves
                 .is_none()
         );
+    }
+
+    /// A hint about unsure words comes when they are many, and says what to do.
+    #[test]
+    fn notes_of_the_text_read() {
+        let notes = |words, unsure_words, failed, skips_drawings| {
+            let read = OcrSummary {
+                engine: "Tesseract".into(),
+                languages: "eng".into(),
+                recognized: 3,
+                cached: 0,
+                failed,
+                words,
+                dropped_words: 0,
+                unsure_words,
+                drawings: 0,
+            };
+            ocr_notes(&read, skips_drawings)
+        };
+        assert!(notes(1000, 12, 0, false).is_empty());
+        assert!(notes(10_000, 90, 0, false).is_empty());
+        let n = notes(1000, 200, 1, false);
+        assert_eq!(n.len(), 2);
+        assert!(
+            n[1].starts_with("200 of the 1000 words") && n[1].contains("ocr_min_confidence 50")
+        );
+        // What is done already is not proposed.
+        assert!(n[1].contains("ocr_skip_drawings"));
+        assert!(!notes(1000, 200, 0, true)[0].contains("ocr_skip_drawings"));
     }
 
     #[test]

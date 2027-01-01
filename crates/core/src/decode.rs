@@ -21,6 +21,13 @@ pub enum Pixels {
 }
 
 impl Pixels {
+    pub(crate) fn size(&self) -> (u32, u32) {
+        match self {
+            Pixels::Gray(g) => g.size(),
+            Pixels::Rgb(c) => c.size(),
+        }
+    }
+
     /// The gray version of the image, and its colors if it has any.
     pub(crate) fn split(self) -> (GrayImage, Option<RgbImage>) {
         match self {

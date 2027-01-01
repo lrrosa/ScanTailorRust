@@ -5,10 +5,10 @@
 //! content.
 
 use std::cell::LazyCell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use scantailor_imageproc::binarize::binarize_wolf;
-use scantailor_imageproc::conncomp::find_components;
+use scantailor_imageproc::conncomp::{Component, find_components};
 use scantailor_imageproc::despeckle::despeckle_in_place;
 use scantailor_imageproc::influence::spread_labels;
 use scantailor_imageproc::morphology::{close_brick, dilate_brick, open_brick};
@@ -25,18 +25,32 @@ use scantailor_imageproc::{
 /// Resolution the detection works at.
 pub const CONTENT_DPI: u32 = 150;
 
+/// What [`find_content_box`] finds, in pixels of its image.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FoundContent {
+    /// The content box; `None` if the page looks blank.
+    pub content: Option<Rect>,
+    /// The frame printed around the page, if it has one.
+    pub frame: Option<Rect>,
+}
+
+/// Finds the content box (`ContentBoxFinder::findContentBox`), which is the frame printed around
+/// the page where there is one ([`super::frame`]).
+///
 /// `gray150`: the deskewed page (K space) at 150 DPI, where areas outside the image are dark;
-/// `outline150`: the page outline in it. Returns the content box in `gray150` pixels, or `None`
-/// if the page looks blank (`ContentBoxFinder::findContentBox`).
+/// `outline150`: the page outline in it; `text150`: the part of it that the text of a page without
+/// a frame is looked for in, all of it or what is between the dirt at its edges
+/// ([`crate::stages::split::Detected::look_between`]).
 pub fn find_content_box(
     gray150: &GrayImage,
     outline150: &[PointF],
+    text150: &[PointF],
     level: DespeckleLevel,
-) -> Option<Rect> {
+) -> FoundContent {
     if gray150.width() == 0 || gray150.height() == 0 {
-        return None;
+        return FoundContent::default();
     }
-    let bw = page_without_holes(gray150, outline150);
+    let mut bw = page_without_holes(gray150, outline150);
     crate::debug::gray("content_gray150", gray150);
     crate::debug::binary("content_bw150", &bw);
     // Of a page that was rotated, a tab at the edge of the paper touches what lies outside; one
@@ -45,10 +59,24 @@ pub fn find_content_box(
     let mut on_paper = bw.clone();
     fill_except(&mut on_paper, BWColor::White, outline150);
     tabs.extend(printed_tabs(&on_paper));
-    drop(on_paper);
-    let found = content_box_of(bw, level);
-    tabs.into_iter()
-        .fold(found, |all, tab| Some(all.map_or(tab, |r| r.unite(&tab))))
+    let frame = super::frame::find_frame(&on_paper, gray150, outline150, CONTENT_DPI);
+    let found = match frame {
+        Some(frame) => Some(super::frame::content_around(&on_paper, frame, CONTENT_DPI)),
+        None if text150 == outline150 => content_box_of(bw, level),
+        // As on a page cut there.
+        None => {
+            fill_except(&mut bw, BWColor::Black, text150);
+            let area = RectF::bounding(text150)
+                .to_rect_outer()
+                .intersect(&bw.rect());
+            let found = content_box_of(bw.crop(area), level);
+            found.map(|r| Rect::new(r.x + area.x, r.y + area.y, r.w, r.h))
+        }
+    };
+    let content = tabs
+        .into_iter()
+        .fold(found, |all, tab| Some(all.map_or(tab, |r| r.unite(&tab))));
+    FoundContent { content, frame }
 }
 
 /// The page `gray150` in black and white, black outside its outline, without its punched holes,
@@ -189,23 +217,58 @@ fn content_box_of(bw: BinaryImage, level: DespeckleLevel) -> Option<Rect> {
     (!rect.is_empty() && is_written(&content, rect)).then_some(rect)
 }
 
-/// Whether the ink of `content` in `rect` is more than the dust of a blank page: specks, and the
-/// broken lines that dust on the glass leaves down the image. An addition of this port.
+/// Whether the ink of `content` in `rect` is more than the dust of a blank page: specks, the
+/// broken lines that dust on the glass leaves down the image, and what single holes, staples and
+/// the wire of a spiral leave along the edges. An addition of this port.
 fn is_written(content: &BinaryImage, rect: Rect) -> bool {
     // At 150 DPI: the digits of a page number are 1.9 mm tall or more; several marks of 1.4 mm
     // are text too.
     const TALL: i32 = 11;
     const SHORT: i32 = 8;
     const MIN_SHORT: usize = 3;
-    let (_, marks) = find_components(&content.crop(rect), Connectivity::Conn8);
+    // A spot: what is as solid as this, and no longer than so many times its width, or so close to
+    // the edge of the page; with no mark beside it within so many pixels (4 mm), as a letter has.
+    const SOLID: f64 = 0.62;
+    const ROUND: i32 = 3;
+    const AT_EDGE: i32 = 50;
+    const BESIDE: i32 = 24;
+    // But for a digit, which a page number may be alone: taller than wide, of up to 5 mm, in this
+    // part of the page at its top or bottom, and so far (12 mm) from its sides.
+    const MAX_DIGIT: i32 = 30;
+    const NUMBER_AT: f64 = 0.15;
+    const TO_SIDE: i32 = 75;
+    let (_, mut marks) = find_components(&content.crop(rect), Connectivity::Conn8);
     let long = |r: &Rect| r.w.max(r.h);
-    let short = marks
+    // A thin line across the page is a rule; one down it, most likely dust.
+    marks.retain(|c| long(&c.rect) >= SHORT / 2 && c.rect.w >= 3);
+    let (w, h) = (content.width() as i32, content.height() as i32);
+    let is_spot = |c: &Component| {
+        let r = c.rect;
+        let solid = c.pixels as f64 >= SOLID * r.area() as f64 && long(&r) <= ROUND * r.w.min(r.h);
+        let (x, y) = (rect.x + r.x + r.w / 2, rect.y + r.y + r.h / 2);
+        let (to_side, to_end) = (x.min(w - x), y.min(h - y));
+        let number = (TALL..=MAX_DIGIT).contains(&r.h)
+            && (5 * r.w..=10 * r.w).contains(&(4 * r.h))
+            && to_end as f64 <= NUMBER_AT * h as f64
+            && to_side > TO_SIDE;
+        if number {
+            return false;
+        }
+        let at_edge = to_side.min(to_end) <= AT_EDGE;
+        let area = Rect::new(r.x - BESIDE, r.y, r.w + 2 * BESIDE, r.h);
+        let alone = marks
+            .iter()
+            .filter(|o| !o.rect.intersect(&area).is_empty())
+            .count()
+            == 1;
+        alone && (solid || at_edge)
+    };
+    let sizes: Vec<i32> = marks
         .iter()
-        // A thin line across the page is a rule; one down it, most likely dust.
-        .filter(|c| long(&c.rect) >= SHORT && c.rect.w >= 3)
-        .count();
-    let written =
-        short >= MIN_SHORT || marks.iter().any(|c| long(&c.rect) >= TALL && c.rect.w >= 3);
+        .filter(|c| long(&c.rect) >= SHORT && !is_spot(c))
+        .map(|c| long(&c.rect))
+        .collect();
+    let written = sizes.len() >= MIN_SHORT || sizes.iter().any(|&s| s >= TALL);
     if !written {
         log::debug!("only specks in {rect:?}: a blank page");
     }
@@ -957,6 +1020,126 @@ pub fn remove_what_touches_the_edges(img: &mut BinaryImage) {
     img.subtract_assign(&touching);
 }
 
+/// As [`ink_outside`], of the marks that are text only: for a content box that was set by hand, or
+/// is a frame printed around the page, around which there is nothing to look for but text that it
+/// cuts or leaves out. These are the marks that its sides go through, the letters right beside one
+/// in it (their accents and dots too), and those of a line of letters outside it, across the page
+/// or down it. Lone spots, holes, the edge of the paper and lines are left out.
+pub fn text_outside(bw: &BinaryImage, content: Rect, skip: u32, depth: u32) -> [u32; 4] {
+    // At 150 DPI: marks of up to 10 mm are letters, and those of 1 mm or more may be.
+    const MAX: i32 = 60;
+    const MIN: i32 = 6;
+    /// The gaps between the letters of a word, and between a letter and its accent.
+    const BESIDE: i32 = 12;
+    const ABOVE: i32 = 8;
+    /// This many letters in a row are a line of text, and so many one under the other.
+    const ROW: usize = 4;
+    const COLUMN: usize = 5;
+    let (map, marks) = find_components(bw, Connectivity::Conn8);
+    let grown = |by: i32| {
+        Rect::new(
+            content.x - by,
+            content.y - by,
+            content.w + 2 * by,
+            content.h + 2 * by,
+        )
+    };
+    let (edge, ring) = (grown(skip as i32), grown((skip + depth) as i32));
+    let inner = grown(-3);
+    let is_in = |r: &Rect, area: &Rect| r.intersect(area) == *r;
+    let long = |r: &Rect| r.w.max(r.h);
+    let letters: Vec<Rect> = marks
+        .iter()
+        .map(|c| c.rect)
+        .filter(|r| (MIN..=MAX).contains(&long(r)) && is_in(r, &content))
+        .collect();
+    let out: Vec<Rect> = marks
+        .iter()
+        .map(|c| c.rect)
+        // Letters that touch make longer marks, up to a word.
+        .filter(|r| (MIN..=MAX).contains(&r.h) && (2..=4 * MAX).contains(&r.w) && !is_in(r, &edge))
+        .collect();
+    let mut lines = in_rows(out, BESIDE, ROW, 3);
+    let out: Vec<Rect> = marks
+        .iter()
+        .map(|c| c.rect)
+        .filter(|r| (8..=MAX).contains(&r.w) && r.h <= MAX && !is_in(r, &edge))
+        .collect();
+    lines.extend(in_columns(&out, BESIDE - 3, COLUMN));
+    let mut text = BinaryImage::new(bw.width(), bw.height());
+    for c in &marks {
+        let r = c.rect;
+        if is_in(&r, &edge) || r.intersect(&ring).is_empty() {
+            continue;
+        }
+        let of_a_line = lines.contains(&r);
+        let close = |dx: i32, dy: i32| {
+            let area = Rect::new(r.x - dx, r.y - dy, r.w + 2 * dx, r.h + 2 * dy);
+            letters.iter().any(|l| !l.intersect(&area).is_empty())
+        };
+        let by_a_letter = long(&r) <= MAX && (close(BESIDE, 0) || close(0, ABOVE));
+        let solid = c.pixels as f64 >= 0.62 * r.area() as f64;
+        let crossed = !r.intersect(&inner).is_empty() && !(solid && long(&r) <= MAX / 3);
+        if !of_a_line && !by_a_letter && !crossed {
+            continue;
+        }
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                if map.label(x as u32, y as u32) == c.label {
+                    text.set(x as u32, y as u32, true);
+                }
+            }
+        }
+    }
+    ink_outside(&text, content, skip, depth)
+}
+
+/// The marks that are in a column of `least` or more, each up to `gap` pixels from the next, one
+/// under the other and of about the same width, as the letters of a line down the page are.
+pub(super) fn in_columns(marks: &[Rect], gap: i32, least: usize) -> Vec<Rect> {
+    let turned = |r: &Rect| Rect::new(r.y, r.x, r.h, r.w);
+    let found = in_rows(marks.iter().map(turned).collect(), gap, least, 2);
+    found.iter().map(turned).collect()
+}
+
+/// The marks that are in a row of `least` or more, each up to `gap` pixels from the next, side by
+/// side and at most `times` as high as the next, as the letters of a line are.
+fn in_rows(mut marks: Vec<Rect>, gap: i32, least: usize, times: i32) -> HashSet<Rect> {
+    marks.sort_by_key(|r| (r.x, r.y));
+    // The row each mark is in, by its first mark.
+    let mut row: Vec<usize> = (0..marks.len()).collect();
+    fn first(row: &mut [usize], mut i: usize) -> usize {
+        while row[i] != i {
+            row[i] = row[row[i]];
+            i = row[i];
+        }
+        i
+    }
+    for (i, a) in marks.iter().enumerate() {
+        for (j, b) in marks.iter().enumerate().skip(i + 1) {
+            if b.x > a.right() + gap {
+                break;
+            }
+            let (low, high) = (a.h.min(b.h), a.h.max(b.h));
+            let shared = a.bottom().min(b.bottom()) - a.y.max(b.y);
+            if 2 * shared >= low && high <= times * low {
+                let (p, q) = (first(&mut row, i), first(&mut row, j));
+                row[p.max(q)] = p.min(q);
+            }
+        }
+    }
+    let firsts: Vec<usize> = (0..marks.len()).map(|i| first(&mut row, i)).collect();
+    let mut sizes = vec![0; marks.len()];
+    for &f in &firsts {
+        sizes[f] += 1;
+    }
+    let in_row = marks
+        .iter()
+        .zip(&firsts)
+        .filter(|(_, f)| sizes[**f] >= least);
+    in_row.map(|(r, _)| *r).collect()
+}
+
 /// For each side of `content` (left, top, right, bottom), the number of pixels along it that
 /// have black pixels of `bw` outside it, at a distance from `skip` to `skip + depth` pixels.
 pub fn ink_outside(bw: &BinaryImage, content: Rect, skip: u32, depth: u32) -> [u32; 4] {
@@ -1054,6 +1237,10 @@ fn remove_areas_touching_borders(img: &mut BinaryImage) {
 mod tests {
     use super::*;
 
+    fn content_of(g: &GrayImage, outline: &[PointF], level: DespeckleLevel) -> Option<Rect> {
+        find_content_box(g, outline, outline, level).content
+    }
+
     #[test]
     fn finds_text_and_ignores_border_shadow() {
         let (w, h) = (1200u32, 1700u32);
@@ -1085,7 +1272,7 @@ mod tests {
             PointF::new(w as f64, h as f64),
             PointF::new(0.0, h as f64),
         ];
-        let r = find_content_box(&g, &outline, DespeckleLevel::Normal).expect("content");
+        let r = content_of(&g, &outline, DespeckleLevel::Normal).expect("content");
         assert!((r.x - 200).abs() <= 2 && (r.y - 300).abs() <= 2, "{r:?}");
         assert!(
             (r.right() - 998).abs() <= 4 && (r.bottom() - 1270).abs() <= 2,
@@ -1205,7 +1392,7 @@ mod tests {
             PointF::new(600.0, 800.0),
             PointF::new(0.0, 800.0),
         ];
-        assert_eq!(find_content_box(&g, &outline, DespeckleLevel::Normal), None);
+        assert_eq!(content_of(&g, &outline, DespeckleLevel::Normal), None);
     }
 
     fn outline_of(g: &GrayImage) -> [PointF; 4] {
@@ -1238,7 +1425,7 @@ mod tests {
     fn index_tabs_are_content() {
         let mut g = text_page();
         block(&mut g, Rect::new(1120, 500, 80, 90), 15);
-        let shadow = find_content_box(&g, &outline_of(&g), DespeckleLevel::Normal).unwrap();
+        let shadow = content_of(&g, &outline_of(&g), DespeckleLevel::Normal).unwrap();
         assert!((shadow.right() - 998).abs() <= 4, "{shadow:?}");
         // A "2": two strokes and a line.
         for r in [
@@ -1248,7 +1435,7 @@ mod tests {
         ] {
             block(&mut g, r, 235);
         }
-        let tab = find_content_box(&g, &outline_of(&g), DespeckleLevel::Normal).unwrap();
+        let tab = content_of(&g, &outline_of(&g), DespeckleLevel::Normal).unwrap();
         assert!((tab.right() - 1200).abs() <= 2, "{tab:?}");
         assert!((tab.x - 200).abs() <= 2, "{tab:?}");
     }
@@ -1261,11 +1448,104 @@ mod tests {
             block(&mut g, Rect::new(x, y, 5, 5), 20);
         }
         block(&mut g, Rect::new(600, 300, 2, 60), 20);
-        let found = find_content_box(&g, &outline_of(&g), DespeckleLevel::Cautious);
+        let found = content_of(&g, &outline_of(&g), DespeckleLevel::Cautious);
         assert_eq!(found, None);
         block(&mut g, Rect::new(600, 1600, 8, 14), 20);
-        let found = find_content_box(&g, &outline_of(&g), DespeckleLevel::Cautious);
+        let found = content_of(&g, &outline_of(&g), DespeckleLevel::Cautious);
         assert!(found.is_some());
+    }
+
+    /// What holes and the wire of a spiral leave on a blank page is not its content: solid spots,
+    /// larger than a page number, and marks at the edge. A word is.
+    #[test]
+    fn spots_of_holes_are_not_content() {
+        let mut g = GrayImage::filled(1200, 1700, 230);
+        for (cx, cy) in [(60i32, 420i32), (62, 900), (58, 1350), (300, 700)] {
+            for y in -9i32..=9 {
+                for x in -9i32..=9 {
+                    if x * x + y * y <= 81 {
+                        block(&mut g, Rect::new(cx + x, cy + y, 1, 1), 40);
+                    }
+                }
+            }
+        }
+        // A hook at the edge, not solid, and what is left of a hole at the foot of the page.
+        block(&mut g, Rect::new(20, 1100, 4, 30), 40);
+        block(&mut g, Rect::new(20, 1126, 22, 4), 40);
+        block(&mut g, Rect::new(52, 1600, 15, 25), 40);
+        let found = content_of(&g, &outline_of(&g), DespeckleLevel::Cautious);
+        assert_eq!(found, None);
+        for i in 0..5 {
+            block(&mut g, Rect::new(500 + i * 20, 800, 12, 16), 30);
+        }
+        let found = content_of(&g, &outline_of(&g), DespeckleLevel::Cautious);
+        assert!(found.is_some());
+    }
+
+    /// The dirt at the edge of the paper is left out where the text is looked for between lines.
+    #[test]
+    fn text_is_looked_for_between_lines() {
+        let mut g = text_page();
+        for y in (330..1250).step_by(44) {
+            block(&mut g, Rect::new(8, y, 14, 30), 30);
+        }
+        let outline = outline_of(&g);
+        let between = [(60.0, 0.0), (1200.0, 0.0), (1200.0, 1700.0), (60.0, 1700.0)]
+            .map(|(x, y)| PointF::new(x, y));
+        let found = find_content_box(&g, &outline, &between, DespeckleLevel::Normal);
+        let r = found.content.expect("content");
+        assert!((r.x - 200).abs() <= 3 && (r.y - 300).abs() <= 3, "{r:?}");
+        assert!(
+            (r.right() - 998).abs() <= 4 && (r.bottom() - 1270).abs() <= 4,
+            "{r:?}"
+        );
+    }
+
+    /// Around a box set by hand, letters that it cuts or leaves beside others count; holes, specks
+    /// and lines beside it do not.
+    #[test]
+    fn text_outside_is_what_the_box_cuts() {
+        let content = Rect::new(100, 100, 400, 600);
+        let mut g = GrayImage::filled(600, 800, 255);
+        for i in 0..12 {
+            block(&mut g, Rect::new(120 + i * 20, 300, 12, 16), 0);
+        }
+        let outside = |g: &GrayImage| text_outside(&BinaryImage::from_gray(g, 128), content, 2, 30);
+        assert_eq!(outside(&g), [0; 4]);
+        // A hole at the left, a speck above, a rule at the right, a hole on the lower side.
+        block(&mut g, Rect::new(72, 400, 18, 18), 0);
+        block(&mut g, Rect::new(300, 84, 5, 5), 0);
+        block(&mut g, Rect::new(522, 120, 3, 500), 0);
+        block(&mut g, Rect::new(300, 692, 17, 17), 0);
+        assert_eq!(outside(&g), [0; 4]);
+        // A line of letters under the box, and fewer marks that are none.
+        let mut line = g.clone();
+        for i in 0..5 {
+            block(&mut line, Rect::new(250 + i * 20, 712, 12, 16), 0);
+        }
+        assert_eq!(outside(&line), [0, 0, 0, 60]);
+        let mut dirt = g.clone();
+        for i in 0..3 {
+            block(&mut dirt, Rect::new(250 + i * 20, 712, 12, 16), 0);
+            block(&mut dirt, Rect::new(400 + i * 40, 712, 12, 16), 0);
+        }
+        assert_eq!(outside(&dirt), [0; 4]);
+        // Letters one under the other beside it.
+        let mut column = g.clone();
+        for i in 0..6 {
+            block(&mut column, Rect::new(505, 200 + i * 20, 14, 14), 0);
+        }
+        assert_eq!(outside(&column), [0, 0, 84, 0]);
+        // The last letters of a line, outside.
+        let mut cut = g.clone();
+        for i in 0..5 {
+            block(&mut cut, Rect::new(420 + i * 20, 500, 12, 16), 0);
+        }
+        assert_eq!(outside(&cut), [0, 0, 16, 0]);
+        // A tall letter cut by the lower side.
+        block(&mut g, Rect::new(200, 680, 4, 40), 0);
+        block(&mut g, Rect::new(200, 716, 24, 4), 0);
+        assert_eq!(outside(&g), [0, 0, 0, 24]);
     }
 
     /// Slots over a light background, too pale to be ink but for a speck here and there, are found
@@ -1290,7 +1570,7 @@ mod tests {
         }
         let page = page_without_holes(&g, &outline_of(&g));
         assert_eq!(page.count_black_in(Rect::new(800, 0, 100, 1260)), 0);
-        let found = find_content_box(&g, &outline_of(&g), DespeckleLevel::Cautious).unwrap();
+        let found = content_of(&g, &outline_of(&g), DespeckleLevel::Cautious).unwrap();
         assert!(found.right() < 790 && found.y > 140, "{found:?}");
     }
 }

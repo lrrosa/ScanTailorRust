@@ -13,7 +13,7 @@ use crate::accel::Accelerator;
 use crate::geometry::{PageFrame, map_points};
 use crate::io::{Dpi, OutputImage, SourceImage};
 use crate::params::ColorMode;
-use crate::project::{InkOutside, PageId, PagePlan, Project};
+use crate::project::{InkOutside, PageAnalysis, PageId, PagePlan, Project};
 
 pub const OUTLINE_COLOR: [u8; 3] = [0, 90, 255];
 pub const CONTENT_COLOR: [u8; 3] = [230, 30, 30];
@@ -186,6 +186,12 @@ pub fn draw_line(img: &mut RgbImage, a: PointF, b: PointF, color: [u8; 3], thick
 /// The color of the sides of a content box with ink just outside them.
 pub const INK_OUTSIDE_COLOR: [u8; 3] = [255, 140, 0];
 
+/// The part of the deskewed page `p` that [`page_overlay`] shows, in its pixels: the page and its
+/// page rect, which may begin left of it and above it.
+pub fn overlay_area(p: &PageAnalysis, plan: &PagePlan) -> RectF {
+    RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]).unite(&plan.page_rect)
+}
+
 /// A deskewed page with its layout drawn over it, at most `max_size` pixels on its longer side,
 /// gray outside the page: the page outline (blue), the paper where dark borders were found
 /// around it (magenta), the content box with its padding (red), the page rect with the margins
@@ -201,8 +207,7 @@ pub fn page_overlay(
     project.analysis(plan.id.image)?.check_source(src)?;
     let p = project.page_analysis(plan.id)?;
     let (orig_to_page, frame) = project.page_transform(plan.id)?;
-    let page = RectF::new(0.0, 0.0, p.page_size[0], p.page_size[1]);
-    let region = page.unite(&plan.page_rect);
+    let region = overlay_area(p, plan);
     let s = (max_size.max(16) as f64 / region.w.max(region.h).max(1.0)).min(1.0);
     let to_thumb = Affine2::translate(-region.x, -region.y).then(&Affine2::scale(s, s));
     let inv = orig_to_page
@@ -270,6 +275,16 @@ pub struct SheetPage {
     pub page: PageId,
     pub row: u32,
     pub column: u32,
+    /// Where its picture is in the sheet: x, y, width and height, pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<[u32; 4]>,
+    /// The resolution of the picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dpi: Option<f64>,
+    /// What the picture shows, in [`SheetView::Boxes`]: x, y, width and height in pixels of the
+    /// deskewed page ([`overlay_area`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_area: Option<[f64; 4]>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub blank: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -306,6 +321,9 @@ pub fn contact_sheet(
             page: plan.id,
             row: i as u32 / columns,
             column: i as u32 % columns,
+            picture: None,
+            dpi: None,
+            page_area: None,
             blank: !plan.has_content,
             warnings: Vec::new(),
             error: None,
@@ -342,9 +360,14 @@ pub fn contact_sheet(
             .collect();
         for (i, r) in results.into_iter().flatten() {
             match r {
-                Ok((thumb, warnings)) => {
-                    thumbs[i] = Some(thumb);
-                    pages[i].warnings = warnings;
+                Ok(c) => {
+                    let page = &mut pages[i];
+                    // Its place in the cell is added below.
+                    page.picture = Some([0, 0, c.picture.width(), c.picture.height()]);
+                    page.dpi = Some(c.dpi);
+                    page.page_area = c.area.map(|r| [r.x, r.y, r.w, r.h]);
+                    page.warnings = c.warnings;
+                    thumbs[i] = Some(c.picture);
                 }
                 Err(e) => pages[i].error = Some(format!("{e:#}")),
             }
@@ -357,12 +380,14 @@ pub fn contact_sheet(
     let (cw, ch) = (cell + GAP, cell + LABEL + GAP);
     let (w, h) = (columns * cw + GAP, rows * ch + GAP);
     let mut sheet = RgbImage::from_raw(w, h, vec![225; (w * h * 3) as usize]);
-    for (page, thumb) in pages.iter().zip(&thumbs) {
+    for (page, thumb) in pages.iter_mut().zip(&thumbs) {
         let (x0, y0) = (GAP + page.column * cw, GAP + page.row * ch);
         fill(&mut sheet, x0, y0, cell, cell, [255; 3]);
         if let Some(t) = thumb {
             let (tw, th) = (t.width().min(cell), t.height().min(cell));
-            blit(&mut sheet, t, x0 + (cell - tw) / 2, y0 + (cell - th) / 2);
+            let (x, y) = (x0 + (cell - tw) / 2, y0 + (cell - th) / 2);
+            blit(&mut sheet, t, x, y);
+            page.picture = Some([x, y, tw, th]);
         }
         let flagged = !page.warnings.is_empty() || page.error.is_some();
         let bg = if flagged { [255, 190, 110] } else { [255; 3] };
@@ -381,10 +406,16 @@ pub fn contact_sheet(
     Ok((sheet, pages))
 }
 
-/// The picture of a page in a contact sheet, and its warnings.
-type Cell = (RgbImage, Vec<String>);
+/// The picture of a page in a contact sheet, its resolution, the part of the deskewed page it
+/// shows ([`SheetPage::page_area`]) and the warnings of the page.
+struct Cell {
+    picture: RgbImage,
+    dpi: f64,
+    area: Option<RectF>,
+    warnings: Vec<String>,
+}
 
-/// The picture of one page of a contact sheet, and its warnings.
+/// The cell of one page of a contact sheet.
 fn sheet_cell(
     project: &Project,
     accel: &Accelerator,
@@ -394,20 +425,34 @@ fn sheet_cell(
     cell: u32,
 ) -> Result<Cell> {
     let ink = project.ink_outside(accel, src, plan)?;
-    let thumb = match view {
-        SheetView::Boxes => page_overlay(project, accel, plan, src, cell, &ink)?,
+    let (picture, dpi, area) = match view {
+        SheetView::Boxes => {
+            let area = overlay_area(project.page_analysis(plan.id)?, plan);
+            let picture = page_overlay(project, accel, plan, src, cell, &ink)?;
+            let work_dpi = project.analysis(plan.id.image)?.work_dpi as f64;
+            let dpi = work_dpi * picture.width() as f64 / area.w.max(1.0);
+            (picture, dpi, Some(area))
+        }
         SheetView::Output => {
             let (img, _) = page_preview(project, accel, plan.id, src, cell, 150)?;
-            match img {
+            let out = project.options.output.dpi;
+            let dpi = out.x as f64 * img.size().0 as f64 / plan.output_size[0].max(1) as f64;
+            let picture = match img {
                 OutputImage::Rgb(c) => c,
                 other => gray_to_rgb(&other.to_gray()),
-            }
+            };
+            (picture, dpi, None)
         }
     };
-    Ok((thumb, ink.warnings()))
+    Ok(Cell {
+        picture,
+        dpi,
+        area,
+        warnings: ink.warnings(),
+    })
 }
 
-fn fill(img: &mut RgbImage, x0: u32, y0: u32, w: u32, h: u32, color: [u8; 3]) {
+pub(crate) fn fill(img: &mut RgbImage, x0: u32, y0: u32, w: u32, h: u32, color: [u8; 3]) {
     let (iw, ih) = (img.width(), img.height());
     let row = iw as usize * 3;
     let data = img.data_mut();
@@ -419,7 +464,7 @@ fn fill(img: &mut RgbImage, x0: u32, y0: u32, w: u32, h: u32, color: [u8; 3]) {
     }
 }
 
-fn blit(dst: &mut RgbImage, src: &RgbImage, x0: u32, y0: u32) {
+pub(crate) fn blit(dst: &mut RgbImage, src: &RgbImage, x0: u32, y0: u32) {
     let (dw, dh) = (dst.width(), dst.height());
     let w = src.width().min(dw.saturating_sub(x0)) as usize;
     let src_row = src.width() as usize * 3;
@@ -477,7 +522,14 @@ fn glyph(c: char) -> Option<[&'static str; 7]> {
 }
 
 /// Writes `text` with its top left corner at (`x`, `y`), each glyph pixel `scale` pixels wide.
-fn draw_text(img: &mut RgbImage, text: &str, x: u32, y: u32, scale: u32, color: [u8; 3]) {
+pub(crate) fn draw_text(
+    img: &mut RgbImage,
+    text: &str,
+    x: u32,
+    y: u32,
+    scale: u32,
+    color: [u8; 3],
+) {
     for (n, c) in text.chars().enumerate() {
         let Some(g) = glyph(c) else { continue };
         let gx = x + n as u32 * 6 * scale;

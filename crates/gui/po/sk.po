@@ -515,6 +515,18 @@ msgstr[0] "Prečítaný text: {n} strana (slov: {words})."
 msgstr[1] "Prečítaný text: {n} strany (slov: {words})."
 msgstr[2] "Prečítaný text: {n} strán (slov: {words})."
 
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] "Vynechané neisté slová: {n}."
+msgstr[1] "Vynechané neisté slová: {n}."
+msgstr[2] "Vynechané neisté slová: {n}."
+
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] "Neisté slová: {n}, väčšinou kúsky obrázkov a škvŕn. Najmenšia istota {least} ich vynechá."
+msgstr[1] "Neisté slová: {n}, väčšinou kúsky obrázkov a škvŕn. Najmenšia istota {least} ich vynechá."
+msgstr[2] "Neisté slová: {n}, väčšinou kúsky obrázkov a škvŕn. Najmenšia istota {least} ich vynechá."
+
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
 msgstr[0] "{n} strana bez prečítaného textu:"
@@ -957,6 +969,12 @@ msgstr "Rozlíšenie:"
 msgid "Threshold:"
 msgstr "Prah:"
 
+msgid "Thicker on light prints"
+msgstr "Hrubšie pri svetlej tlači"
+
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr "Každá strana dostane hrúbku, pri ktorej jej písmená zostanú celé: väčšiu pri svetlej kópii, žiadnu pri zreteľnej tlači. Nastavená na strane má prednosť. Strany analyzované staršou verziou dostanú hrúbku všetkých strán."
+
 msgid "Window:"
 msgstr "Okno:"
 
@@ -1032,6 +1050,15 @@ msgstr "Prehľadávateľný text (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Prečíta text strán pomocou Tesseractu a vloží ho do PDF, neviditeľný nad obrázkami, aby sa v ňom dalo vyhľadávať a kopírovať ho. Trvá to niekoľko sekúnd na stranu; prečítaný text sa uchová na ďalší export."
 
+msgid "Leave out the drawings"
+msgstr "Vynechať kresby"
+
+msgid "Least confidence:"
+msgstr "Najmenšia istota:"
+
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr "Riadky textu, ktorými si je Tesseract istý menej, sa vynechajú: pri 50 väčšina toho, čo prečíta v obrázkoch a škvrnách, a takmer žiadny text. Pri 0 žiadne. Strany sa nečítajú znova."
+
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr "Zapísané strany v poradí knihy. Doteraz nezapísané strany sa vynechajú."
 
@@ -1049,6 +1076,24 @@ msgstr "Jazyky:"
 
 msgid "Not installed: {languages}"
 msgstr "Nenainštalované: {languages}"
+
+msgid "Its text runs (OCR):"
+msgstr "Jej text beží (OCR):"
+
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr "Ako bežia riadky textu tejto strany, keď nestoja, napríklad v tabuľke vytlačenej na boku. OCR číta stranu otočenú; strana zostane, aká je. Pre časť strany nakreslite oblasť s klávesom Ctrl."
+
+msgid "OCR leaves out its drawings"
+msgstr "OCR vynechá jej kresby"
+
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] "Rovnaké nastavenia OCR pre vybrané ({n})"
+msgstr[1] "Rovnaké nastavenia OCR pre vybrané ({n})"
+msgstr[2] "Rovnaké nastavenia OCR pre vybrané ({n})"
+
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr "Schémy, rastrované obrázky a šrafovanie, ktorých čiary a bodky by sa čítali ako slová, a linky tabuliek a rámčekov. Popisky, ktoré sú určite slovami, zostanú."
 
 msgid "Choose the languages of the text."
 msgstr "Vyberte jazyky textu."
@@ -1390,11 +1435,38 @@ msgstr "Ako ScanTailor: najprv zvislé čiary (ohyb, okraje papiera), potom prá
 msgid "An area OCR does not read"
 msgstr "Oblasť, ktorú OCR nečíta"
 
+msgid "Text that runs upwards (OCR)"
+msgstr "Text bežiaci nahor (OCR)"
+
+msgid "Text that runs downwards (OCR)"
+msgstr "Text bežiaci nadol (OCR)"
+
+msgid "Upright"
+msgstr "Vzpriamene"
+
+msgid "Upwards"
+msgstr "Nahor"
+
+msgid "Downwards"
+msgstr "Nadol"
+
+msgid "Upside down"
+msgstr "Hore nohami"
+
 msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr "Oblasti, ktoré OCR nečíta (logá, rukopis): {count}"
 
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr "Oblasti, ktoré OCR číta osobitne (text na boku): {count}"
+
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr "Oblasti s vlastnou hrúbkou alebo odstránením škvŕn: {count}"
+
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr "Text týchto oblastí sa do prehľadávateľného PDF nedostane; na strane ich stále vidno."
+
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
+msgstr "OCR číta tieto oblasti osobitne, otočené tak, aby ich text stál: riadky textu bežia ako šípka. Strana zostane, aká je."
 
 msgid "As the book ({languages})"
 msgstr "Ako kniha ({languages})"
@@ -1405,11 +1477,23 @@ msgstr "Jazyky OCR:"
 msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
 msgstr "Jazyky textu tejto strany pre prehľadávateľné PDF, ak nie sú rovnaké ako jazyky knihy, napríklad pri obálke v inom jazyku."
 
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] "Rovnaké jazyky pre vybrané ({n})"
-msgstr[1] "Rovnaké jazyky pre vybrané ({n})"
-msgstr[2] "Rovnaké jazyky pre vybrané ({n})"
+msgid "PDF readers show it instead of the name of the file."
+msgstr "Prehliadače PDF ho zobrazujú namiesto názvu súboru."
+
+msgid "Title:"
+msgstr "Názov:"
+
+msgid "Author:"
+msgstr "Autor:"
+
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr "Pre čítačky obrazovky a vyhľadávanie, napríklad pt-BR, en alebo ja. Bez neho je to prvý jazyk prehľadávateľného textu."
+
+msgid "Language:"
+msgstr "Jazyk:"
+
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr "To nie je jazyk: zapíšte ho ako pt-BR, en alebo ja."
 
 msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
 msgstr "Jeho text vyzerá hore nohami, ale je ho príliš málo na to, aby sa podľa neho obrázok otočil: skontrolujte orientáciu."

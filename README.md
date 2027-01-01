@@ -67,17 +67,20 @@ The stages are the ones of ScanTailor:
    whitespace (`PageLayoutEstimator::cutAtWhitespace`), or set by hand. A spread is cut at its
    fold where the scan shows one (see [The fold of a spread](#the-fold-of-a-spread)). A strip
    along a side is cut off as an offcut when it looks like a piece of the next page, not like a
-   column of this one (see [Offcuts](#offcuts)). A page scanned on a dark background (an open
-   lid), which often makes the image wider than tall, is cut at the edges of the paper instead
-   of being split in two (what is printed dark along an edge, such as a photograph, a gray
-   column or the side of a dark cover, is not taken for that background).
-3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. A detected
-   angle is not applied to a page without content.
+   column of this one or the dirt at the edge of the paper (see [Offcuts](#offcuts)). A page
+   scanned on a dark background (an open lid), which often makes the image wider than tall, is cut
+   at the edges of the paper instead of being split in two (what is printed dark along an edge,
+   such as a photograph, a gray column or the side of a dark cover, is not taken for that
+   background).
+3. **Deskew**: projection-based skew detection (`SkewFinder`), or a manual angle. Where the rows
+   of a page leave its angle open, as those of a circuit diagram, its long vertical lines settle
+   it. A detected angle is not applied to a page without content.
 4. **Select content**: detection of the content box (`ContentBoxFinder`: shadows and specks
    removed, blocks of content between the largest white rectangles, and the blocks along the
    sides that lie closer to the garbage, such as the texture of the paper edge, than to the text
    trimmed off), a manual box, the whole page, or a page marked blank; optionally with some
-   millimeters of padding around every box. The paper is found where dark borders (the scanner
+   millimeters of padding around every box. Where a frame is printed around the page, it is the
+   box (see [Printed frames](#printed-frames)). The paper is found where dark borders (the scanner
    background) surround it (`PageFinder`). A row of punched holes along an edge (a spiral, comb
    or ring binding) is left out of the content: dark dots over a dark background, or only the
    shadows at the ends of the slots over a light one. The index tab of a chapter, a black block
@@ -95,13 +98,15 @@ The stages are the ones of ScanTailor:
 6. **Output**: black and white (25 [threshold methods](#threshold-methods): Otsu, Mean,
    BMTiled, Niblack, Gatos, Sauvola, Wolf, Window, Bradley, NICK, Grad, Singh, Fox, LAAB, LCaM,
    WAN, OBBPM, EdgePlus, BlurDiv, EdgeDiv, EdgeAdapt, Robust, Grain, GrainEM, MultiScale;
+   an adjustment of the threshold found for each page, for [light prints](#light-prints);
    [despeckling](#despeckling)), color/grayscale (white margins, illumination normalization, which also
    turns cream or yellowed paper white, and leaves dark pages such as covers alone) or
    [mixed](#mixed-pages-and-picture-zones) (the text in black and white, the pictures found on
    the page in color or gray, picture zones adding or taking away some), written as
    TIFF (LZW, Deflate, PackBits, uncompressed, or CCITT Group 4 for black-and-white pages;
    bilevel pages as 1 bit) or PNG, with the resolution recorded. Areas of a page can be filled
-   with white or another color (stains, punch holes, stamps). The automatic color mode
+   with white or another color (stains, punch holes, stamps), or have a threshold and a
+   despeckling of their own (pencil notes, faint stamps). The automatic color mode
    (`auto`) chooses the mode of each page from its colors when it is written: black and white
    for text, mixed for text with pictures, color/grayscale for the rest, written in gray when
    the page has no color (see [Automatic color mode](#automatic-color-mode)). Before all that,
@@ -288,9 +293,14 @@ the progress and the GPU in use at the bottom.
   a click on a side; a right click elsewhere on an area removes it, or picks its fill color from
   the page (with the next click, the color around it as written) or makes it white again; the
   panel chooses what is added: such an area, a picture or an area of text of a
-  [mixed page](#mixed-pages-and-picture-zones), or an area that [OCR](#searchable-pdfs-ocr) does
-  not read, hatched because the page still shows it; the choice stays from page to page; on a
+  [mixed page](#mixed-pages-and-picture-zones), an area that [OCR](#searchable-pdfs-ocr) does
+  not read, hatched because the page still shows it, or one whose text runs upwards or downwards,
+  with an arrow that shows how; the choice stays from page to page; on a
   [dewarped](#dewarping) page an area is drawn, and shown, where it is on the page as written;
+  the areas with a threshold or a despeckling of their own, which the MCP server and projects
+  make, are shown, moved and removed there too; in the panel, Thickness and Despeckle are those
+  of this page, and Thicker on light prints, for all pages, finds the thickness of each
+  ([light prints](#light-prints));
   in the panel, Even out the illumination turns it on or off for this color page (off for a
   cover or a photograph). After writing, an orange mark in the list shows the pages with ink
   just outside their content box, which may cut text; a check mark the pages written, gray when
@@ -318,7 +328,10 @@ the progress and the GPU in use at the bottom.
   chosen) puts the written pages in one PDF, in the background too. Searchable text (OCR), in
   the same section, reads the text of the pages with Tesseract, in the languages chosen among
   those it has (when it is first turned on, the language of the interface, if Tesseract has
-  it, and English); a page can have languages of its own (OCR languages, in its options).
+  it, and English), leaving out the drawings or the lines it is not sure of, if asked; a page can
+  have languages of its own, text that runs another way, and its drawings left out or not (in its
+  options, for the selected pages too). Title, Author and Language, there too, are what the PDF
+  says of the book.
 - **Projects** are the same JSON files as for the CLI and the MCP server: a project can be
   prepared by an agent and checked in the GUI, or the other way round.
 
@@ -449,6 +462,7 @@ others). Additions:
 | `--end-filter <1-6>` | Stop after this stage (default 6): below 6 nothing is written, as with `--analyze-only` (the analysis runs stages 1 to 4 together; the margins are worked out from it) |
 | `--only-changed` | Write only the pages whose output files are missing or were made from other settings, analysis or input (the project must have been saved with `--output-project` when they were written) |
 | `--filter <name>:<coef>[:<size>]` | An [output filter](#output-filters) of scantailor-experimental, with its coefficient (-1 to 1; 0 removes it) and size (1 to 99; the filter's default when left out); repeat it for more filters |
+| `--threshold-auto` | The threshold of each page adjusted until its letters are whole, in place of `--threshold`: see [Light prints](#light-prints) (with `otsu`) |
 | `--morphology <0-1>\|off` | The [morphology](#morphology) of scantailor-experimental on the text of black-and-white and mixed pages, with its strength (1 is usual; default off) |
 | `--dewarping off\|auto\|trapezoid\|marginal\|manual` | [Dewarping](#dewarping) of every page: `auto` straightens lines of text curved near the spine (pages whose lines are straight stay as they are), `trapezoid` the lines of a page photographed at an angle, `marginal` a page curling up near the spine on a dark background (from the edges of its paper), `manual` by the curves set by hand in a project (default off) |
 | `--even-letter-widths` | Dewarped pages: even out the widths of the letters where the depth was guessed wrong |
@@ -467,6 +481,9 @@ others). Additions:
 | `--pdf-bilevel-compression jbig2\|g4` | How black-and-white pages go in the PDF, both lossless (default [JBIG2](#lossless-jbig2)) |
 | `--pdf-image-compression jpeg\|flate`, `--pdf-jpeg-quality <1-100>` | How color and grayscale pages go in the PDF (default JPEG at 85) |
 | `--pdf-ocr <languages>` | Read the text of the pages with [Tesseract](#searchable-pdfs-ocr) and put it in the PDF, invisible over the images: the languages of the text, Tesseract's names joined with `+` (`eng`, `por+eng`), or `off` |
+| `--pdf-ocr-min-confidence <0-100>` | Leave out the lines of that text that Tesseract is less sure of (default 0: none). At 50 most of what it reads in pictures and stains goes, and hardly any text |
+| `--pdf-ocr-skip-drawings` | Do not read the [drawings](#searchable-pdfs-ocr) found on the pages |
+| `--pdf-title <text>`, `--pdf-author <text>`, `--pdf-language <language>` | The title, the author and the language (`pt-BR`, `en`) of the book in the PDF; `""` for none. Without a language it is the first one of `--pdf-ocr` |
 | `--tesseract <file>` | The Tesseract program, when it is neither on the `PATH` nor where its installer puts it |
 | `--gpu-info`, `--benchmark` | Show the GPU; time the accelerated operations on the GPU and the CPU |
 
@@ -503,14 +520,18 @@ The settings of a page are `rotation`, `content_box`, `full_page` (the whole pag
 content, whatever the detection finds), `blank` (no content, whatever the detection finds),
 `margins`, `match_layout` (`false` keeps the size of the page out of the matched size, for a
 sheet of another size; `true` matches it when the option is off), `color_mode`,
-`threshold_adjustment`, `normalize_illumination` (`true` or `false` for this color or grayscale
-page, whatever the option says; `true` whitens its margins too), `dewarping` (`off`, `auto`,
-`trapezoid`, `marginal` or `manual`, whatever the option says), `dewarp_curves` (the curves of
-the manual dewarping: `{"top": [[x, y], ...], "bottom": [[x, y], ...]}`, points from left to
-right in pixels of the original image that the curves pass through), `fill_zones` (areas filled
-with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when the
-color is left out, in pixels of the deskewed page like `content_box`) and `picture_zones` (areas
-of a [mixed page](#mixed-pages-and-picture-zones) kept as pictures or written in black and
+`threshold_adjustment`, `despeckle` (`off`, `cautious`, `normal` or `aggressive`, whatever the
+option says), `bw_zones` (areas of the black and white with a threshold, a despeckling or both
+of their own, for what those of the page lose, such as pencil notes:
+`{"polygon": [[x, y], ...], "threshold_adjustment": 60, "despeckle": "off"}`, in pixels of the
+deskewed page like `content_box`), `normalize_illumination` (`true` or `false` for this color or
+grayscale page, whatever the option says; `true` whitens its margins too), `dewarping` (`off`,
+`auto`, `trapezoid`, `marginal` or `manual`, whatever the option says), `dewarp_curves` (the
+curves of the manual dewarping: `{"top": [[x, y], ...], "bottom": [[x, y], ...]}`, points from
+left to right in pixels of the original image that the curves pass through), `fill_zones` (areas
+filled with a color in the output: `{"polygon": [[x, y], ...], "color": [r, g, b]}`, white when
+the color is left out, in pixels of the deskewed page like `content_box`) and `picture_zones`
+(areas of a [mixed page](#mixed-pages-and-picture-zones) kept as pictures or written in black and
 white: `{"polygon": [[x, y], ...], "kind": "text"}`, a picture when the kind is left out), with
 `picture_shape` (the pictures this page finds by itself, as the option) and `zones_from_pictures`
 (the pictures found made zones, [below](#mixed-pages-and-picture-zones)). A project that uses
@@ -526,13 +547,17 @@ alignment or `options.page_layout.auto_margins` as version 9; one with the `marg
 `manual` dewarping, curves set by hand, or `options.output.even_letter_widths` as version 10;
 one with the [morphology](#morphology) (`options.output.morphology`) as version 11; one with
 `options.output.picture_box_sensitivity` below 100 as version 12; one with `ocr_languages` or
-`ocr_ignore_zones` in a page as version 14.
+`ocr_ignore_zones` in a page as version 14; one with `despeckle`, `bw_zones`, `ocr_rotation`,
+`ocr_zones` or `ocr_skip_drawings` in a page, with `options.output.threshold.auto`
+([light prints](#light-prints)), or with one of the options of the PDF from `ocr_min_confidence`
+on ([below](#searchable-pdfs-ocr)), as version 15.
 `options.content.padding`
 adds millimeters around every content box; `options.page_layout.horizontal` and `vertical` can
 be `original`. `options.output.tiff_compression` is `lzw`, `deflate`, `packbits`, `none` or
 `g4`; `options.pdf` holds `image_compression` (`jpeg` or `flate`), `jpeg_quality`, `ocr` (true
-or false) and `ocr_languages` (Tesseract's names joined with `+`, `eng` by default) for the PDF
-export.
+or false), `ocr_languages` (Tesseract's names joined with `+`, `eng` by default),
+`ocr_min_confidence` (0 to 100), `ocr_skip_drawings` (true or false), `title`, `author` and
+`language` for the PDF export.
 
 A resolution can also be written as one number (`"dpi": 600`), margins as one number for all
 sides, and a split line as one number for a vertical line. Resolutions go from 20 to 10000 DPI
@@ -582,25 +607,27 @@ one project open and offers these tools:
 | `server_info` | Version, GPU in use (or why none), Tesseract and its languages (or why none), operation counters, project state |
 | `new_project`, `open_project`, `save_project`, `get_project` | Create a project from files, directories and [FineReader projects](#abbyy-finereader-projects), or open, save and show one |
 | `set_options` | Change project options with a partial object (`null` resets a field) |
-| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation, and those that may be upside down but have too little text to be turned (`maybe_upside_down`); warnings for the images whose proportions differ from those of most. For many images it sums up; `details` true gives them one by one |
+| `analyze` | Orientation, split, deskew and content detection; per page: rotation, skew confidence and whether the skew was applied, content box; the images turned because their text showed another orientation, and those that may be upside down but have too little text to be turned (`maybe_upside_down`); the pages of [light print](#light-prints) and the adjustments they need (`light_prints`); warnings for the images whose proportions differ from those of most. For many images it sums up; `details` true gives them one by one |
 | `list_pages`, `get_page` | Pages with their geometry, layout, settings, output file and warnings, and whether the output file is up to date (`output_status`; `changed_pages` counts the others); `brief` gives one short line a page |
-| `set_page`, `set_image` | Per-page rotation, content box, whole page or blank, margins, matched size, color mode, threshold, illumination, fill zones, languages and ignored areas of OCR; per-image resolution, orientation, layout, manual split |
+| `set_page`, `set_image` | Per-page rotation, content box, whole page or blank, margins, matched size, color mode, threshold, despeckling, illumination, fill zones, areas with a threshold or despeckling of their own, and for OCR its languages, the areas it ignores, text on its side (the page, or areas of it) and whether it reads the drawings; per-image resolution, orientation, layout, manual split |
 | `set_pages` | `set_page` for a list of pages in one call, given in the call or in a JSON file (`file`): all changes are checked before any is applied, and the images to analyze again are analyzed in parallel |
 | `preview_page` | The page as it will be written, as an image, optionally zoomed into a region. A smaller preview is made at the output resolution and then reduced, so that thin strokes show as they will be |
-| `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked |
+| `preview_sheet` | A contact sheet of up to 100 pages, each with its name: the deskewed pages with their content boxes and margins drawn, or the pages as they will be written; the pages with ink just outside their content box are marked. Tells where the picture of each page is in the image, its resolution and what it shows of the page |
 | `preview_analysis` | The input with the split, content boxes and page rectangles drawn over it |
+| `find_specks` | The small marks that stand alone on the black-and-white pages, each with a picture of what is around it and the zone that covers it, for the agent to look at and erase the dirt with `add_fill_zones`. Those that may be ink (a comma far from its word, a dash, a number alone in a drawing) are only counted, or listed apart with `doubtful` |
 | `process` | Write the output files (`only_changed`: only those not up to date); warnings for the pages with ink just outside their content box |
-| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as lossless JBIG2 or CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page |
-| `job_status` | Wait for the work that goes on in the background, ask how far it is, or stop it (`stop`) |
+| `export_pdf` | Put the written pages in one PDF, in the order of the book (black and white as lossless JBIG2 or CCITT Group 4, color and grayscale as JPEG or Flate); the pages without an output file are listed in `skipped`, those written before their last changes in `warnings`; with `ocr` (and `ocr_languages`), the text of the pages is read by Tesseract and the PDF is searchable, with the words read on each page; `ocr_min_confidence` and `ocr_skip_drawings` keep out of it what is read in drawings and stains, and `note` tells when there is much of that. `title`, `author` and `language` say what the book is |
+| `job_status` | Wait for the work that goes on in the background, ask how far it is, or stop it (`stop`); after a call that ended by itself, its result again |
 
-The areas of a page (`fill_zones`, `picture_zones`, `ocr_ignore_zones` and their `add_` forms in
-`set_page` and `set_pages`) are in pixels of the deskewed page, like `content_box`: on a
-[dewarped](#dewarping) page, those of the page before the dewarping, which are not where
-`preview_page` shows them. An area over something seen there is given with
+The areas of a page (`fill_zones`, `picture_zones`, `bw_zones`, `ocr_ignore_zones`, `ocr_zones` and
+their `add_` forms in `set_page` and `set_pages`) are in pixels of the deskewed page, like
+`content_box`: on a [dewarped](#dewarping) page, those of the page before the dewarping, which are
+not where `preview_page` shows them. An area over something seen there is given with
 `"coordinates": "preview"`, in fractions of the page shown, dewarped or not:
 `{"rect": [0.1, 0.2, 0.05, 0.04], "coordinates": "preview"}`, `[x, y, width, height]`, or a
 `polygon`. The server takes its corners back through the dewarping and keeps them in those pixels,
-as `get_page` shows them.
+as `get_page` shows them. `"coordinates": "sheet"` takes the fractions of the picture of the page
+in `preview_sheet` (the sheet of the boxes), for what is large enough to be placed there.
 
 It also offers three prompts, ready-made requests that walk an agent through a whole job and
 tell it what to look for at each step (Claude Code shows them as `/mcp__scantailor__<name>`,
@@ -699,7 +726,7 @@ and how to process a book: give it that file.
 
 A typical session: `new_project` → `analyze` → `preview_sheet`, `list_pages`,
 `preview_analysis` and `preview_page` to check → `set_page` (`set_pages` for many) / `set_image` / `set_options` to
-correct → `process` → `export_pdf` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
+correct → `process` → `find_specks` for the dirt left → `export_pdf` → `save_project`. Pages are named by the 0-based image index plus `L` or `R` for split spreads
 (`0`, `3L`, `3R`).
 
 ### Claude Desktop
@@ -809,10 +836,14 @@ Differences:
 - An index tab (a black block of 5 to 30 mm with a white number or letter, at an edge of the
   paper) belongs to the content and is not cut off with the offcut, though it looks like a
   shadow.
-- A page with nothing but specks is blank.
+- A page with nothing but specks is blank, and so is one with only what single holes, staples or
+  the wire of a spiral leave along its edges.
+- A frame printed around the page is its content box (see [Printed frames](#printed-frames)).
 - The larger the skew found, the more confidence it needs to be applied, and a page without
   anything as wide as a line of text (15 mm) is not turned: a few marks that happen to be in a
-  line, or handwriting, are no measure.
+  line, or handwriting, are no measure. Where the rows leave the angle open (angles more than
+  0.7° apart are almost as good), as on a circuit diagram, whose lines and labels run up the page,
+  its columns are measured too, and when they are clear the angle best for both is taken.
 - Illumination normalization of color pages evens out each color channel on its own (within 15%
   of the gray background), so that cream or yellowed paper comes out white; upstream divides the
   three by the gray background, which keeps the tint. A page whose background is darker than
@@ -823,6 +854,9 @@ Differences:
   ([Automatic color mode](#automatic-color-mode)), as in ScanTailor Spectre.
 - Black-and-white pages are despeckled as ScanTailor OCR does it (see
   [Despeckling](#despeckling)); the content detection keeps upstream's despeckling.
+- The threshold of each page can be adjusted until its letters are whole (see
+  [Light prints](#light-prints)), and a page, or an area of one, can have a threshold and a
+  despeckling of its own.
 - The content detection keeps white text on a black band that bleeds off the page (a heading)
   as content; upstream takes such a band for a shadow.
 - Deskew is measured on the analysis image at about 300 DPI instead of the full resolution.
@@ -835,7 +869,9 @@ Differences:
 - When a page is written, ink found within 1.5 mm outside its content box, over 1 mm or more
   along a side, is reported: the box may cut or leave out text there (CLI log, MCP `process` and
   `preview_sheet`, GUI). Ink that touches the edges of the page (shadows, the edge of the paper)
-  and specks far from the text are left out.
+  and specks far from the text are left out. Around a box set by hand, or along a printed frame,
+  only text is reported: letters that a side of the box goes through, that continue a word in it,
+  or that make a line outside it.
 - The output files record what they were made from, so that only the pages changed since can be
   written again.
 - The written pages can be exported to one PDF (black and white as lossless JBIG2 or CCITT
@@ -861,9 +897,10 @@ Differences:
 A scan of one page often shows a strip of the next one. As the original does
 (`PageLayoutEstimator`), the split stage looks for content near the left and right edges of the
 image and cuts at the whitespace beside it. A magazine page printed almost to its edge looks the
-same, and would lose its outer column, or part of a photograph or of a title. So a strip wider
-than 5% of the image is cut off only when it looks like a piece of a page that goes on beyond the
-image:
+same, and would lose its outer column, or part of a photograph or of a title. And on a loose sheet
+the ragged edge of the paper, a speck there or the shadow of a spiral looks like content too: the
+margin would be cut, close to the text. So a strip is cut off only when it looks like a piece of a
+page that goes on beyond the image:
 
 - at least half of its rows with ink have ink in the last millimeter along the edge, as lines of
   text cut by it; ink taller than 15 mm there (a photograph that bleeds off the page, a tab) does
@@ -871,13 +908,37 @@ image:
 - there is ink in at least 3% of its rows: a speck or a shadow does not tell where a page begins;
 - the cut does not go through dark areas longer than 5 mm in more than 15% of the rows, as in a
   photograph, a dark panel or large letters: the paper between two pages is light, and the shadow
-  of the spine narrow (this holds for narrower strips too).
+  of the spine narrow;
+- it is wider than 5% of the image, or the page has no [printed frame](#printed-frames): what is in
+  the margin of a framed sheet is no other page.
 
-Of 358 images of single pages, in the scans of the tests, that the rule of the original cuts, 324
-are cut at the same place and 34 are left whole: there the strip was a column, a photograph or a
-title of the page. The layout can be given instead of found: one page (`--layout 1`), or one page and
+What is in a narrower strip that is no such piece is dirt: the image is left whole, and the content
+is looked for between the lines of the cut.
+
+In the five books of the tests, the rule of the original cuts 169 images of single pages: 9 are
+still cut at the same place, 146 are left whole with dirt at the edge, and 14 because the strip was
+part of the page. The layout can be given instead of found: one page (`--layout 1`), or one page and
 offcut (`--layout 1.5`), which always cuts. The CLI log (`RUST_LOG=scantailor_core=debug`) shows
 what was measured on each strip.
+
+### Printed frames
+
+Service manuals, forms and drawings often have a frame printed around the page. It tells where
+the content ends, and is the content box of such a page: the punched holes, the shadows of a
+spiral, the ragged edge of the paper and the specks of a copy outside it are left out, however
+dark they are. The box is the frame with 0.5 mm around it, made larger for the text outside: a
+running title, a page number, a logo on the line, a title down the margin.
+
+A frame is four lines near the edges of the page that span at least 75% of it each way. They may
+slant up to 2° and be broken, as those of a light copy are, and one of them may be missing when
+the lines across it end at the same height. Lines close to the edges of the scan are those of the
+paper, and where the paper is lighter or darker outside than inside, they go around a panel or a
+picture: these are no frames. `frame_box` in the analysis of a page tells that it has one.
+
+On a manual of 50 loose sheets punched for a spiral, 40 of them with a frame, it was found on 39,
+and on 37 every side of the box is within 3.5 mm of the one set by hand. Before, each of the 40
+boxes had to be corrected. In the four other books of the tests, 13 pages have a frame: tables and
+diagrams that fill them.
 
 ### The fold of a spread
 
@@ -946,6 +1007,35 @@ drawings with shades of gray and poor photocopies, were made mixed or grayscale.
 `process` tool and the GUI (under the color modes of the page) tell what was chosen. A page the
 detector gets wrong takes its own mode.
 
+### Light prints
+
+Otsu's threshold, the default, breaks the letters of a light print, such as a worn photocopy,
+whose strokes are gray and full of gaps. The analysis looks for such pages. On them, narrow gaps
+only a little lighter than the threshold make at least 4% of the length of the strokes, and half
+of the ink or more is gray, not black. Then it counts the marks of the page, letters and pieces of
+letters, at higher and higher thresholds: as the pieces join there are fewer, until letters touch
+each other or the grain of the paper comes in. The adjustment of the page is the lowest one, in
+steps of 5 up to 60, that joins nearly all the pieces. Screened pictures and long lines do not
+count.
+
+The adjustment is only told (`light_prints` in the result of `analyze`, `light_print` in
+`get_page`), unless it is asked for: with `--threshold-auto`, with `auto` true in
+`options.output.threshold`, or with Thicker on light prints in the GUI, each page takes its own in
+place of that of the book, and a clear print takes none. A `threshold_adjustment` set on a page
+comes first. It works with `otsu` only, and images analyzed by version 0.4.0 or earlier must be
+analyzed again for it.
+
+In the five books of the tests, 34 of the 40 pages of a photocopied manual are light prints, with
+an adjustment of 45 in the middle (its owner had chosen 40 for all), 134 of 218 pages of a
+typewritten manual, 32 of 163 of a book in Japanese, 25 of 72 of a magazine and 1 of 130 of a
+typeset book.
+
+What the threshold or the despeckling of the page loses in a part of it, such as pencil notes, a
+faint stamp or small dots, can have its own: `bw_zones` of the page, each an area with a
+`threshold_adjustment`, a `despeckle` level or both (`set_page` of the MCP server, or the project
+file). Around pencil notes, `"despeckle": "off"` and an adjustment of 60 to 70 keep the strokes
+whole, which the normal level takes for specks.
+
 ### Despeckling
 
 The black-and-white output is despeckled as in ScanTailor OCR (2ndmax/scantailor-ocr), whose
@@ -972,6 +1062,17 @@ of the program listings. The others were the noise along the edges of the scanne
 pixels in the counters of letters, and the smallest dots of halftone pictures. It kept 57 that
 upstream's removed: specks among other specks on dirty paper. It took from 0.3 to 2.6 s a page,
 about as long as upstream's.
+
+No level can tell a larger speck from a comma, so those are left for someone to look at. The
+`find_specks` tool of the MCP server lists the marks of 0.6 to 3 mm that stand alone on the
+written pages, each with a picture of what is around it and the zone that covers it, for
+`add_fill_zones`. It erases nothing. Dots of a shaded drawing, dashes of a broken line and letters
+of a word are no marks on their own. Those that may be ink are only counted, or listed apart with
+`doubtful`: a comma far from its word, a dash, a colon, a number alone in a drawing, the dots that
+stand for the rest of a program, and marks in a row, as the dashes of a list and the dots of a
+grid are. On the manual above, already finished by hand, it lists 132 marks, all but two or three
+of them dirt, and counts 299 that may be ink. On 125 pages of a typeset manual with program
+listings, which have hardly any dirt left, it lists 5 and counts 690.
 
 ### Output filters
 
@@ -1312,12 +1413,52 @@ fill zones, after choosing An area OCR does not read in the panel, and are shown
 violet. In the MCP server they are set with `set_page` or `set_pages`, and in the project file
 in `images[].pages`. Neither makes the written pages out of date: they count in the next export.
 
+**Text on its side.** Tesseract reads a page as it is, upright. `ocr_rotation` of a page tells how
+its text lies, as the turn clockwise that makes it upright: `right` for lines that run upwards, as
+those of most tables printed on their side, `left` for lines that run downwards, or `upside_down`.
+`ocr_zones` does so for parts of an upright page, such as a circuit diagram on its side
+(`{"polygon": [[x, y], ...], "rotation": "right"}`, in the pixels of the content box). Each is read
+apart from the page, its text looked for anywhere in it, as labels are; give an area twice, with
+two rotations, when its labels run two ways: of words read in the same place the surer stays. The
+page is only turned for Tesseract: in the PDF the words run as they do on the page, and a search
+marks them where they are. In the GUI, Its text runs (OCR) is for the page, and the areas are
+drawn on it, with an arrow. On 11 circuit diagrams on their side, this finds the titles and the
+larger labels, from 4 to 27 sure words each; most of their small lettering is beyond Tesseract.
+
+**Drawings.** In diagrams, screened pictures and hatching, Tesseract reads hundreds of words that
+are not there. With `ocr_skip_drawings` (`--pdf-ocr-skip-drawings`, Leave out the drawings in the
+GUI), it gets the page without them, and without the rules of tables and frames. The drawings are
+found mark by mark: letters stand in rows, near each other and about as high, and where there is
+more ink in other marks than in those, there is a drawing. A dark background with rows of light
+letters is none. A label in a drawing stays when it has 3 letters or more and its line is surely
+text (80%); the areas of `ocr_zones` are read all the same, and a page can have its own
+`ocr_skip_drawings`, `false` for one whose drawing has labels to read. The output shows
+everything, as always.
+
+**Unsure words.** `ocr_min_confidence` (`--pdf-ocr-min-confidence`, Least confidence in the GUI)
+leaves out the lines that Tesseract is less sure of, from 0 to 100, by the average of their words:
+a real word it is unsure of stays with the others of its line. At 50 most of what is no text goes,
+and hardly any text. The pages are not read again for it, so it can be tried. Without a limit, the
+programs tell when there are many such words.
+
+On the manual of 50 sheets, at 600 DPI, Tesseract read 7,900 words in the diagrams, flow charts
+and screened pictures, which its owner had marked by hand as areas to ignore. With both options and
+no area marked, 300 of them stay, and 97% of the good words outside. On 16 color pages of a
+magazine, with photographs and advertisements, leaving out the drawings keeps 99% of the 5,500 sure
+words.
+
+**What the book is.** `title`, `author` and `language` (`--pdf-title`, `--pdf-author`,
+`--pdf-language`, and fields of the same names in the GUI) go in the PDF, with OCR or not. PDF
+readers show the title in place of the name of the file; the language is for screen readers and
+searches: `pt-BR`, `en`, `ja`, or a name of Tesseract's (`por`). Without one, a searchable PDF has
+that of its first OCR language.
+
 Pages are read in parallel, one Tesseract per page, the image given to it as it was written,
 at its resolution. On a 16-thread processor, 20 pages of a typeset book at 600 DPI take 5 s more
 than the PDF without text, and the text adds about 6 KB a page. What Tesseract read is kept, as
 hOCR, in an `ocr` folder next to the output files (`ocr/<file>.hocr`), with the size and time
-of the file, its resolution, the languages, the areas ignored and the version of Tesseract: the
-next export reads again only the pages that changed. A page whose text cannot be read goes in the PDF
+of the file, its resolution, the settings of its OCR and the version of Tesseract: the next export
+reads again only the pages that changed. A page whose text cannot be read goes in the PDF
 without text, and is reported.
 
 ## Debugging

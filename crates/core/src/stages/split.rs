@@ -12,8 +12,9 @@
 //! content, nor for the edge of an offcut.
 //!
 //! And what the original takes for an offcut, a piece of the next page, is cut off only when it
-//! looks like one ([`is_offcut`]): on a page of several columns, a picture or a rule that touches
-//! the edge of the image makes the original cut the whole outer column off.
+//! looks like one ([`offcut_at`]): on a page of several columns, a picture or a rule that touches
+//! the edge of the image makes the original cut the whole outer column off, and on a loose sheet
+//! the ragged edge of the paper or a speck there makes it cut the margin, close to the text.
 
 use std::cell::LazyCell;
 use std::ops::Range;
@@ -221,7 +222,26 @@ pub fn advise_num_pages(w: f64, h: f64) -> usize {
 /// Detects the page layout of `gray300`, the oriented image at about 300 DPI
 /// (`PageLayoutEstimator::cutAtWhitespace`). `threshold` is the global binarization threshold.
 pub fn detect_split(gray300: &GrayImage, threshold: u8, layout_type: LayoutType) -> SplitLayout {
-    detect_split_by(gray300, threshold, layout_type, SplitDetection::Whitespace)
+    detect_split_by(gray300, threshold, layout_type, SplitDetection::Whitespace).layout
+}
+
+/// What [`detect_split_by`] finds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Detected {
+    pub layout: SplitLayout,
+    /// On a single page that is not cut: the lines its text is between. What is beyond them, at
+    /// the edges of the image, is no piece of another page, but no text either: the shadows of a
+    /// spiral, the ragged edge of the paper, specks.
+    pub look_between: Option<[CutLine; 2]>,
+}
+
+impl From<SplitLayout> for Detected {
+    fn from(layout: SplitLayout) -> Self {
+        Self {
+            layout,
+            look_between: None,
+        }
+    }
 }
 
 /// [`detect_split`] by the method `detection`: with [`SplitDetection::Lines`], at the vertical
@@ -231,20 +251,20 @@ pub fn detect_split_by(
     threshold: u8,
     layout_type: LayoutType,
     detection: SplitDetection,
-) -> SplitLayout {
+) -> Detected {
     let (w, h) = gray300.size();
     if layout_type == LayoutType::SinglePageUncut || w < 8 || h < 8 {
-        return SplitLayout::SinglePageUncut;
+        return SplitLayout::SinglePageUncut.into();
     }
     if detection == SplitDetection::Lines
         && let Some(cut) = super::vertlines::cut_at_folding_line(gray300, layout_type)
     {
-        return cut;
+        return cut.into();
     }
     if matches!(layout_type, LayoutType::Auto | LayoutType::PagePlusOffcut)
         && let Some(cut) = paper_between_dark_bands(gray300, threshold)
     {
-        return cut;
+        return cut.into();
     }
     let num_pages = match layout_type {
         LayoutType::Auto => advise_num_pages(w as f64, h as f64),
@@ -296,19 +316,32 @@ pub fn detect_split_by(
         }
     };
     let boxes = content_boxes(&img);
-    match cut_at_whitespace_deskewed150(layout_type, num_pages, &boxes, left_offcut, right_offcut) {
+    let cut =
+        cut_at_whitespace_deskewed150(layout_type, num_pages, &boxes, left_offcut, right_offcut);
+    let layout = match cut {
         Cut::Uncut => SplitLayout::SinglePageUncut,
         // An offcut found where there is none to cut (a blank page with ink along an edge).
         Cut::Single(l, r) if layout_type == LayoutType::Auto && l <= 0.0 && r >= sheared_w => {
             SplitLayout::SinglePageUncut
         }
-        Cut::Single(l, r)
-            if layout_type == LayoutType::Auto
-                && !is_offcut(&boxes, l, r, &reduced, [to_line(l), to_line(r)]) =>
-        {
-            SplitLayout::SinglePageUncut
+        Cut::Single(l, r) => {
+            let lines = [to_line(l), to_line(r)];
+            let offcut = if layout_type == LayoutType::Auto {
+                offcut_at(&boxes, l, r, (&reduced, gray300), lines)
+            } else {
+                Offcut::Piece
+            };
+            match (offcut, with_tabs(&reduced, lines[0], lines[1])) {
+                (Offcut::Piece, layout) => layout,
+                (Offcut::Dirt, SplitLayout::SinglePageCut { left, right }) => {
+                    return Detected {
+                        layout: SplitLayout::SinglePageUncut,
+                        look_between: Some([left, right]),
+                    };
+                }
+                _ => SplitLayout::SinglePageUncut,
+            }
         }
-        Cut::Single(l, r) => with_tabs(&reduced, to_line(l), to_line(r)),
         // The fold, where the scan shows one, is the real edge of the pages.
         Cut::Two(x) => {
             let split = to_line(x);
@@ -317,7 +350,8 @@ pub fn detect_split_by(
                 split: super::spine::find_fold(gray300, middle).unwrap_or(split),
             }
         }
-    }
+    };
+    layout.into()
 }
 
 /// The page between the cuts `left` and `right`, without the one that leaves an index tab of the
@@ -598,8 +632,7 @@ fn single_page(
     }
 }
 
-/// A cut that takes off no more than this fraction of the width, a margin, is made wherever the
-/// original makes it.
+/// What is no wider than this fraction of the width is a margin.
 const MARGIN: f64 = 0.05;
 /// The lines of a piece of the next page are cut by the edge of the image: at least this
 /// fraction of the rows with ink in the piece have ink along the edge. In the cuts of the
@@ -622,17 +655,27 @@ const MIN_ROWS_OF_PIECE: f64 = 0.03;
 const MAX_SHADOW: usize = 30;
 const MAX_ROWS_IN_DARK: f64 = 0.15;
 
-/// Whether what a cut at whitespace leaves out of `boxes` ([`content_boxes`] of the cleaned and
-/// sheared image at 150 DPI), outside the columns `left..right`, looks like a piece of the next
-/// page. `lines` are the cutters in `reduced`, the image before the cleaning, which takes large
-/// dark areas out.
-fn is_offcut(
+/// What a cut at whitespace leaves out of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Offcut {
+    /// A piece of the next page.
+    Piece,
+    /// What is at the edge of the page itself, in its margin.
+    Dirt,
+    /// A part of the page.
+    Page,
+}
+
+/// What a cut at whitespace leaves out of `boxes` ([`content_boxes`] of the cleaned and sheared
+/// image at 150 DPI), outside the columns `left..right`. `lines` are the cutters in `reduced`,
+/// the image before the cleaning, which takes large dark areas out, and in `gray300`.
+fn offcut_at(
     boxes: &BinaryImage,
     left: f64,
     right: f64,
-    reduced: &BinaryImage,
+    (reduced, gray300): (&BinaryImage, &GrayImage),
     lines: [CutLine; 2],
-) -> bool {
+) -> Offcut {
     let (w, h) = (boxes.width() as i32, boxes.height() as i32);
     let rows_with_ink = |x: &Range<i32>| -> Vec<bool> {
         (0..h)
@@ -644,8 +687,8 @@ fn is_offcut(
         (0..left, 0..EDGE_STRIP, lines[0]),
         (right..w, w - EDGE_STRIP..w, lines[1]),
     ];
-    let mut cut_off = sides.into_iter().filter(|(part, ..)| !part.is_empty());
-    cut_off.all(|(part, edge, line)| {
+    let cut_off = sides.into_iter().filter(|(part, ..)| !part.is_empty());
+    let of_side = |(part, edge, line): (Range<i32>, Range<i32>, CutLine)| {
         let width = part.len() as f64 / w as f64;
         let (mut inside, mut at_edge) = (rows_with_ink(&part), rows_with_ink(&edge));
         for run in runs(&at_edge, MAX_GAP) {
@@ -662,8 +705,25 @@ fn is_offcut(
              the edge; {dark:.2} of the cut in the dark"
         );
         let piece = inside >= MIN_ROWS_OF_PIECE && at_edge >= MIN_ROWS_AT_EDGE * inside;
-        dark <= MAX_ROWS_IN_DARK && (width <= MARGIN || piece)
-    })
+        // A frame printed around the page tells that it is a loose sheet: what is in the margin
+        // beside it, the shadows of a spiral most likely, is no other page.
+        let framed = || {
+            let page = Rect::of_size(reduced.width(), reduced.height());
+            let outline = page.to_f().corners();
+            super::frame::find_frame(reduced, gray300, &outline, 150).is_some()
+        };
+        if dark > MAX_ROWS_IN_DARK {
+            Offcut::Page
+        } else if piece && !(width <= MARGIN && framed()) {
+            Offcut::Piece
+        } else if width <= MARGIN {
+            Offcut::Dirt
+        } else {
+            Offcut::Page
+        }
+    };
+    // One side in practice; none when the cut is less than a pixel from the edge.
+    cut_off.map(of_side).next().unwrap_or(Offcut::Page)
 }
 
 /// The runs of the rows set in `rows`, for gaps of up to `gap` rows.
@@ -975,20 +1035,48 @@ mod tests {
         );
     }
 
+    /// The dirt at the edge of a sheet is not cut off, but the text is looked for without it.
     #[test]
-    fn a_speck_on_the_edge_is_cut_off_with_a_margin_only() {
-        let page = |x0: i32| {
+    fn the_text_is_between_the_dirt_at_the_edges() {
+        let mut g = GrayImage::filled(1800, 2500, 235);
+        put_text(&mut g, 120, 1680);
+        let detect =
+            |g: &GrayImage| detect_split_by(g, 128, LayoutType::Auto, SplitDetection::Whitespace);
+        assert_eq!(detect(&g), SplitLayout::SinglePageUncut.into());
+        fill(&mut g, 0..14, 1200..1216, 20);
+        let found = detect(&g);
+        assert_eq!(found.layout, SplitLayout::SinglePageUncut);
+        let [left, right] = found.look_between.expect("lines around the text");
+        // In fractions of the width: the dirt ends at 14 of 1800 pixels, the text begins at 120.
+        assert!(
+            left.top > 14.0 / 1800.0 && left.top < 120.0 / 1800.0,
+            "{left:?}"
+        );
+        assert!(right.top > 1680.0 / 1800.0, "{right:?}");
+    }
+
+    #[test]
+    fn ink_on_the_edge_of_a_loose_sheet_is_no_offcut() {
+        // Far from the text or close to it, a speck does not tell where the page begins.
+        for x0 in [400, 120] {
             let mut g = GrayImage::filled(1800, 2500, 235);
             put_text(&mut g, x0, 1680);
             fill(&mut g, 0..14, 1200..1216, 20);
-            detect_split(&g, 128, LayoutType::Auto)
-        };
-        // It does not tell where the page begins.
-        assert_eq!(page(400), SplitLayout::SinglePageUncut);
-        let layout = page(120);
-        assert!(
-            matches!(layout, SplitLayout::SinglePageCut { left, .. } if left.top > 0.0),
-            "{layout:?}"
+            assert_eq!(
+                detect_split(&g, 128, LayoutType::Auto),
+                SplitLayout::SinglePageUncut,
+                "text from {x0}"
+            );
+        }
+        // Nor does the ragged edge of the paper, in short bits.
+        let mut g = GrayImage::filled(1800, 2500, 235);
+        put_text(&mut g, 120, 1680);
+        for y in (100..2400).step_by(90) {
+            fill(&mut g, 2..8, y..y + 6, 20);
+        }
+        assert_eq!(
+            detect_split(&g, 128, LayoutType::Auto),
+            SplitLayout::SinglePageUncut
         );
     }
 

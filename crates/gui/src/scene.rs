@@ -20,9 +20,11 @@ pub const SPLIT: Color32 = Color32::from_rgb(30, 110, 255);
 pub const FILL_ZONE: Color32 = Color32::from_rgb(0, 160, 220);
 pub const PICTURE_ZONE: Color32 = Color32::from_rgb(200, 40, 200);
 pub const TEXT_ZONE: Color32 = Color32::from_rgb(230, 140, 0);
-/// The areas OCR does not read, hatched too: unlike the other zones, they change nothing of what
-/// is seen.
+/// The areas OCR does not read, hatched too, or reads on their side, with an arrow: unlike the
+/// other zones, they change nothing of what is seen.
 pub const OCR_ZONE: Color32 = Color32::from_rgb(110, 70, 230);
+/// The areas whose black and white has settings of its own.
+pub const BW_ZONE: Color32 = Color32::from_rgb(90, 140, 40);
 /// The curves of the manual dewarping.
 pub const CURVE: Color32 = Color32::from_rgb(40, 170, 60);
 

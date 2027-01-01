@@ -553,13 +553,6 @@ impl Axes {
 }
 
 impl Pixels {
-    fn size(&self) -> (u32, u32) {
-        match self {
-            Pixels::Gray(g) => (g.width(), g.height()),
-            Pixels::Rgb(c) => (c.width(), c.height()),
-        }
-    }
-
     /// The part of the image that is on the page. `place` is where it is drawn, upright.
     fn on_page(self, place: Rect, page: Rect) -> Pixels {
         let (w, h) = self.size();
@@ -574,6 +567,25 @@ impl Pixels {
             Pixels::Gray(g) => Pixels::Gray(g.crop(part, 255)),
             Pixels::Rgb(c) => Pixels::Rgb(c.crop(part)),
         }
+    }
+
+    /// The image turned by `turns` quarter turns clockwise.
+    pub(crate) fn turned(self, turns: u32) -> Pixels {
+        self.oriented(match turns % 4 {
+            0 => Axes::UPRIGHT,
+            1 => Axes {
+                x: (0, 1),
+                y: (-1, 0),
+            },
+            2 => Axes {
+                x: (-1, 0),
+                y: (0, -1),
+            },
+            _ => Axes {
+                x: (0, -1),
+                y: (1, 0),
+            },
+        })
     }
 
     /// The image as the page shows it.

@@ -32,6 +32,35 @@ impl Orientation {
         }
     }
 
+    /// The one of `turns` clockwise quarter turns.
+    pub fn from_quarter_turns(turns: u32) -> Self {
+        match turns % 4 {
+            0 => Orientation::None,
+            1 => Orientation::Right,
+            2 => Orientation::UpsideDown,
+            _ => Orientation::Left,
+        }
+    }
+
+    /// Degrees clockwise: 0, 90, 180 or 270.
+    pub fn degrees(self) -> u32 {
+        90 * self.quarter_turns()
+    }
+
+    /// This turn, and then `next`.
+    pub fn then(self, next: Self) -> Self {
+        Self::from_quarter_turns(self.quarter_turns() + next.quarter_turns())
+    }
+
+    /// The turn that undoes this one.
+    pub fn inverse(self) -> Self {
+        Self::from_quarter_turns(4 - self.quarter_turns())
+    }
+
+    pub fn is_none(&self) -> bool {
+        *self == Orientation::None
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "none" | "0" => Some(Self::None),
@@ -622,6 +651,39 @@ fn despeckle_level<'de, D: serde::Deserializer<'de>>(
     }
 }
 
+/// The despeckling of a page or of an area of it that has its own: a level, or none. Unlike in
+/// [`OutputOptions::despeckle`], where no level is off, no value here is that of the book.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Despeckling {
+    Off,
+    Cautious,
+    Normal,
+    Aggressive,
+}
+
+impl Despeckling {
+    pub fn level(self) -> Option<DespeckleLevel> {
+        match self {
+            Self::Off => None,
+            Self::Cautious => Some(DespeckleLevel::Cautious),
+            Self::Normal => Some(DespeckleLevel::Normal),
+            Self::Aggressive => Some(DespeckleLevel::Aggressive),
+        }
+    }
+}
+
+impl From<Option<DespeckleLevel>> for Despeckling {
+    fn from(level: Option<DespeckleLevel>) -> Self {
+        match level {
+            None => Self::Off,
+            Some(DespeckleLevel::Cautious) => Self::Cautious,
+            Some(DespeckleLevel::Normal) => Self::Normal,
+            Some(DespeckleLevel::Aggressive) => Self::Aggressive,
+        }
+    }
+}
+
 /// Binarization settings (`BlackWhiteOptions`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -631,6 +693,11 @@ pub struct ThresholdSettings {
     pub adjustment: i32,
     pub window_size: u32,
     pub coef: f64,
+    /// Each page takes the adjustment its analysis found for it in place of `adjustment`
+    /// ([`crate::project::PageAnalysis::light_print`]), with Otsu's method: more on a light print
+    /// whose letters would break, none on a clear one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 impl Default for ThresholdSettings {
@@ -640,11 +707,17 @@ impl Default for ThresholdSettings {
             adjustment: 0,
             window_size: 200,
             coef: 0.3,
+            auto: false,
         }
     }
 }
 
 impl ThresholdSettings {
+    /// Whether the pages take the adjustment found for them: only the global threshold has one.
+    pub fn is_auto(&self) -> bool {
+        self.auto && self.method == ThresholdMethod::Otsu
+    }
+
     pub fn to_params(&self) -> BinarizeParams {
         BinarizeParams {
             method: self.method,
@@ -833,7 +906,7 @@ impl ProcessingOptions {
                 );
             }
         }
-        Ok(())
+        self.pdf.check()
     }
 }
 

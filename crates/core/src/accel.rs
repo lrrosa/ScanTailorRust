@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow};
 use scantailor_gpu::{GpuContext, GpuInfo, LocalMethod};
-use scantailor_imageproc::binarize::{self, BinarizeParams, ThresholdMethod};
+use scantailor_imageproc::binarize::{self, BinarizeParams, OTSU_BOUNDS, ThresholdMethod};
 use scantailor_imageproc::{
     Affine2, BinaryImage, GrayImage, PolynomialSurface, RgbImage, background, transform,
 };
@@ -232,6 +232,17 @@ impl Accelerator {
         params: &BinarizeParams,
         mask: Option<&BinaryImage>,
     ) -> BinaryImage {
+        self.binarize_within(gray, params, mask, OTSU_BOUNDS)
+    }
+
+    /// [`Accelerator::binarize`] with the adjusted threshold of Otsu's method within `bounds`.
+    pub fn binarize_within(
+        &self,
+        gray: &GrayImage,
+        params: &BinarizeParams,
+        mask: Option<&BinaryImage>,
+        bounds: (u8, u8),
+    ) -> BinaryImage {
         let w = params.window.max(1);
         let local = match params.method {
             ThresholdMethod::Sauvola => Some(LocalMethod::Sauvola),
@@ -259,7 +270,7 @@ impl Accelerator {
             }
             _ => {
                 self.cpu_ops.fetch_add(1, Ordering::Relaxed);
-                binarize::binarize(gray, params, mask)
+                binarize::binarize_within(gray, params, mask, bounds)
             }
         }
     }

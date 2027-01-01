@@ -13,6 +13,7 @@ use crate::binary::BinaryImage;
 use crate::gray::GrayImage;
 
 pub mod experimental;
+pub mod light;
 
 pub use experimental::{
     bimodal_threshold, binarize_bimodal, binarize_bmtiled, binarize_fox, binarize_gatos,
@@ -550,14 +551,27 @@ impl Default for BinarizeParams {
     }
 }
 
+/// The least and the most that Otsu's threshold is adjusted to, as in `adjustThreshold()`.
+pub const OTSU_BOUNDS: (u8, u8) = (30, 225);
+
 /// Dispatches to the configured method, like `OutputGenerator::binarize()` does.
 /// For Otsu the histogram is restricted to `mask` (black = considered) when given, and the
-/// adjusted threshold is clamped to `[30, 225]` as in `adjustThreshold()`. The other methods
-/// look at the whole image; the mask only whitens the result.
+/// adjusted threshold is kept within [`OTSU_BOUNDS`]. The other methods look at the whole image;
+/// the mask only whitens the result.
 pub fn binarize(
     gray: &GrayImage,
     params: &BinarizeParams,
     mask: Option<&BinaryImage>,
+) -> BinaryImage {
+    binarize_within(gray, params, mask, OTSU_BOUNDS)
+}
+
+/// [`binarize`] with the adjusted threshold of Otsu's method within `bounds`.
+pub fn binarize_within(
+    gray: &GrayImage,
+    params: &BinarizeParams,
+    mask: Option<&BinaryImage>,
+    bounds: (u8, u8),
 ) -> BinaryImage {
     let window = params.window.max(1);
     let win = (window, window);
@@ -571,7 +585,7 @@ pub fn binarize(
             };
             let t = (otsu_threshold(&hist) as i32)
                 .saturating_add(d)
-                .clamp(30, 225) as u8;
+                .clamp(bounds.0.into(), bounds.1.into()) as u8;
             BinaryImage::from_gray(gray, t)
         }
         ThresholdMethod::Mean => binarize_mean(gray, d),

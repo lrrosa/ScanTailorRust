@@ -66,7 +66,8 @@ scans, unless they say so), and what the result is for.
    saved.
 2. **`analyze`**. Read its result: images it turned, images that may be upside down
    (`maybe_upside_down`), warnings about images that may lie in a wrong orientation, whether
-   spreads were split. Check the doubtful ones with `preview_analysis`.
+   spreads were split, pages of light print (`light_prints`: see [Output](#output)). Check the
+   doubtful ones with `preview_analysis`.
 3. **Look at every page** with **`preview_sheet`**, 30 a sheet; follow `next_offset` to the end.
    Never skip this: the detection makes mistakes, and only you can see them.
 4. **Correct** what is wrong with `set_pages` (many pages in one call, or in a JSON file named in
@@ -74,12 +75,14 @@ scans, unless they say so), and what the result is for.
    resolution, split) or `set_options` (the whole book). Look at the corrected pages again.
 5. **Choose the output**: color for photographs, black and white for text. Check the letters of a
    few pages with `preview_page`, a `region` of a paragraph and `max_dpi` 600.
-6. **`process`** writes the pages. Read its warnings. After more corrections, `only_changed` true
-   writes only what changed.
-7. **`export_pdf`**. For a searchable PDF, `ocr` true and `ocr_languages` (`eng`, `por+eng`...): it
-   needs Tesseract, and `server_info` tells whether it is installed and with which languages. A
-   page in another language than the book gets its own `ocr_languages` with `set_pages`, and
-   logos or handwriting that give nonsense words go in its `ocr_ignore_zones`.
+6. **`process`** writes the pages. Read its warnings. Then **`find_specks`** shows the marks that
+   stand alone on them, enlarged: erase those that are dirt, never one that may be a comma or a
+   dot. After corrections, `only_changed` true writes only what changed.
+7. **`export_pdf`**, with the `title`, the `author` and the `language` (`pt-BR`, `en`) of the book as
+   you saw them on its cover. For a searchable PDF, `ocr` true and `ocr_languages` (`eng`,
+   `por+eng`...): it needs Tesseract, and `server_info` tells whether it is installed and with
+   which languages. See [Searchable text](#searchable-text) for text on its side and for
+   drawings.
 8. **`save_project`** in the output folder, so that the work can go on later.
 9. Tell the user how many pages there are, which you corrected and why, which are still doubtful,
    and the files written.
@@ -108,7 +111,9 @@ output folder with `open_project` (`new_project` tells when there is one), and `
 | The split line (blue) is in the wrong place | `set_image` with `split` |
 | The page lies on its side or upside down | `set_image` with `orientation` |
 | A sheet of another size: a foldout, a card | `match_layout` false for that page |
-| Stains, stamps, punched holes | `fill_zones` |
+| Stains, stamps, punched holes | `fill_zones`. For what you saw in a picture, `coordinates`: `preview` (fractions of the page in `preview_page`) or `sheet` (fractions of its picture in `preview_sheet`) |
+| Specks of dirt on the written pages | `find_specks`, and the zones it gives to `add_fill_zones` |
+| Pencil notes, faint stamps or small dots that disappear | `bw_zones`: an area with `despeckle` `off`, a higher `threshold_adjustment`, or both |
 | Many pages with the same mistake | An option of `set_options` (`content.detection`, `layout`, `deskew.max_angle`) **before** corrections by hand, then `analyze` and look again |
 
 ### Conventions
@@ -128,12 +133,32 @@ output folder with `open_project` (`new_project` tells when there is one), and `
   photographs, color covers and maps; `mixed` for text with pictures; `auto` chooses.
 - Color pages on yellowed paper: `white_margins` and `normalize_illumination` in the `output`
   options.
-- Broken or faint letters: raise the `adjustment` of `output.threshold` by 5 to 10. Letters filling
-  in, or the other side of the paper showing through: lower it.
+- Broken or faint letters: when `analyze` told `light_prints`, `auto` true in `output.threshold`
+  gives each page the adjustment it needs. Otherwise raise the `adjustment` there by 5 to 10.
+  Letters filling in, or the other side of the paper showing through: lower it. One page can have
+  its own `threshold_adjustment` and `despeckle`.
 - Black patches, or text lost in the shade of the spine: a local method (`sauvola`, `wolf`) in
   `output.threshold`.
 - Lines of text curved near the spine: `output.dewarping` `auto`, then look at those pages.
 - Change one thing at a time, and compare the same region before and after.
+
+### Searchable text
+
+`export_pdf` with `ocr` true reads the written pages as they are, upright and from left to right.
+Set on the pages what it cannot know, with `set_pages`, before or after the first export: only the
+pages that changed are read again.
+
+| On the page | What to do |
+|---|---|
+| A page in another language than the book (a cover) | `ocr_languages` of the page |
+| All its text on its side (a wide table) | `ocr_rotation`: `right` when the lines read from the bottom up, `left` when they read from the top down |
+| A diagram or labels on their side, on an upright page | `ocr_zones`: each area with its `rotation`; the same area twice when its labels go two ways |
+| Logos, handwriting and stamps that give nonsense words | `ocr_ignore_zones` |
+| Drawings and halftone pictures read as words, in many pages | `ocr_skip_drawings` true in `export_pdf`; on a page whose drawing has labels to read, `false` |
+| Nonsense words left (`ocr.unsure_words` in the result) | `ocr_min_confidence` 50 in `export_pdf` |
+
+Of the small or hand-drawn lettering of a diagram Tesseract reads only a part, mostly titles and
+the larger labels: do not promise more to the user.
 
 ### Rules
 

@@ -95,6 +95,85 @@ fn numbers_out_of_their_ranges() {
     }
 }
 
+/// The thickness that each page needs is an option of the project, beside the one of all.
+#[test]
+fn an_automatic_threshold() {
+    let tmp = TempDir::new("threshold");
+    let (scan, out, project) = (tmp.scan("scan.png"), tmp.path("out"), tmp.path("book.json"));
+    let (ok, text) = run(&[
+        "--threshold-auto".as_ref(),
+        "--threshold=10".as_ref(),
+        "--output-project".as_ref(),
+        project.as_ref(),
+        scan.as_ref(),
+        out.as_ref(),
+    ]);
+    assert!(ok, "{text}");
+    let project = scantailor_core::Project::load(&project).unwrap();
+    let threshold = project.options.output.threshold;
+    assert_eq!((threshold.auto, threshold.adjustment), (true, 10));
+    let page = &project.images[0].analysis.as_ref().unwrap().pages[0];
+    assert!(page.light_print.is_some());
+}
+
+/// What the PDF says of the book is kept with its project, and a language that is none is refused
+/// before the work begins.
+#[test]
+fn a_pdf_with_a_title() {
+    let tmp = TempDir::new("title");
+    let (scan, out) = (tmp.scan("scan.png"), tmp.path("out"));
+    let (pdf, project) = (tmp.path("book.pdf"), tmp.path("book.json"));
+    let args = |more: &[&str]| {
+        let mut args: Vec<std::ffi::OsString> = more.iter().map(Into::into).collect();
+        args.extend(["--pdf".into(), pdf.clone().into()]);
+        args.extend(["--output-project".into(), project.clone().into()]);
+        args
+    };
+    let run = |args: Vec<std::ffi::OsString>| {
+        run(&args.iter().map(|a| a.as_os_str()).collect::<Vec<_>>())
+    };
+    let inputs = [scan.as_os_str(), out.as_os_str()];
+    let with_inputs = |more: &[&str]| {
+        let mut args = args(more);
+        args.extend(inputs.map(Into::into));
+        args
+    };
+    let (ok, text) = run(with_inputs(&["--pdf-language=português"]));
+    assert!(!ok && text.contains("is not a language"), "{text}");
+    assert!(tmp.files("out").is_empty());
+
+    let (ok, text) = run(with_inputs(&[
+        "--pdf-title= A (small) book ",
+        "--pdf-author=Érico",
+        "--pdf-language=pt_br",
+        "--pdf-ocr-min-confidence=50",
+        "--pdf-ocr-skip-drawings",
+    ]));
+    assert!(ok, "{text}");
+    let says = |what: &str| {
+        let bytes = std::fs::read(&pdf).unwrap();
+        bytes.windows(what.len()).any(|w| w == what.as_bytes())
+    };
+    assert!(says("/Title (A \\(small\\) book) /Author <FEFF00C9"));
+    assert!(says("/Lang (pt-BR)"));
+    let options = || {
+        let p = scantailor_core::Project::load(&project).unwrap();
+        p.options.pdf
+    };
+    let o = options();
+    assert_eq!(o.title.as_deref(), Some("A (small) book"));
+    assert_eq!(o.language.as_deref(), Some("pt-BR"));
+    assert_eq!((o.ocr_min_confidence, o.ocr_skip_drawings), (50, true));
+
+    // The project has them, and they can be taken back.
+    let mut again = args(&["--pdf-title="]);
+    again.extend(["--project".into(), project.clone().into()]);
+    let (ok, text) = run(again);
+    assert!(ok, "{text}");
+    assert!(!says("/Title") && says("/Author <FEFF00C9"));
+    assert_eq!(options().title, None);
+}
+
 /// The overlays of images of the same name are different files, and a folder that cannot be made
 /// for them does not cost the project.
 #[test]

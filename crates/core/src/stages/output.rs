@@ -17,6 +17,7 @@
 use anyhow::Result;
 use rayon::prelude::*;
 use scantailor_imageproc::background::{estimate_background, raise_above_background};
+use scantailor_imageproc::binarize::{OTSU_BOUNDS, light};
 use scantailor_imageproc::conncomp::ConnectivityMap;
 use scantailor_imageproc::dewarp::geom::V2;
 use scantailor_imageproc::dewarp::model::DistortionModel;
@@ -74,6 +75,24 @@ pub struct RenderJob {
     /// The colors of the text and the posterizing, `None` when the text is black and nothing
     /// is posterized; left out of the stamps when `None`.
     pub palette: Option<PaletteJob>,
+    /// The areas with a threshold or a despeckling of their own, in their order; left out of the
+    /// stamps when there are none.
+    pub bw_zones: Vec<BwArea>,
+}
+
+/// The bounds of Otsu's threshold in an area with an adjustment of its own.
+const AREA_BOUNDS: (u8, u8) = (5, 250);
+
+/// An area of the black-and-white text of a page made with other settings than the rest
+/// ([`crate::project::BwZone`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BwArea {
+    /// Its corners, output pixels.
+    pub polygon: Vec<PointF>,
+    /// The adjustment of the threshold, which is still that of the whole page; `None` for the one
+    /// of the page.
+    pub delta: Option<i32>,
+    pub despeckle: Option<DespeckleLevel>,
 }
 
 /// The colors of the text of a page and its posterizing
@@ -452,6 +471,14 @@ fn render_in(
                     zones: p.zones.iter().map(|(poly, k)| (map(poly), *k)).collect(),
                     ..p.clone()
                 }),
+                bw_zones: job
+                    .bw_zones
+                    .iter()
+                    .map(|z| BwArea {
+                        polygon: map(&z.polygon),
+                        ..z.clone()
+                    })
+                    .collect(),
                 ..job.clone()
             };
             (
@@ -623,18 +650,48 @@ fn bw_page(
     let smoothed = job
         .morphology
         .map(|coef| smooth::smooth_gray(&gray, coef, dpi));
-    let mut bw = accel.binarize(
-        smoothed.as_ref().unwrap_or(&gray),
-        &job.binarize,
-        Some(&mask),
-    );
+    let made_with = |delta: Option<i32>, despeckle: Option<DespeckleLevel>| {
+        let params = BinarizeParams {
+            delta: delta.unwrap_or(job.binarize.delta),
+            ..job.binarize
+        };
+        // An area given an adjustment gets it all: pencil and faint stamps are almost as light as
+        // the paper.
+        let bounds = match delta {
+            Some(_) => AREA_BOUNDS,
+            None => OTSU_BOUNDS,
+        };
+        let from = smoothed.as_ref().unwrap_or(&gray);
+        let mut bw = accel.binarize_within(from, &params, Some(&mask), bounds);
+        if let Some(coef) = job.morphology {
+            smooth::smooth_edges(&mut bw, coef, dpi);
+        }
+        if let Some(level) = despeckle {
+            remove_specks(&mut bw, job.dpi, level);
+        }
+        bw
+    };
+    let mut bw = made_with(None, job.despeckle);
+    // The areas with settings of their own come from the whole page made with them: the same
+    // global threshold, and the specks at their edges judged with all that is around.
+    let mut kinds: Vec<(Option<i32>, Option<DespeckleLevel>, BinaryImage)> = Vec::new();
+    for zone in &job.bw_zones {
+        let known = kinds
+            .iter()
+            .position(|k| (k.0, k.1) == (zone.delta, zone.despeckle));
+        let n = known.unwrap_or_else(|| {
+            let page = made_with(zone.delta, zone.despeckle);
+            kinds.push((zone.delta, zone.despeckle, page));
+            kinds.len() - 1
+        });
+        let mut area = BinaryImage::new(w, h);
+        fill_polygon(&mut area, BWColor::Black, &zone.polygon);
+        bw.subtract_assign(&area);
+        area.and_assign(&kinds[n].2);
+        bw.or_assign(&area);
+    }
+    drop(kinds);
     drop(smoothed);
-    if let Some(coef) = job.morphology {
-        smooth::smooth_edges(&mut bw, coef, dpi);
-    }
-    if let Some(level) = job.despeckle {
-        remove_specks(&mut bw, job.dpi, level);
-    }
     for (poly, color) in &job.fill_zones {
         let black = luma(*color) < 128;
         let color = if black {
@@ -645,6 +702,21 @@ fn bw_page(
         fill_polygon(&mut bw, color, poly);
     }
     (bw, gray)
+}
+
+/// The adjustment of the threshold with which the letters of a page do not break
+/// ([`scantailor_imageproc::binarize::light`]), from its gray at `dpi`, with its outline and its
+/// content there. At the same resolution for every page, whatever that of the output.
+pub fn light_print_adjustment(
+    accel: &Accelerator,
+    gray: &GrayImage,
+    outline: &[PointF],
+    content: Rect,
+    dpi: u32,
+) -> i32 {
+    let surface = estimate_background(gray, Some(outline));
+    let even = accel.normalize_illumination(gray, &surface);
+    light::light_print_adjustment(&even, content, dpi)
 }
 
 /// The page in color, from the colors of the source if `in_color`, else in gray.
@@ -812,7 +884,7 @@ fn luma(c: [u8; 3]) -> u8 {
 }
 
 /// The pixels of each zone's polygon: for each row, the spans `[x0, x1)`.
-fn zone_spans(poly: &[PointF], w: u32, h: u32) -> Vec<(u32, Vec<(u32, u32)>)> {
+pub(crate) fn zone_spans(poly: &[PointF], w: u32, h: u32) -> Vec<(u32, Vec<(u32, u32)>)> {
     let top = poly
         .iter()
         .map(|p| p.y)
@@ -988,6 +1060,7 @@ mod tests {
             dewarp: None,
             pictures: None,
             palette: None,
+            bw_zones: Vec::new(),
         }
     }
 
@@ -1433,6 +1506,94 @@ mod tests {
         };
         assert_eq!((g.get(110, 70), g.get(189, 129)), (0, 0));
         assert!(g.get(109, 70) > 0 && g.get(190, 129) > 0);
+    }
+
+    /// An area with a threshold or a despeckling of its own is as on the page made with them; the
+    /// rest of the page does not change.
+    #[test]
+    fn areas_are_made_with_settings_of_their_own() {
+        // Two columns alike: letters, specks and a faint line.
+        let (w, h) = (600u32, 400u32);
+        let mut gray = GrayImage::filled(w, h, 235);
+        let mut block = |x: u32, y: u32, bw: u32, bh: u32, v: u8| {
+            for y in y..y + bh {
+                for x in x..x + bw {
+                    gray.set(x, y, v);
+                }
+            }
+        };
+        for column in [0, 300] {
+            for (line, i) in (0..6).flat_map(|line| (0..9).map(move |i| (line, i))) {
+                block(column + 30 + i * 26, 40 + line * 30, 16, 14, 20);
+            }
+            for i in 0..5 {
+                block(column + 40 + i * 50, 264, 2, 2, 20);
+            }
+            block(column + 40, 320, 200, 5, 150);
+        }
+        let src = SourceImage {
+            path: "page.png".into(),
+            page: None,
+            gray,
+            color: None,
+            dpi_from_file: None,
+            ignored_file_dpi: None,
+        };
+        let made = |j: &RenderJob| match render(&Accelerator::cpu(), &src, j) {
+            OutputImage::Bilevel(bw) => bw,
+            _ => panic!("expected a bilevel image"),
+        };
+        // Whether the specks and the line of each column are there.
+        let seen = |bw: &BinaryImage| {
+            [0, 300].map(|x| {
+                let ink = |y: i32, h: i32| bw.count_black_in(Rect::new(x, y, 300, h)) > 0;
+                [ink(255, 20), ink(310, 30)]
+            })
+        };
+        let normal = Some(DespeckleLevel::Normal);
+        let mut j = job(&src, ColorMode::BlackAndWhite, true);
+        j.despeckle = normal;
+        let plain = made(&j);
+        assert_eq!(seen(&plain), [[false; 2]; 2]);
+        let area = |x: f64, y: f64, delta: Option<i32>, despeckle| BwArea {
+            polygon: [(0.0, 0.0), (300.0, 0.0), (300.0, 50.0), (0.0, 50.0)]
+                .map(|(dx, dy)| PointF::new(x + dx, y + dy))
+                .to_vec(),
+            delta,
+            despeckle,
+        };
+        j.bw_zones = vec![
+            area(0.0, 245.0, None, None),
+            area(300.0, 300.0, Some(90), normal),
+        ];
+        let bw = made(&j);
+        assert_eq!(seen(&bw), [[true, false], [false, true]]);
+        for y in 0..h {
+            for x in 0..w {
+                let in_area = match x < 300 {
+                    true => (245..295).contains(&y),
+                    false => (300..350).contains(&y),
+                };
+                assert!(in_area || bw.get(x, y) == plain.get(x, y), "{x} {y}");
+            }
+        }
+        // The last one counts where they overlap.
+        j.bw_zones.push(area(0.0, 245.0, None, normal));
+        assert_eq!(seen(&made(&j)), [[false, false], [false, true]]);
+        // In the text of a mixed page too.
+        j.color_mode = ColorMode::Mixed;
+        j.bw_zones.pop();
+        let corner = Rect::new(560, 370, 40, 30).to_f().corners().to_vec();
+        j.pictures = Some(PictureJob {
+            shape: PictureShape::Off,
+            zones: vec![(corner, PictureZoneKind::Picture)],
+            ..Default::default()
+        });
+        let OutputImage::Gray(mixed) = render(&Accelerator::cpu(), &src, &j) else {
+            panic!("expected a gray image")
+        };
+        let text = BinaryImage::from_gray(&mixed, 128);
+        assert_eq!(seen(&text), [[true, false], [false, true]]);
     }
 
     #[test]

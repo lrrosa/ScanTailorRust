@@ -487,6 +487,14 @@ msgid "Text read on {n} page ({words} words)."
 msgid_plural "Text read on {n} pages ({words} words)."
 msgstr[0] "已读取 {n} 页的文字（{words} 个词）。"
 
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] "已略去 {n} 个不确定的词。"
+
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] "有 {n} 个词不确定，多为图片和污点的碎片：将最低置信度设为 {least} 即可略去。"
+
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
 msgstr[0] "有 {n} 页的文字无法读取："
@@ -915,6 +923,12 @@ msgstr "分辨率："
 msgid "Threshold:"
 msgstr "阈值："
 
+msgid "Thicker on light prints"
+msgstr "浅淡印刷加粗"
+
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr "每个页面获得使其字母保持完整的粗细：浅淡的复印件加粗，清晰的印刷不加粗。页面上设置的值优先。由旧版本分析的页面使用所有页面的粗细。"
+
 msgid "Window:"
 msgstr "窗口："
 
@@ -990,6 +1004,15 @@ msgstr "可搜索的文字（OCR）"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "用 Tesseract 读取页面的文字，以不可见的方式放在 PDF 中的图像上方，以便搜索和复制。每页需要几秒钟；读取的结果会保留，供下次导出使用。"
 
+msgid "Leave out the drawings"
+msgstr "略去图形"
+
+msgid "Least confidence:"
+msgstr "最低置信度："
+
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr "略去 Tesseract 置信度较低的文字行：设为 50 时，略去从图片和污点中读出的大部分内容，几乎不影响正文。设为 0 时不略去。页面不会重新读取。"
+
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr "已输出的页面按书中顺序排列。尚未输出的页面不包含在内。"
 
@@ -1007,6 +1030,22 @@ msgstr "语言："
 
 msgid "Not installed: {languages}"
 msgstr "未安装：{languages}"
+
+msgid "Its text runs (OCR):"
+msgstr "此页文字的方向（OCR）："
+
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr "此页的文字行不是正立时的方向，例如横向印刷的表格。OCR 会旋转页面后读取；页面保持不变。若只是页面的一部分，请按住 Ctrl 绘制区域。"
+
+msgid "OCR leaves out its drawings"
+msgstr "OCR 略去此页的图形"
+
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] "所选的 {n} 页使用相同的 OCR 设置"
+
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr "电路图、网点图片和剖面线，其线条和网点会被读成文字；以及表格和边框的线条。确定为文字的标注会保留。"
 
 msgid "Choose the languages of the text."
 msgstr "请选择文字的语言。"
@@ -1346,11 +1385,38 @@ msgstr "与 ScanTailor 相同：先找竖线（折痕、纸张边缘），再找
 msgid "An area OCR does not read"
 msgstr "OCR 不读取的区域"
 
+msgid "Text that runs upwards (OCR)"
+msgstr "向上排列的文字（OCR）"
+
+msgid "Text that runs downwards (OCR)"
+msgstr "向下排列的文字（OCR）"
+
+msgid "Upright"
+msgstr "正立"
+
+msgid "Upwards"
+msgstr "向上"
+
+msgid "Downwards"
+msgstr "向下"
+
+msgid "Upside down"
+msgstr "上下颠倒"
+
 msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr "OCR 不读取的区域（徽标、手写）：{count}"
 
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr "OCR 单独读取的区域（横倒的文字）：{count}"
+
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr "具有单独粗细或去除斑点设置的区域：{count}"
+
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr "这些区域的文字不会放入可搜索的 PDF；页面上仍会显示它们。"
+
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
+msgstr "OCR 单独读取这些区域，并将其旋转使文字正立：文字行沿箭头方向排列。页面保持不变。"
 
 msgid "As the book ({languages})"
 msgstr "与书相同（{languages}）"
@@ -1361,9 +1427,23 @@ msgstr "OCR 语言："
 msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
 msgstr "此页文字的语言，用于可搜索的 PDF；在与书的语言不同时选择，例如封面使用另一种语言。"
 
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] "所选的 {n} 页使用相同语言"
+msgid "PDF readers show it instead of the name of the file."
+msgstr "PDF 阅读器会显示它，而不是文件名。"
+
+msgid "Title:"
+msgstr "标题："
+
+msgid "Author:"
+msgstr "作者："
+
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr "供屏幕阅读器和搜索使用，例如 pt-BR、en 或 ja。留空时为可搜索文字的第一种语言。"
+
+msgid "Language:"
+msgstr "语言："
+
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr "这不是语言：请写成 pt-BR、en 或 ja 的形式。"
 
 msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
 msgstr "其文字看起来上下颠倒，但文字太少，不足以据此旋转图像：请检查其方向。"

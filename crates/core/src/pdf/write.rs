@@ -16,7 +16,8 @@
 //!
 //! With [`PdfOptions::ocr`], the text of the pages is read first ([`crate::ocr`]), and each
 //! page gets it invisible over its image ([`super::text`]): the PDF can be searched, and its
-//! text selected and copied.
+//! text selected and copied. The title and the author of the book go in the information of the
+//! file, and its language in the catalog ([`super::info`]).
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
@@ -28,6 +29,7 @@ use rayon::prelude::*;
 use scantailor_imageproc::BinaryImage;
 use serde::{Deserialize, Serialize};
 
+use super::info::{self, language_of_text, language_tag, text_string};
 use super::jbig2;
 use super::text::{self, FONT, FONT_NAME};
 use crate::decode::{self, Pixels};
@@ -95,7 +97,40 @@ pub struct PdfOptions {
     pub ocr: bool,
     /// The languages of the text, Tesseract's names joined with `+`: `eng`, `por+eng`.
     pub ocr_languages: String,
+    /// The lines of text Tesseract is less sure of than this, 0 to 100, are left out
+    /// ([`crate::ocr::OcrPage::drop_unsure`]): what it reads in screens, drawings and stains.
+    /// Each line is judged by the average of its words. 0 leaves out none.
+    pub ocr_min_confidence: u8,
+    /// Do not read the drawings found on the pages, nor the rules of their tables and frames
+    /// ([`scantailor_imageproc::drawings`]), unless a page says otherwise
+    /// ([`crate::project::PageOverrides::ocr_skip_drawings`]).
+    pub ocr_skip_drawings: bool,
+    /// The title of the book, which PDF readers show instead of the name of the file.
+    pub title: Option<String>,
+    pub author: Option<String>,
+    /// The language of the book, `pt-BR` ([`language_tag`]); when there is none, the first of
+    /// those its text is read in.
+    pub language: Option<String>,
 }
+
+impl PdfOptions {
+    /// Checks the values that their types let through but that mean nothing.
+    pub fn check(&self) -> Result<()> {
+        ensure!(
+            self.ocr_min_confidence <= 100,
+            "pdf.ocr_min_confidence {} is not between 0 and 100",
+            self.ocr_min_confidence
+        );
+        if let Some(l) = &self.language {
+            language_tag(l).context("pdf.language")?;
+        }
+        Ok(())
+    }
+}
+
+/// Words in lines that Tesseract is less sure of than this are mostly no words: what the report
+/// of an export without a limit ([`PdfOptions::ocr_min_confidence`]) tells the number of.
+pub const LIKELY_NOISE: u8 = 50;
 
 /// The languages of [`PdfOptions::ocr_languages`] unless set.
 pub const DEFAULT_OCR_LANGUAGES: &str = "eng";
@@ -108,6 +143,11 @@ impl Default for PdfOptions {
             jpeg_quality: 85,
             ocr: false,
             ocr_languages: DEFAULT_OCR_LANGUAGES.into(),
+            ocr_min_confidence: 0,
+            ocr_skip_drawings: false,
+            title: None,
+            author: None,
+            language: None,
         }
     }
 }
@@ -144,16 +184,29 @@ pub struct PdfPageRecord {
 }
 
 /// The text of a page of a PDF.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct PageOcr {
-    /// The words read.
+    /// The words put in the PDF.
     pub words: usize,
+    /// The words left out for being in lines that Tesseract is not sure enough of
+    /// ([`PdfOptions::ocr_min_confidence`]).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub dropped_words: usize,
     /// The languages of this page, when they are its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub languages: Option<String>,
     /// How many areas of the page were not read.
     #[serde(skip_serializing_if = "is_zero")]
     pub ignored_areas: usize,
+    /// The turn clockwise the page was read with, degrees.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rotation: usize,
+    /// How many areas were read apart, each with its turn.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub areas: usize,
+    /// How many drawings were found and not read.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub drawings: usize,
     /// Kept from an earlier reading of the same file, rather than read again.
     pub cached: bool,
     /// Why the text could not be read: the page has none.
@@ -180,6 +233,20 @@ pub struct OcrSummary {
     pub failed: usize,
     /// Words in the PDF.
     pub words: usize,
+    /// Words left out for being in lines that Tesseract is not sure enough of.
+    pub dropped_words: usize,
+    /// Words in the PDF that are in lines it is less than [`LIKELY_NOISE`] sure of: most are bits
+    /// of pictures and stains.
+    pub unsure_words: usize,
+    /// Drawings found and not read.
+    pub drawings: usize,
+}
+
+impl OcrSummary {
+    /// Whether the unsure words are more than the few of every book.
+    pub fn many_unsure(&self) -> bool {
+        self.unsure_words >= 20 && self.unsure_words * 50 >= self.words
+    }
 }
 
 /// Why a page was left out of a PDF.
@@ -214,6 +281,13 @@ pub struct PdfReport {
     pub skipped: Vec<PdfSkipped>,
     /// Size of the PDF file, bytes.
     pub bytes: u64,
+    /// What the file says of the book.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// With OCR: what it read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ocr: Option<OcrSummary>,
@@ -265,6 +339,9 @@ pub fn write_pdf(
         cached: 0,
         failed: 0,
         words: 0,
+        dropped_words: 0,
+        unsure_words: 0,
+        drawings: 0,
     });
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
@@ -293,13 +370,25 @@ pub fn write_pdf(
                 let recognized = texts.next().flatten();
                 match image {
                     Ok(image) => {
+                        let as_set = PageOcr {
+                            languages: s.ocr.languages.clone(),
+                            ignored_areas: s.ocr.ignore.len(),
+                            rotation: s.ocr.rotation.degrees() as usize,
+                            areas: s.ocr.areas.len(),
+                            ..Default::default()
+                        };
                         let (layer, ocr) = match recognized {
-                            Some(Ok(r)) => {
+                            Some(Ok(mut r)) => {
+                                let least = options.ocr_min_confidence as f32;
+                                let dropped_words = r.page.drop_unsure(least);
                                 let layer =
                                     text::text_layer(&r.page, image.width, image.height, image.dpi);
                                 let words = r.page.word_count();
                                 if let Some(sum) = summary.as_mut() {
                                     sum.words += words;
+                                    sum.dropped_words += dropped_words;
+                                    sum.unsure_words += r.page.unsure(LIKELY_NOISE as f32);
+                                    sum.drawings += r.drawings;
                                     if r.cached {
                                         sum.cached += 1;
                                     } else {
@@ -308,10 +397,10 @@ pub fn write_pdf(
                                 }
                                 let ocr = PageOcr {
                                     words,
-                                    languages: s.ocr.languages.clone(),
-                                    ignored_areas: s.ocr.ignore.len(),
+                                    dropped_words,
+                                    drawings: r.drawings,
                                     cached: r.cached,
-                                    error: None,
+                                    ..as_set
                                 };
                                 (layer, Some(ocr))
                             }
@@ -321,11 +410,8 @@ pub fn write_pdf(
                                     sum.failed += 1;
                                 }
                                 let ocr = PageOcr {
-                                    words: 0,
-                                    languages: s.ocr.languages.clone(),
-                                    ignored_areas: s.ocr.ignore.len(),
-                                    cached: false,
                                     error: Some(format!("{e:#}")),
+                                    ..as_set
                                 };
                                 (String::new(), Some(ocr))
                             }
@@ -361,12 +447,23 @@ pub fn write_pdf(
             bail!("none of the {} page(s) could be read", sources.len());
         }
         progress(PdfStep::Writing, done, sources.len());
-        let bytes = pdf.finish(&kids)?;
+        let about = About {
+            title: options.title.as_deref().and_then(info::one_line),
+            author: options.author.as_deref().and_then(info::one_line),
+            language: match &options.language {
+                Some(l) => Some(language_tag(l)?),
+                None => ocr.and_then(|r| language_of_text(&r.languages())),
+            },
+        };
+        let bytes = pdf.finish(&kids, &about)?;
         Ok(PdfReport {
             path: path.to_path_buf(),
             pages,
             skipped,
             bytes,
+            title: about.title,
+            author: about.author,
+            language: about.language,
             ocr: summary,
         })
     })
@@ -987,6 +1084,13 @@ pub(crate) fn num(v: f64) -> String {
     }
 }
 
+/// What a PDF says of its book.
+struct About {
+    title: Option<String>,
+    author: Option<String>,
+    language: Option<String>,
+}
+
 /// Object 1 is the catalog, 2 the page tree, 3 the document information; the pages follow.
 const CATALOG: usize = 1;
 const PAGES: usize = 2;
@@ -1168,7 +1272,7 @@ impl<W: Write> PdfWriter<W> {
 
     /// The page tree with `kids`, the catalog, the information and the cross-reference table;
     /// the size of the file.
-    fn finish(mut self, kids: &[usize]) -> Result<u64> {
+    fn finish(mut self, kids: &[usize], about: &About) -> Result<u64> {
         let refs: Vec<String> = kids.iter().map(|k| format!("{k} 0 R")).collect();
         self.object(
             PAGES,
@@ -1178,11 +1282,25 @@ impl<W: Write> PdfWriter<W> {
                 kids.len()
             ),
         )?;
-        self.object(CATALOG, &format!("/Type /Catalog /Pages {PAGES} 0 R"))?;
+        let mut catalog = format!("/Type /Catalog /Pages {PAGES} 0 R");
+        if let Some(l) = &about.language {
+            catalog += &format!(" /Lang {}", text_string(l));
+        }
+        if about.title.is_some() {
+            // In the title of the window of a reader, instead of the name of the file.
+            catalog += " /ViewerPreferences << /DisplayDocTitle true >>";
+        }
+        self.object(CATALOG, &catalog)?;
+        let mut names = String::new();
+        for (key, value) in [("Title", &about.title), ("Author", &about.author)] {
+            if let Some(v) = value {
+                names += &format!("/{key} {} ", text_string(v));
+            }
+        }
         self.object(
             INFO,
             &format!(
-                "/Producer (ScanTailor Universal \\(Rust port\\)) /CreationDate ({})",
+                "{names}/Producer (ScanTailor Universal \\(Rust port\\)) /CreationDate ({})",
                 pdf_date(&chrono::Local::now())
             ),
         )?;

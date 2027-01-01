@@ -6,12 +6,14 @@
 //! own PDFs do ("GlyphLessFont"): a `Type0` font with 2-byte codes (`Identity-H`) that are
 //! the UTF-16 code units of the text, which its `ToUnicode` map gives back. Each word is
 //! stretched (`Tz`) to the width of its box, along the baseline of its line, and followed by
-//! a space stretched to the next word.
+//! a space stretched to the next word. A line that lies on its side on the page lies so in the
+//! PDF too.
 
 use std::fmt::Write as _;
 
 use crate::io::Dpi;
 use crate::ocr::{OcrLine, OcrPage};
+use crate::params::Orientation;
 
 use super::write::num;
 
@@ -29,12 +31,17 @@ pub(crate) fn text_layer(page: &OcrPage, width: u32, height: u32, dpi: Dpi) -> S
         let read = if read > 0.0 { read } else { image as f64 };
         image as f64 / read * 72.0 / res.max(1) as f64
     };
-    let kx = scale(width, page.width, dpi.x);
-    let ky = scale(height, page.height, dpi.y);
-    let page_height = height as f64 * 72.0 / dpi.y.max(1) as f64;
+    let points = |pixels: u32, res: u32| pixels as f64 * 72.0 / res.max(1) as f64;
+    let sheet = Sheet {
+        kx: scale(width, page.width, dpi.x),
+        ky: scale(height, page.height, dpi.y),
+        width: points(width, dpi.x),
+        height: points(height, dpi.y),
+        read: (page.width, page.height),
+    };
     let mut s = String::new();
     for line in &page.lines {
-        write_line(&mut s, line, kx, ky, page_height);
+        write_line(&mut s, line, &sheet);
     }
     if s.is_empty() {
         return s;
@@ -45,7 +52,45 @@ pub(crate) fn text_layer(page: &OcrPage, width: u32, height: u32, dpi: Dpi) -> S
 /// How much a line may rise or fall across its width and still be written level, points.
 const LEVEL_RISE: f64 = 2.0;
 
-fn write_line(s: &mut String, line: &OcrLine, kx: f64, ky: f64, page_height: f64) {
+/// The page the text goes on.
+struct Sheet {
+    /// Points per pixel of the image that was read.
+    kx: f64,
+    ky: f64,
+    /// Its size in points.
+    width: f64,
+    height: f64,
+    /// The size of the image that was read, pixels.
+    read: (f64, f64),
+}
+
+impl Sheet {
+    /// Where a point of the page turned by `rotation` clockwise, `x` points from its left and
+    /// `y` from its top, is on the page: points from the left and from the bottom.
+    fn place(&self, rotation: Orientation, x: f64, y: f64) -> (f64, f64) {
+        match rotation {
+            Orientation::None => (x, self.height - y),
+            Orientation::Right => (y, x),
+            Orientation::UpsideDown => (self.width - x, y),
+            Orientation::Left => (self.width - y, self.height - x),
+        }
+    }
+}
+
+fn write_line(s: &mut String, line: &OcrLine, sheet: &Sheet) {
+    let rotation = line.rotation;
+    let turned;
+    // The line as it is on the page turned to make it upright.
+    let (line, kx, ky) = match rotation {
+        Orientation::None => (line, sheet.kx, sheet.ky),
+        _ => {
+            turned = line.upright(sheet.read);
+            match rotation {
+                Orientation::UpsideDown => (&turned, sheet.kx, sheet.ky),
+                _ => (&turned, sheet.ky, sheet.kx),
+            }
+        }
+    };
     let size = line.size.max(0.0) * ky;
     if line.words.is_empty() || size.is_nan() || size <= 0.01 {
         return;
@@ -65,7 +110,12 @@ fn write_line(s: &mut String, line: &OcrLine, kx: f64, ky: f64, page_height: f64
         (line.slope, line.bbox[0], line.bbox[3] + line.offset)
     };
     // The direction of the baseline on the page (y upwards).
-    let (dx, dy) = (kx, -slope * ky);
+    let (dx, dy) = match rotation {
+        Orientation::None => (kx, -slope * ky),
+        Orientation::Right => (slope * ky, kx),
+        Orientation::UpsideDown => (-kx, slope * ky),
+        Orientation::Left => (-slope * ky, -kx),
+    };
     let len = dx.hypot(dy);
     if len.is_nan() || len <= 0.0 {
         return;
@@ -83,7 +133,7 @@ fn write_line(s: &mut String, line: &OcrLine, kx: f64, ky: f64, page_height: f64
         let glyphs = code.len() / 4;
         let x = w.bbox[0];
         let y = y0 + slope * (x - x0);
-        let (px, py) = (x * kx, page_height - y * ky);
+        let (px, py) = sheet.place(rotation, x * kx, y * ky);
         let width = (w.bbox[2] - w.bbox[0]).max(0.0) * along;
         let tz = 100.0 * width / (glyphs as f64 * glyph);
         if !(tz > 0.0 && tz.is_finite()) {
@@ -372,6 +422,7 @@ mod tests {
                     word([100.0, 100.0, 200.0, 150.0], "Olá"),
                     word([250.0, 100.0, 400.0, 160.0], "x\u{1F600}"),
                 ],
+                ..Default::default()
             }],
         };
         // 600 x 300 pixels at 300 DPI: 144 x 72 points, 0.24 points per pixel.
@@ -394,6 +445,7 @@ mod tests {
                     word([50.0, 50.0, 100.0, 75.0], "Olá"),
                     word([125.0, 50.0, 200.0, 80.0], "x\u{1F600}"),
                 ],
+                ..Default::default()
             }],
         };
         assert_eq!(text_layer(&half, 600, 300, Dpi::square(300)), want);
@@ -415,6 +467,7 @@ mod tests {
                 offset: 0.0,
                 size: 40.0,
                 words: vec![word([500.0, 0.0, 600.0, 100.0], "a")],
+                ..Default::default()
             }],
         };
         let s = text_layer(&page, 1000, 1000, Dpi::square(72));
@@ -423,6 +476,59 @@ mod tests {
             s.contains("1 0.01 -0.01 1 500 905 Tm\n500.025 Tz\n<0061> Tj"),
             "{s}"
         );
+    }
+
+    /// Lines that lie on their side: their text goes up, down or upside down on the page, each
+    /// word from its first letter on.
+    #[test]
+    fn turned_lines() {
+        let line = |rotation: Orientation, bbox: [f64; 4], words: [[f64; 4]; 2]| {
+            let page = OcrPage {
+                width: 600.0,
+                height: 300.0,
+                lines: vec![OcrLine {
+                    bbox,
+                    rotation,
+                    slope: 0.0,
+                    offset: -10.0,
+                    size: 50.0,
+                    words: vec![word(words[0], "ab"), word(words[1], "c")],
+                }],
+            };
+            let s = text_layer(&page, 600, 300, Dpi::square(300));
+            let places: Vec<String> = s
+                .lines()
+                .filter(|l| l.ends_with(" Tm"))
+                .map(String::from)
+                .collect();
+            assert!(s.contains("\n/FOcr 12 Tf\n"), "{s}");
+            // 60 pixels are 14.4 points: two glyphs of 6 points each.
+            assert!(s.contains(" Tm\n120 Tz\n<00610062> Tj\n"), "{s}");
+            places
+        };
+        // 0.24 points a pixel, on a page of 144 x 72 points; the baseline is 10 pixels from the
+        // side of the box where the feet of the letters are.
+        // Up the page: from y = 280 to 100, the feet to the right, at x = 90.
+        let up = line(
+            Orientation::Right,
+            [40.0, 100.0, 100.0, 280.0],
+            [[40.0, 220.0, 100.0, 280.0], [40.0, 100.0, 100.0, 160.0]],
+        );
+        assert_eq!(up, ["0 1 -1 0 21.6 4.8 Tm", "0 1 -1 0 21.6 33.6 Tm"]);
+        // Down the page: the feet to the left, at x = 50.
+        let down = line(
+            Orientation::Left,
+            [40.0, 100.0, 100.0, 280.0],
+            [[40.0, 100.0, 100.0, 160.0], [40.0, 220.0, 100.0, 280.0]],
+        );
+        assert_eq!(down, ["0 -1 1 0 12 48 Tm", "0 -1 1 0 12 19.2 Tm"]);
+        // Upside down: from x = 280 to 100, the feet up, at y = 50.
+        let over = line(
+            Orientation::UpsideDown,
+            [100.0, 40.0, 280.0, 100.0],
+            [[220.0, 40.0, 280.0, 100.0], [100.0, 40.0, 160.0, 100.0]],
+        );
+        assert_eq!(over, ["-1 0 0 -1 67.2 60 Tm", "-1 0 0 -1 38.4 60 Tm"]);
     }
 
     /// A line that rises less than two points is level, at the height of its middle.
@@ -440,6 +546,7 @@ mod tests {
                     word([100.0, 0.0, 200.0, 100.0], "a"),
                     word([800.0, 0.0, 900.0, 100.0], "b"),
                 ],
+                ..Default::default()
             }],
         };
         let s = text_layer(&page, 1000, 1000, Dpi::square(72));

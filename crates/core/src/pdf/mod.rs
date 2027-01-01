@@ -1,6 +1,7 @@
 //! PDF files: the pages of input PDFs are read by [`read`], and the written output pages are
 //! put in one by [`write`].
 
+pub mod info;
 pub(crate) mod jbig2;
 mod limits;
 pub mod read;
@@ -345,12 +346,12 @@ mod tests {
                     height: h,
                     lines: vec![OcrLine {
                         bbox: [0.0, 0.0, w, h / 3.0],
-                        slope: 0.0,
-                        offset: 0.0,
                         size: h / 3.0,
                         words: vec![word(0.0, w * 0.4, "Olá"), word(w * 0.5, w, "mundo")],
+                        ..Default::default()
                     }],
                 },
+                drawings: 0,
                 cached: path.ends_with("b.tif"),
             })
         }
@@ -415,6 +416,12 @@ mod tests {
             },
         )
         .unwrap();
+        // A PDF without a title has none, and the language its text was read in.
+        let says = |pdf: &std::path::Path, what: &str| {
+            let bytes = std::fs::read(pdf).unwrap();
+            bytes.windows(what.len()).any(|w| w == what.as_bytes())
+        };
+        assert!(says(&pdf, " /Lang (pt) >>") && !says(&pdf, "/Title"));
         let recognizing: Vec<_> = steps
             .iter()
             .take_while(|s| s.0 == PdfStep::Recognizing)
@@ -437,6 +444,46 @@ mod tests {
         assert_eq!((ocr[0].words, ocr[0].cached), (2, false));
         assert_eq!((ocr[1].words, ocr[1].cached), (2, true));
         assert!(ocr[2].error.as_ref().unwrap().contains("no text here"));
+
+        // Words that are not sure enough are left out of the PDF, and counted.
+        let options = PdfOptions {
+            ocr_min_confidence: 91,
+            title: Some("Manual (técnico)".into()),
+            author: Some(" A. \n Author ".into()),
+            language: Some("pt_br".into()),
+            ..Default::default()
+        };
+        let strict = dir.join("strict.pdf");
+        let dpi = Dpi::square(600);
+        let ocr_of = Some(&FakeOcr as &dyn crate::ocr::Recognizer);
+        let report = write_pdf(
+            &sources,
+            &strict,
+            &options,
+            dpi,
+            1,
+            ocr_of,
+            &mut |_, _, _| true,
+        );
+        let report = report.unwrap();
+        let sum = report.ocr.as_ref().unwrap();
+        assert_eq!((sum.words, sum.dropped_words, sum.unsure_words), (0, 4, 0));
+        assert_eq!(report.pages[0].ocr.as_ref().unwrap().dropped_words, 2);
+        assert!(page_text(&strict, 1).is_empty());
+        assert!(says(
+            &strict,
+            "/Title <FEFF004D0061006E00750061006C00200028007400E9"
+        ));
+        assert!(says(&strict, "/Author (A. Author) /Producer "));
+        assert!(says(
+            &strict,
+            " /Lang (pt-BR) /ViewerPreferences << /DisplayDocTitle true >> >>"
+        ));
+        let wrong = PdfOptions {
+            language: Some("português".into()),
+            ..Default::default()
+        };
+        assert!(wrong.check().is_err() && options.check().is_ok());
 
         // Pages of 144 x 216 points: the line 72 points high, its baseline 72 points down.
         for n in [1, 2] {

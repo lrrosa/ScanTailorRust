@@ -1,7 +1,7 @@
 //! `scantailor-cli`: batch processing from the command line. Option names follow ScanTailor
 //! Universal's `scantailor-cli`; `--accel`, `--jobs`, `--threshold-method`, `--output-format`,
-//! `--project`, `--analyze-only`, `--pdf` (and `--pdf-ocr`), `--gpu-info` and `--benchmark` are
-//! extensions of this port.
+//! `--project`, `--analyze-only`, `--pdf` (and the options that start as it does), `--gpu-info`
+//! and `--benchmark` are extensions of this port.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -168,6 +168,11 @@ struct Cli {
     #[arg(long, allow_hyphen_values = true)]
     threshold: Option<i32>,
 
+    /// Each page gets the threshold adjustment that keeps its letters whole, in place of
+    /// --threshold: more on a light print, such as a faint copy, none on a clear one (otsu only).
+    #[arg(long)]
+    threshold_auto: bool,
+
     /// otsu | mean | bmtiled | niblack | gatos | sauvola | wolf | window | bradley | nick | grad |
     /// singh | fox | laab | lcam | wan | obbpm | edgeplus | blurdiv | edgediv | edgeadapt |
     /// robust | grain | grainem | multiscale (otsu and mean are global, the others local)
@@ -297,6 +302,30 @@ struct Cli {
     /// those languages. What it reads is kept in ocr/ in the output directory.
     #[arg(long, value_name = "LANGUAGES")]
     pdf_ocr: Option<String>,
+
+    /// Leave out of the PDF the lines of text that Tesseract is less sure of than this, 0-100
+    /// (default 0: none). With 50 most of what it reads in screens, drawings and stains goes,
+    /// and hardly any text.
+    #[arg(long, value_name = "0-100", value_parser = clap::value_parser!(u8).range(0..=100))]
+    pdf_ocr_min_confidence: Option<u8>,
+
+    /// Do not read the drawings found on the pages, nor the rules of their tables and frames.
+    #[arg(long)]
+    pdf_ocr_skip_drawings: bool,
+
+    /// The title of the book in the PDF, which PDF readers show instead of the name of the file
+    /// ("" for none).
+    #[arg(long, value_name = "TITLE")]
+    pdf_title: Option<String>,
+
+    /// The author of the book in the PDF ("" for none).
+    #[arg(long, value_name = "AUTHOR")]
+    pdf_author: Option<String>,
+
+    /// The language of the book in the PDF, for screen readers and searches: pt-BR, en, ja ("",
+    /// the default, for the first of --pdf-ocr).
+    #[arg(long, value_name = "LANGUAGE", value_parser = parse_language)]
+    pdf_language: Option<String>,
 
     /// The Tesseract program, when it is neither on the PATH nor in the folder of its
     /// installer (also the environment variable SCANTAILOR_TESSERACT).
@@ -498,6 +527,14 @@ fn parse_format(s: &str) -> Option<OutputFormat> {
     }
 }
 
+/// A language as PDF files name it, or none.
+fn parse_language(s: &str) -> Result<String, String> {
+    if s.trim().is_empty() {
+        return Ok(String::new());
+    }
+    language_tag(s).map_err(|e| e.to_string())
+}
+
 /// A resolution within [`Dpi::RANGE`]: one of 0 would make images of an impossible size.
 fn parse_dpi(s: &str) -> Result<u32, String> {
     let (low, high) = (Dpi::RANGE.start(), Dpi::RANGE.end());
@@ -641,6 +678,9 @@ impl Cli {
         if let Some(v) = self.threshold {
             out.threshold.adjustment = v;
         }
+        if self.threshold_auto {
+            out.threshold.auto = true;
+        }
         if let Some(v) = self.threshold_method {
             out.threshold.method = v;
         }
@@ -715,6 +755,21 @@ impl Cli {
             } else {
                 o.pdf.ocr = true;
                 o.pdf.ocr_languages = v.trim().to_string();
+            }
+        }
+        if let Some(v) = self.pdf_ocr_min_confidence {
+            o.pdf.ocr_min_confidence = v;
+        }
+        if self.pdf_ocr_skip_drawings {
+            o.pdf.ocr_skip_drawings = true;
+        }
+        for (given, option) in [
+            (&self.pdf_title, &mut o.pdf.title),
+            (&self.pdf_author, &mut o.pdf.author),
+            (&self.pdf_language, &mut o.pdf.language),
+        ] {
+            if let Some(v) = given {
+                *option = Some(v.trim().to_string()).filter(|v| !v.is_empty());
             }
         }
     }

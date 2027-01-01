@@ -515,6 +515,18 @@ msgstr[0] "Текст прочитано на {n} сторінці (слів: {w
 msgstr[1] "Текст прочитано на {n} сторінках (слів: {words})."
 msgstr[2] "Текст прочитано на {n} сторінках (слів: {words})."
 
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] "Пропущено сумнівних слів: {n}."
+msgstr[1] "Пропущено сумнівних слів: {n}."
+msgstr[2] "Пропущено сумнівних слів: {n}."
+
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] "Сумнівних слів: {n}, здебільшого це шматочки зображень і плям. Найменша впевненість {least} їх пропускає."
+msgstr[1] "Сумнівних слів: {n}, здебільшого це шматочки зображень і плям. Найменша впевненість {least} їх пропускає."
+msgstr[2] "Сумнівних слів: {n}, здебільшого це шматочки зображень і плям. Найменша впевненість {least} їх пропускає."
+
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
 msgstr[0] "Не вдалося прочитати текст на {n} сторінці:"
@@ -957,6 +969,12 @@ msgstr "Роздільність:"
 msgid "Threshold:"
 msgstr "Поріг:"
 
+msgid "Thicker on light prints"
+msgstr "Товще при блідому друці"
+
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr "Кожна сторінка отримує товщину, за якої її літери лишаються цілими: більшу на блідій копії, жодної на чіткому друці. Задана на сторінці має перевагу. Сторінки, проаналізовані попередньою версією, отримують товщину всіх сторінок."
+
 msgid "Window:"
 msgstr "Вікно:"
 
@@ -1032,6 +1050,15 @@ msgstr "Текст для пошуку (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Розпізнає текст сторінок за допомогою Tesseract і вміщує його в PDF невидимим поверх зображень, щоб його можна було шукати й копіювати. Займає кілька секунд на сторінку; прочитане зберігається до наступного експорту."
 
+msgid "Leave out the drawings"
+msgstr "Пропускати рисунки"
+
+msgid "Least confidence:"
+msgstr "Найменша впевненість:"
+
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr "Рядки, у яких Tesseract упевнений менше, пропускаються: за 50 — більша частина прочитаного в зображеннях і плямах і майже жодного тексту. За 0 — жоден. Сторінки не читаються знову."
+
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr "Записані сторінки в порядку книги. Ще не записані сторінки пропускаються."
 
@@ -1049,6 +1076,24 @@ msgstr "Мови:"
 
 msgid "Not installed: {languages}"
 msgstr "Не встановлено: {languages}"
+
+msgid "Its text runs (OCR):"
+msgstr "Її текст іде (OCR):"
+
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr "Як ідуть рядки цієї сторінки, якщо вони не прямі, наприклад у таблиці, надрукованій боком. OCR читає сторінку поверненою; сама сторінка лишається як є. Для частини сторінки намалюйте ділянку з Ctrl."
+
+msgid "OCR leaves out its drawings"
+msgstr "OCR пропускає її рисунки"
+
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] "Ті самі налаштування OCR для виділених ({n})"
+msgstr[1] "Ті самі налаштування OCR для виділених ({n})"
+msgstr[2] "Ті самі налаштування OCR для виділених ({n})"
+
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr "Схеми, растровані зображення та штрихування, лінії й крапки яких читалися б як слова, а також лінії таблиць і рамок. Підписи, які точно є словами, лишаються."
 
 msgid "Choose the languages of the text."
 msgstr "Виберіть мови тексту."
@@ -1390,11 +1435,38 @@ msgstr "Як у ScanTailor: спершу вертикальні лінії (зг
 msgid "An area OCR does not read"
 msgstr "Ділянка, яку OCR не читає"
 
+msgid "Text that runs upwards (OCR)"
+msgstr "Текст, що йде вгору (OCR)"
+
+msgid "Text that runs downwards (OCR)"
+msgstr "Текст, що йде вниз (OCR)"
+
+msgid "Upright"
+msgstr "Прямо"
+
+msgid "Upwards"
+msgstr "Вгору"
+
+msgid "Downwards"
+msgstr "Вниз"
+
+msgid "Upside down"
+msgstr "Догори ногами"
+
 msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr "Ділянки, які OCR не читає (логотипи, рукописний текст): {count}"
 
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr "Ділянки, які OCR читає окремо (лежачий текст): {count}"
+
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr "Ділянки з власною товщиною або видаленням плям: {count}"
+
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr "Текст цих ділянок не потрапляє до PDF із пошуком; на сторінці їх і далі видно."
+
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
+msgstr "OCR читає ці ділянки окремо, повернувши їх так, щоб текст стояв прямо: рядки йдуть за стрілкою. Сторінка лишається як є."
 
 msgid "As the book ({languages})"
 msgstr "Як у книги ({languages})"
@@ -1405,11 +1477,23 @@ msgstr "Мови OCR:"
 msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
 msgstr "Мови тексту цієї сторінки для PDF із пошуком, якщо вони не ті самі, що в книги, наприклад для обкладинки іншою мовою."
 
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] "Ті самі мови для виділених ({n})"
-msgstr[1] "Ті самі мови для виділених ({n})"
-msgstr[2] "Ті самі мови для виділених ({n})"
+msgid "PDF readers show it instead of the name of the file."
+msgstr "Програми для читання PDF показують її замість імені файлу."
+
+msgid "Title:"
+msgstr "Назва:"
+
+msgid "Author:"
+msgstr "Автор:"
+
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr "Для екранних читачів і пошуку, наприклад pt-BR, en або ja. Без неї це перша мова тексту для пошуку."
+
+msgid "Language:"
+msgstr "Мова:"
+
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr "Це не мова: напишіть її як pt-BR, en або ja."
 
 msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
 msgstr "Його текст виглядає перевернутим догори ногами, але його замало, щоб повернути за ним зображення: перевірте орієнтацію."

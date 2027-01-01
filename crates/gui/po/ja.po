@@ -487,6 +487,14 @@ msgid "Text read on {n} page ({words} words)."
 msgid_plural "Text read on {n} pages ({words} words)."
 msgstr[0] "{n}ページのテキストを読み取りました（{words}語）。"
 
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] "不確かな{n}語を除きました。"
+
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] "{n}語は不確かで、多くは画像や汚れの一部です。最低信頼度を{least}にすると除かれます。"
+
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
 msgstr[0] "{n}ページのテキストを読み取れませんでした："
@@ -915,6 +923,12 @@ msgstr "解像度："
 msgid "Threshold:"
 msgstr "しきい値："
 
+msgid "Thicker on light prints"
+msgstr "薄い印刷では太くする"
+
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr "文字が途切れない太さを各ページに適用します。薄いコピーでは太くし、鮮明な印刷ではそのままにします。ページに設定した太さが優先されます。以前のバージョンで解析したページには、全ページの太さが適用されます。"
+
 msgid "Window:"
 msgstr "ウィンドウ："
 
@@ -990,6 +1004,15 @@ msgstr "検索可能なテキスト（OCR）"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Tesseractでページのテキストを読み取り、画像の上に見えないようにPDFへ入れて、検索やコピーができるようにします。1ページに数秒かかります。読み取った内容は次回のエクスポートのために保存されます。"
 
+msgid "Leave out the drawings"
+msgstr "図を除く"
+
+msgid "Least confidence:"
+msgstr "最低信頼度："
+
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr "Tesseractの信頼度がこれより低い行を除きます。50では、画像や汚れから読み取ったものの大部分が除かれ、テキストはほとんど失われません。0では何も除きません。ページは読み取り直しません。"
+
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr "書き出したページを本の順に収めます。まだ書き出していないページは含まれません。"
 
@@ -1007,6 +1030,22 @@ msgstr "言語："
 
 msgid "Not installed: {languages}"
 msgstr "未インストール：{languages}"
+
+msgid "Its text runs (OCR):"
+msgstr "このページの行の向き（OCR）："
+
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr "横向きに印刷された表など、このページの行が正立していないときの向きです。OCRはページを回転して読み取り、ページはそのままです。ページの一部だけの場合は、Ctrlで領域を描いてください。"
+
+msgid "OCR leaves out its drawings"
+msgstr "OCRはこのページの図を除く"
+
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] "選択した{n}ページも同じOCR設定にする"
+
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr "回路図、網点の画像、ハッチングなど、線や点が単語として読まれてしまうものと、表や枠の罫線です。確かに単語であるラベルは残ります。"
 
 msgid "Choose the languages of the text."
 msgstr "テキストの言語を選んでください。"
@@ -1346,11 +1385,38 @@ msgstr "ScanTailor と同じく、まず縦線（折り目、紙の端）、次�
 msgid "An area OCR does not read"
 msgstr "OCRが読み取らない領域"
 
+msgid "Text that runs upwards (OCR)"
+msgstr "上向きのテキスト（OCR）"
+
+msgid "Text that runs downwards (OCR)"
+msgstr "下向きのテキスト（OCR）"
+
+msgid "Upright"
+msgstr "正立"
+
+msgid "Upwards"
+msgstr "上向き"
+
+msgid "Downwards"
+msgstr "下向き"
+
+msgid "Upside down"
+msgstr "上下逆"
+
 msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr "OCRが読み取らない領域（ロゴ、手書き）：{count}"
 
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr "OCRが別に読み取る領域（横倒しのテキスト）：{count}"
+
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr "太さやスペックル除去を個別に設定した領域：{count}"
+
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr "これらの領域のテキストは検索可能なPDFに入りません。ページにはそのまま表示されます。"
+
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
+msgstr "OCRはこれらの領域を、テキストが正立するように回転して別に読み取ります。行は矢印の向きに進みます。ページはそのままです。"
 
 msgid "As the book ({languages})"
 msgstr "本と同じ（{languages}）"
@@ -1361,9 +1427,23 @@ msgstr "OCRの言語："
 msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
 msgstr "検索可能なPDFのための、このページのテキストの言語です。別の言語の表紙など、本の言語と異なる場合に選びます。"
 
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] "選択した{n}ページも同じ言語にする"
+msgid "PDF readers show it instead of the name of the file."
+msgstr "PDFリーダーはファイル名の代わりにこれを表示します。"
+
+msgid "Title:"
+msgstr "タイトル："
+
+msgid "Author:"
+msgstr "著者："
+
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr "スクリーンリーダーと検索のための言語です。pt-BR、en、jaのように書きます。空の場合は検索可能なテキストの最初の言語になります。"
+
+msgid "Language:"
+msgstr "言語："
+
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr "これは言語ではありません。pt-BR、en、jaのように書いてください。"
 
 msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
 msgstr "文字が上下逆さまのようですが、画像を回転するには文字が少なすぎます。向きを確認してください。"

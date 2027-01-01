@@ -874,6 +874,12 @@ msgstr "Resolución:"
 msgid "Threshold:"
 msgstr "Umbral:"
 
+msgid "Thicker on light prints"
+msgstr "Más grosor en las impresiones claras"
+
+msgid "Each page gets the thickness that keeps its letters whole: more on a light copy, none on a clear print. One set on the page comes first. Pages analyzed by an earlier version get the thickness of all pages."
+msgstr "Cada página recibe el grosor que mantiene enteras sus letras: más en una copia clara, ninguno en una impresión nítida. El definido en la página tiene prioridad. Las páginas analizadas por una versión anterior reciben el grosor de todas las páginas."
+
 msgid "Window:"
 msgstr "Ventana:"
 
@@ -1006,6 +1012,15 @@ msgstr "Texto con búsqueda (OCR)"
 msgid "Read the text of the pages with Tesseract and put it in the PDF, invisible over the images, so that it can be searched and copied. It takes a few seconds a page; what was read is kept for the next export."
 msgstr "Lee el texto de las páginas con Tesseract y lo pone en el PDF, invisible sobre las imágenes, para que se pueda buscar y copiar. Tarda unos segundos por página; lo leído se guarda para la próxima exportación."
 
+msgid "Leave out the drawings"
+msgstr "Omitir los dibujos"
+
+msgid "Least confidence:"
+msgstr "Confianza mínima:"
+
+msgid "Lines of text that Tesseract is less sure of are left out: at 50, most of what it reads in pictures and stains, and hardly any text. At 0 none is. The pages are not read again."
+msgstr "Se omiten las líneas de texto de las que Tesseract está menos seguro: con 50, la mayor parte de lo que lee en imágenes y manchas, y casi ningún texto. Con 0, ninguna. Las páginas no se vuelven a leer."
+
 msgid "The written pages, in the order of the book. Pages not written yet are left out."
 msgstr "Las páginas escritas, en el orden del libro. Las páginas aún no escritas se omiten."
 
@@ -1023,6 +1038,23 @@ msgstr "Idiomas:"
 
 msgid "Not installed: {languages}"
 msgstr "No instalados: {languages}"
+
+msgid "Its text runs (OCR):"
+msgstr "Su texto va (OCR):"
+
+msgid "How the lines of text of this page run, when they are not upright, as in a table printed on its side. OCR reads the page turned; the page stays as it is. For a part of a page, draw an area with Ctrl."
+msgstr "Cómo van las líneas de texto de esta página cuando no están derechas, como en una tabla impresa de lado. El OCR lee la página girada; la página queda como está. Para una parte de la página, dibuje una zona con Ctrl."
+
+msgid "OCR leaves out its drawings"
+msgstr "El OCR omite sus dibujos"
+
+msgid "Same OCR settings on {n} selected page"
+msgid_plural "Same OCR settings on {n} selected pages"
+msgstr[0] "Los mismos ajustes de OCR en {n} página seleccionada"
+msgstr[1] "Los mismos ajustes de OCR en {n} páginas seleccionadas"
+
+msgid "Diagrams, halftone pictures and hatching, whose lines and dots would be read as words, and the rules of tables and frames. Their labels that are surely words stay."
+msgstr "Diagramas, imágenes tramadas y sombreados, cuyas líneas y puntos se leerían como palabras, y los filetes de tablas y marcos. Se conservan los rótulos que son palabras con seguridad."
 
 msgid "Choose the languages of the text."
 msgstr "Elige los idiomas del texto."
@@ -1077,6 +1109,16 @@ msgid "Text read on {n} page ({words} words)."
 msgid_plural "Text read on {n} pages ({words} words)."
 msgstr[0] "Texto leído en {n} página ({words} palabras)."
 msgstr[1] "Texto leído en {n} páginas ({words} palabras)."
+
+msgid "{n} unsure word left out."
+msgid_plural "{n} unsure words left out."
+msgstr[0] "{n} palabra dudosa omitida."
+msgstr[1] "{n} palabras dudosas omitidas."
+
+msgid "{n} word is unsure, mostly a bit of a picture or a stain: a least confidence of {least} leaves it out."
+msgid_plural "{n} words are unsure, mostly bits of pictures and stains: a least confidence of {least} leaves them out."
+msgstr[0] "{n} palabra es dudosa, casi siempre un trozo de imagen o de mancha: una confianza mínima de {least} la omite."
+msgstr[1] "{n} palabras son dudosas, en su mayoría trozos de imágenes y manchas: una confianza mínima de {least} las omite."
 
 msgid "The text of {n} page could not be read:"
 msgid_plural "The text of {n} pages could not be read:"
@@ -1369,11 +1411,38 @@ msgstr "Como hace ScanTailor: primero las líneas verticales (el pliegue, los bo
 msgid "An area OCR does not read"
 msgstr "Una zona que el OCR no lee"
 
+msgid "Text that runs upwards (OCR)"
+msgstr "Texto que va hacia arriba (OCR)"
+
+msgid "Text that runs downwards (OCR)"
+msgstr "Texto que va hacia abajo (OCR)"
+
+msgid "Upright"
+msgstr "En posición normal"
+
+msgid "Upwards"
+msgstr "Hacia arriba"
+
+msgid "Downwards"
+msgstr "Hacia abajo"
+
+msgid "Upside down"
+msgstr "Cabeza abajo"
+
 msgid "Areas OCR does not read (logos, handwriting): {count}"
 msgstr "Zonas que el OCR no lee (logotipos, texto manuscrito): {count}"
 
+msgid "Areas OCR reads apart (text on its side): {count}"
+msgstr "Zonas que el OCR lee aparte (texto tumbado): {count}"
+
+msgid "Areas with a thickness or despeckling of their own: {count}"
+msgstr "Zonas con grosor o eliminación de manchas propios: {count}"
+
 msgid "The text of these areas is left out of the searchable PDF; the page still shows them."
 msgstr "El texto de estas zonas no se incluye en el PDF con búsqueda; la página las sigue mostrando."
+
+msgid "OCR reads these areas apart, turned so that their text is upright: the lines of text run as the arrow does. The page stays as it is."
+msgstr "El OCR lee estas zonas aparte, giradas para que su texto quede derecho: las líneas de texto van como la flecha. La página queda como está."
 
 msgid "As the book ({languages})"
 msgstr "Como el libro ({languages})"
@@ -1384,10 +1453,23 @@ msgstr "Idiomas del OCR:"
 msgid "The languages of the text of this page, for the searchable PDF, where they are not those of the book, such as a cover in another language."
 msgstr "Los idiomas del texto de esta página, para el PDF con búsqueda, cuando no son los del libro, como una cubierta en otro idioma."
 
-msgid "Same languages on {n} selected page"
-msgid_plural "Same languages on {n} selected pages"
-msgstr[0] "Los mismos idiomas en {n} página seleccionada"
-msgstr[1] "Los mismos idiomas en {n} páginas seleccionadas"
+msgid "PDF readers show it instead of the name of the file."
+msgstr "Los lectores de PDF lo muestran en lugar del nombre del archivo."
+
+msgid "Title:"
+msgstr "Título:"
+
+msgid "Author:"
+msgstr "Autor:"
+
+msgid "For screen readers and searches, as in pt-BR, en or ja. Without one it is the first language of the searchable text."
+msgstr "Para lectores de pantalla y búsquedas, como en pt-BR, en o ja. Sin él, vale el primer idioma del texto con búsqueda."
+
+msgid "Language:"
+msgstr "Idioma:"
+
+msgid "This is not a language: write it as in pt-BR, en or ja."
+msgstr "Esto no es un idioma: escríbalo como en pt-BR, en o ja."
 
 msgid "Its text looks upside down, but there is too little of it to turn the image for it: check its orientation."
 msgstr "Su texto parece estar al revés, pero hay demasiado poco para girar la imagen por él: comprueba su orientación."

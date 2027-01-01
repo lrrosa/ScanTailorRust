@@ -150,7 +150,9 @@ end). In the default boxes view, look for:
 side drawn in orange has ink just outside it, and the label of that page is orange: the \
 warnings of the page in the result say which side and over how many millimeters. Look before \
 correcting: the ink may be a cut-off line, page number or note, or only punched holes, dirt or \
-the edge of the paper, which are best left outside the box;
+the edge of the paper, which are best left outside the box. Where a frame is printed around the \
+page, the box is the frame and the text outside it (frame_box in get_page); there, and around a \
+box set by hand, only what a side of the box cuts is told;
 - a box that takes in what is not content: the shadow of the spine, the edge of the paper, the \
 scanner lid, a finger, a punched hole (a row of holes along an edge, as of a spiral binding, is \
 left out by the detection; a lone hole may not be). With match_layout (the default) every page \
@@ -178,9 +180,12 @@ number) rather than guessing a new box;
 - rotation: the deskew angle in degrees clockwise, 0 for none;
 - fill_zones: white (or another color) over stains, punch holes and stamps. Over what you saw \
 in preview_page, give a zone with coordinates preview, in fractions of the page shown: \
-{\"rect\": [0.1, 0.2, 0.05, 0.04], \"coordinates\": \"preview\"}. On a dewarped page only these are \
-where the preview shows them: the pixels that zones take otherwise are those of the page before \
-the dewarping. The same goes for picture_zones and ocr_ignore_zones;
+{\"rect\": [0.1, 0.2, 0.05, 0.04], \"coordinates\": \"preview\"}. Over what you saw in a sheet (boxes \
+view), coordinates sheet, in fractions of the picture of the page: its place in the sheet is the \
+picture of the page in the result. A pixel there is a millimeter or more, so place what is small \
+or near text from preview_page. On a dewarped page only these are where the previews show them: \
+the pixels that zones take otherwise are those of the page before the dewarping. The same goes \
+for picture_zones, bw_zones, ocr_ignore_zones and ocr_zones;
 - picture_zones: on a mixed page, a picture the detection missed or cut (kind picture), or \
 text it took for a picture (kind text); zones_from_pictures: true makes zones of the pictures \
 found, to correct them one by one;
@@ -205,14 +210,22 @@ a page that should keep its colors as scanned (a cover, a photograph) gets norma
 false with set_pages (pages with a dark background are left as they are anyway).
 Check the binarization of a few typical pages at full resolution: preview_page with a region on \
 a paragraph (e.g. [0.1, 0.2, 0.4, 0.15]) and max_dpi 600. Then:
-- broken, faint or eaten letters, lost thin lines: raise the threshold adjustment (thicker \
-strokes), in steps of 5 to 10;
+- broken, faint or eaten letters, lost thin lines: when analyze told light_prints, turn on \
+output.threshold.auto with set_options first: each page gets the adjustment that keeps its \
+letters whole. Otherwise raise the threshold adjustment (thicker strokes), in steps of 5 to 10;
 - letters filling in, smudges, the other side of the paper showing through: lower it;
 - a shaded or stained background turning into black patches, or text lost in the shade near \
 the spine: the global methods (otsu, the default, and mean) cannot follow uneven paper; try a \
 local one (sauvola, wolf, bradley, ...) with set_options output.threshold, with the window_size \
 and coef suggested for it in the set_options schema;
-- specks: output.despeckle (cautious, normal, aggressive, or off);
+- specks: output.despeckle (cautious, normal, aggressive, or off), or despeckle of a page with \
+set_pages. For those left on the written pages, find_specks: it shows each mark that stands \
+alone, enlarged. Look at the pictures, give the zones of those that are dirt to add_fill_zones \
+with set_pages, and leave what may be a comma, an accent, a dot or a dash;
+- pencil notes, faint stamps or the dots of a drawing that get lost where the text is right: \
+bw_zones with set_pages, areas with settings of their own. despeckle off keeps small dots and \
+the thin ends of strokes; a threshold_adjustment of 40 to 80 brings out what is almost as light \
+as the paper (too much brings out the streaks of the scanner too: compare with preview_page);
 - noisy or soft scans, halftone screens, uneven paper: output.filters, the filters of \
 scantailor-experimental (knn or wiener against noise, blur with a negative coef to sharpen, \
 screen against halftone dots, subtractbg for an uneven background), one at a time, with small \
@@ -269,7 +282,9 @@ give a wrong one. At its resolution, an image (size / dpi x 25.4 mm) should be a
 as the paper or the scanner glass. If the user knows the resolution of the scans, set it (set_options default_input_dpi or \
 force_input_dpi; set_image dpi for one image);
 - split: whether the scans were cut into pages L and R (two_pages), or trimmed of an offcut \
-such as a binding edge (single_page_cut); it should match the book.
+such as a binding edge (single_page_cut); it should match the book;
+- light_prints: pages so light that their letters would break in black and white, and the \
+adjustment they need: see step 3.
 
 2. Review and correct.
 {REVIEW}
@@ -278,16 +293,25 @@ such as a binding edge (single_page_cut); it should match the book.
 {OUTPUT}
 
 4. Write. process, then read its warnings (ink just outside a content box), look at those \
-pages and correct the ones that need it; process with only_changed true writes only the pages \
-that changed. A last look with \
-preview_sheet view output.
+pages and correct the ones that need it; find_specks for the dirt left on the pages; process \
+with only_changed true writes only the pages that changed. A last look with preview_sheet view \
+output.
 
-5. Finish. export_pdf to a file in the output folder (unless the user does not want a PDF), \
-then save_project in the output folder, so that the work can be opened and changed later. For \
-a searchable PDF, export_pdf with ocr true and ocr_languages the languages of the book, when \
-server_info shows Tesseract with them (ocr); otherwise tell the user how to install it. A page in \
-another language (a cover) gets its own ocr_languages with set_pages, and logos and handwriting \
-go in its ocr_ignore_zones.
+5. Finish. export_pdf to a file in the output folder (unless the user does not want a PDF), with \
+the title, the author and the language of the book as its cover and first pages give them (ask \
+the user when they do not), then save_project in the output folder, so that the work can be \
+opened and changed later.
+For a searchable PDF, export_pdf with ocr true and ocr_languages the languages of the book, when \
+server_info shows Tesseract with them (ocr); otherwise tell the user how to install it. Before \
+it, with set_pages:
+- a page in another language (a cover) gets its own ocr_languages;
+- text on its side, which is not read otherwise: ocr_rotation for a page whose text all lies so \
+(a wide table), ocr_zones for areas of a page (a diagram with its labels turned), right for \
+text that reads from the bottom up, left from the top down;
+- logos and handwriting go in its ocr_ignore_zones.
+In a book with diagrams or halftone pictures, whose lines and dots would be read as words, \
+ocr_skip_drawings true and ocr_min_confidence 50; the result tells how many words went \
+(ocr.dropped_words), or how many are unsure (ocr.unsure_words).
 
 6. Report: the number of pages, the pages corrected by hand and why, the pages still doubtful, \
 and the files written."
@@ -352,7 +376,7 @@ mod tests {
     #[test]
     fn prompts_name_existing_tools() {
         const VERBS: &[&str] = &[
-            "new_", "open_", "save_", "get_", "set_", "list_", "preview_", "export_",
+            "new_", "open_", "save_", "get_", "set_", "list_", "preview_", "export_", "find_",
         ];
         // The guide that comes with the programs names them too.
         let guide = include_str!("../../../packaging/AI-GUIDE.md");

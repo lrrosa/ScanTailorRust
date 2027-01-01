@@ -39,6 +39,16 @@ pub struct Tesseract {
     pub version: String,
 }
 
+/// How the text of an image is laid out, for Tesseract to find it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextLayout {
+    /// A page: columns, paragraphs and lines, in their order.
+    Page,
+    /// Labels here and there, as in a drawing: as much text as there is, in no order
+    /// (`--psm 11`).
+    Labels,
+}
+
 impl Tesseract {
     /// The program set with [`set_program`] or [`PROGRAM_VARIABLE`], else the first that runs
     /// of `tesseract` on the `PATH` and in the usual folders.
@@ -135,11 +145,22 @@ impl Tesseract {
     }
 
     /// The hOCR of the image `image` (the bytes of a TIFF, PNG or JPEG file) at `dpi`, read in
-    /// `languages`.
-    pub fn hocr(&self, image: &[u8], languages: &str, dpi: Dpi) -> Result<String> {
+    /// `languages`, its text laid out as `layout` says.
+    pub fn hocr(
+        &self,
+        image: &[u8],
+        languages: &str,
+        dpi: Dpi,
+        layout: TextLayout,
+    ) -> Result<String> {
+        let segmentation: &[&str] = match layout {
+            TextLayout::Page => &[],
+            TextLayout::Labels => &["--psm", "11"],
+        };
         let mut child = command(&self.program)
             .args(["stdin", "stdout", "-l", languages, "--dpi"])
             .arg(dpi.x.max(1).to_string())
+            .args(segmentation)
             // As the `hocr` configuration file would, which a folder of languages may not have.
             .args([
                 "-c",
@@ -298,10 +319,14 @@ mod tests {
         assert!(t.check_languages("eng+xx_none").is_err());
         assert!(t.check_languages("").is_err());
         let png = crate::ocr::tests::text_png("HELLO WORLD 2024");
-        let hocr = t.hocr(&png, "eng", Dpi::square(300)).unwrap();
-        let page = crate::ocr::hocr::parse(&hocr).unwrap();
-        assert_eq!(page.text().trim(), "HELLO WORLD 2024", "{hocr}");
+        let dpi = Dpi::square(300);
+        for layout in [TextLayout::Page, TextLayout::Labels] {
+            let hocr = t.hocr(&png, "eng", dpi, layout).unwrap();
+            let page = crate::ocr::hocr::parse(&hocr).unwrap();
+            assert_eq!(page.text().trim(), "HELLO WORLD 2024", "{hocr}");
+        }
         // What is not an image is an error.
-        assert!(t.hocr(b"not an image", "eng", Dpi::square(300)).is_err());
+        let none = t.hocr(b"not an image", "eng", dpi, TextLayout::Page);
+        assert!(none.is_err());
     }
 }

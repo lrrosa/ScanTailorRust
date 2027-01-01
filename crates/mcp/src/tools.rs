@@ -1,5 +1,6 @@
 //! Tool definitions: names, descriptions, input schemas and annotations (`tools/list`).
 
+use scantailor_core::specks::{DEFAULT_SIZE_MM, SIZES_MM};
 use scantailor_core::{Dpi, Filter, Margins, ThresholdMethod};
 use serde_json::{Value, json};
 
@@ -60,9 +61,10 @@ Cleans up scanned book pages with the ScanTailor Universal pipeline (Rust port):
 orientation, split two-page spreads, deskew, find the content, add margins, then write \
 black-and-white or color TIFF/PNG files, and put them in one PDF.
 Typical session: new_project (or open_project) -> analyze -> preview_sheet (many pages at \
-once), list_pages, preview_analysis and preview_page to check the results -> correct them with set_page (set_pages for many pages at \
-once), set_image or set_options -> process -> export_pdf for a PDF of the book -> save_project \
-to keep the settings.
+once), list_pages, preview_analysis and preview_page to check the results -> correct them with \
+set_page (set_pages for many pages at once), set_image or set_options -> process -> find_specks \
+for the dirt left on the pages -> export_pdf for a PDF of the book -> save_project to keep the \
+settings.
 analyze, process and export_pdf answer after 45 seconds at most: when the result says running, \
 the work goes on in the background, and job_status waits for the rest.
 Pages are named by the 0-based image index plus L or R for split spreads: \"0\", \"3L\", \"3R\". \
@@ -183,7 +185,9 @@ static TOOLS: &[Tool] = &[
             on the images that need it, or on the given images. Returns the rotation, skew \
             confidence and content box of each page (a detected skew is not applied to a page \
             without content: skew.applied tells), or, for more than 40 images, a summary of \
-            them (details); turned: the images whose text showed that \
+            them (details); light_prints: how many pages have print so light that its letters \
+            would break at the usual threshold, and the adjustments they need \
+            (output.threshold.auto applies them); turned: the images whose text showed that \
             they lie on their side or upside down, turned upright (orientation_source \
             \"detected\"); and warnings: images whose proportions differ from those of most \
             images and whose orientation is neither detected nor set, often a scan in the \
@@ -418,9 +422,14 @@ static TOOLS: &[Tool] = &[
             margins (green), and in orange the sides of the content box with ink \
             just outside them (the box may cut or leave out text there); gray is outside the \
             scan. view output: the pages as they will be written. Pages with warnings have an \
-            orange label. Returns the image and, per page, its row, column and warnings. \
-            Shows the given pages, or offset/limit over all the analyzed pages (next_offset \
-            for the next sheet). A sheet too large for one answer is reduced (image_size). \
+            orange label. Returns the image and, per page, its row and column, its warnings, \
+            where its picture is in the image (picture: [x, y, width, height]) with its dpi, \
+            and in the boxes view what the picture shows of the page (page_area: [x, y, width, \
+            height] in pixels of the deskewed page, as content_box). A zone over something seen \
+            there is given to set_page with coordinates sheet: fractions of the picture of the \
+            page. A pixel of a small picture is a millimeter or more: place fine zones from \
+            preview_page. Shows the given pages, or offset/limit over all the analyzed pages \
+            (next_offset for the next sheet). A sheet too large for one answer is reduced (image_size). \
             Reports progress.",
         read_only: true,
         destructive: false,
@@ -449,14 +458,64 @@ static TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "find_specks",
+        title: "Find specks",
+        description: "Lists the small marks that stand alone on the black-and-white pages, as \
+            they are written: specks of dirt, to look at and then erase. Nothing is erased \
+            here. Returns a picture of each mark and of what is around it (18 x 12 mm), \
+            numbered, and the list by page: n, size_mm (the longer side), gap_mm (to the \
+            nearest ink, when within 15 mm) and zone, which add_fill_zones of set_page or \
+            set_pages takes as it is. Look at the pictures, erase those that are dirt, then \
+            process with only_changed. Marks that may be ink, such as a comma far from its \
+            word, a dash, a number alone in a drawing, a piece of a broken line or one of a row \
+            of marks (the dashes of a list, the dots of a grid), are only counted \
+            (doubtful_not_listed), unless doubtful is true; the letters of a text and what is \
+            within 1 mm of other ink are no marks here. Some of those listed may still be ink, \
+            such as the filled-in labels of a drawing: leave what you are not sure of. At most \
+            100 marks an answer: next_offset or not_looked_at tell the pages left. Faster after \
+            process, as it reads the files that are up to date. Reports progress.",
+        read_only: true,
+        destructive: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "pages": {
+                        "type": "array", "items": page_schema(), "minItems": 1,
+                        "description": "Pages to look at (default: all the analyzed pages, from offset on)."
+                    },
+                    "offset": {"type": "integer", "minimum": 0, "description": "First page to look at (default 0)."},
+                    "limit": {
+                        "type": "integer", "minimum": 1,
+                        "description": "How many pages to look at (default: as many as fit in one answer)."
+                    },
+                    "min_size": {
+                        "type": "number", "minimum": SIZES_MM.start(), "maximum": SIZES_MM.end(),
+                        "description": format!(
+                            "The smallest mark, millimeters (default {DEFAULT_SIZE_MM}, about a \
+                             period; 1 for the largest specks only)."
+                        )
+                    },
+                    "doubtful": {
+                        "type": "boolean",
+                        "description": "List the marks that may be ink too, with may_be: \
+                            punctuation, character, dash or row (one of a row of marks); their \
+                            numbers are on orange (default false)."
+                    }
+                }
+            })
+        },
+    },
+    Tool {
         name: "process",
         title: "Process pages",
         description: "Renders and writes the output files of all pages, or of the given pages \
             or images, analyzing images where needed (all of them: with match_layout the page \
             sizes depend on every page). Existing output files are overwritten. warnings lists \
             the pages with ink just outside their content box: the box may cut or leave out \
-            text there. A book takes longer than the call waits: the result then says running, \
-            the pages are written in the background, and job_status waits for the rest. While \
+            text there. Around a box set by hand, or along a printed frame, only what the box \
+            cuts through counts. A book takes longer than the call waits: the result then says \
+            running, the pages are written in the background, and job_status waits for the rest. While \
             they are, the project is saved every few seconds to scantailor-autosave.json in \
             the output folder (autosaved), apart from the project file: if the server is \
             stopped, open_project opens that file, and process with only_changed true writes \
@@ -495,7 +554,11 @@ static TOOLS: &[Tool] = &[
             output_status in list_pages). With ocr, the text of the pages is read by Tesseract \
             (which must be installed: see ocr in server_info) and put in the PDF, invisible over \
             the images, so that it can be searched and copied; it takes a few seconds a page, \
-            and what was read is kept for the next export while the output file stays the same. \
+            and what was read is kept for the next export while the output file and the OCR \
+            settings of the page stay the same. Text on its side (diagrams, wide tables) is read \
+            with the ocr_rotation or the ocr_zones of set_page. Give the title, the author and \
+            the language of the book, as you saw them on its cover: PDF readers show them, and \
+            a PDF without a title shows its file name. \
             An existing file at path is overwritten. When the result says running, job_status \
             waits for the rest. Reports progress.",
         read_only: false,
@@ -526,6 +589,17 @@ static TOOLS: &[Tool] = &[
                         "type": "string",
                         "description": "The languages of the text, Tesseract's names joined with + (eng, por+eng, deu+fra): those in ocr.languages of server_info (default: the pdf option, eng). Kept in the options. A page in another language: ocr_languages of set_page; areas not to read: its ocr_ignore_zones."
                     },
+                    "ocr_min_confidence": {
+                        "type": "integer", "minimum": 0, "maximum": 100,
+                        "description": "Leave out of the PDF the lines of text that Tesseract is less sure of than this, by the average of their words (default: the pdf option, 0: none). 50 leaves out most of what it reads in screens, drawings and stains, and hardly any text; ocr.unsure_words of the result tells how many words that would be. The pages are not read again. Kept in the options."
+                    },
+                    "ocr_skip_drawings": {
+                        "type": "boolean",
+                        "description": "Do not read the drawings found on the pages (diagrams, halftone pictures, hatching), nor the rules of tables and frames; the labels that are surely words stay (default: the pdf option, off). A page can have its own: ocr_skip_drawings of set_page. Kept in the options."
+                    },
+                    "title": {"type": ["string", "null"], "description": "The title of the book, for the PDF. null or an empty text: none. Kept in the options."},
+                    "author": {"type": ["string", "null"], "description": "The author of the book, for the PDF; null or an empty text: none. Kept in the options."},
+                    "language": {"type": ["string", "null"], "description": "The language of the book, for the screen readers and searches of PDF readers: pt-BR, en, ja. null: the first of ocr_languages, when there is OCR. Kept in the options."},
                     "details": details_schema("Every page of the PDF in the result, or only how many of each encoding"),
                     "wait_seconds": wait_schema()
                 },
@@ -539,8 +613,9 @@ static TOOLS: &[Tool] = &[
         description: "Waits for the work that analyze, process, export_pdf or set_pages left \
             running in the background, and returns its result (finished, result), or how far it \
             is when it needs more time than wait_seconds (running, done, total): call it again \
-            then. stop true stops the work after the images it is at; what was analyzed and \
-            written until then is kept. While work runs, the project can be looked at and \
+            then. After a call that ended by itself it gives the result of that call again. \
+            stop true stops the work after the images it is at; what was analyzed and written \
+            until then is kept. While work runs, the project can be looked at and \
             saved, not changed. Reports progress.",
         read_only: false,
         destructive: false,
@@ -623,7 +698,26 @@ fn page_settings() -> Value {
         "threshold_adjustment": {
             "type": ["integer", "null"],
             "description": "Black-and-white threshold of this page: negative = \
-                thinner strokes, positive = thicker."
+                thinner strokes, positive = thicker. null: that of the option, or the one found \
+                for the page with output.threshold.auto."
+        },
+        "despeckle": {
+            "enum": ["off", "cautious", "normal", "aggressive", null],
+            "description": "Speck removal of this page, as the option output.despeckle. null: \
+                the option."
+        },
+        "bw_zones": {
+            "type": ["array", "null"], "items": bw_zone_schema(),
+            "description": "Areas of the black and white with a threshold_adjustment, a \
+                despeckle or both of their own: despeckle off over pencil notes or the dots of \
+                a drawing that the speck removal eats, a higher threshold over a stamp too \
+                light; what a zone does not give is as on the page. They replace those of the \
+                page; [] or null removes them. Coordinates as for fill_zones."
+        },
+        "add_bw_zones": {
+            "type": "array", "items": bw_zone_schema(),
+            "description": "Areas added to the black-and-white zones of the page (after \
+                bw_zones); the last one counts where they overlap."
         },
         "dewarping": {
             "enum": ["off", "auto", "trapezoid", "marginal", "manual", null],
@@ -711,6 +805,34 @@ fn page_settings() -> Value {
             "type": "array", "items": area_schema(),
             "description": "Areas added to those OCR does not read (after ocr_ignore_zones)."
         },
+        "ocr_rotation": {
+            "enum": ["none", "right", "upside_down", "left", null],
+            "description": "Text of this page that lies on its side, for OCR: the turn clockwise \
+                that makes it upright. right (90 degrees) for lines that read from the bottom \
+                up, left (270) for lines that read from the top down. Only OCR reads the page \
+                turned: the output stays as it is (to turn the page itself: orientation of \
+                set_image). null: none."
+        },
+        "ocr_zones": {
+            "type": ["array", "null"], "items": ocr_zone_schema(),
+            "description": "Areas whose text OCR reads apart from that of the page, each with \
+                the rotation that makes it upright: a diagram or a table on its side on an \
+                upright page, labels that go up beside a drawing. Give an area twice, with two \
+                rotations, when its labels go two ways: of words read in the same place the \
+                surer one stays. Such an area is read even where ocr_skip_drawings finds a \
+                drawing. They replace those of the page; [] or null removes them. Coordinates \
+                as for fill_zones."
+        },
+        "add_ocr_zones": {
+            "type": "array", "items": ocr_zone_schema(),
+            "description": "Areas added to those OCR reads apart (after ocr_zones)."
+        },
+        "ocr_skip_drawings": {
+            "type": ["boolean", "null"],
+            "description": "Whether OCR leaves out the drawings found on this page, whatever \
+                ocr_skip_drawings of the pdf options says: false for a diagram whose labels \
+                should all be read. null: the option."
+        },
         "reset": {"type": "boolean", "description": "Remove all overrides of the page first."}
     })
 }
@@ -729,12 +851,38 @@ fn area_schema() -> Value {
                 "description": "Corners [x, y]."
             },
             "coordinates": {
-                "enum": ["page", "preview"],
+                "enum": ["page", "preview", "sheet"],
                 "description": "page (default): pixels of the deskewed page, before any \
-                    dewarping; preview: fractions (0..1) of the page as preview_page shows it."
+                    dewarping; preview: fractions (0..1) of the page as preview_page shows it; \
+                    sheet: fractions of the picture of the page in the boxes view of \
+                    preview_sheet."
             }
         }
     })
+}
+
+fn ocr_zone_schema() -> Value {
+    let mut v = area_schema();
+    v["properties"]["rotation"] = json!({
+        "enum": ["none", "right", "upside_down", "left"],
+        "description": "The turn clockwise that makes the text upright, as for ocr_rotation \
+            (default none), whatever the rotation of the page is."
+    });
+    v
+}
+
+fn bw_zone_schema() -> Value {
+    let mut v = area_schema();
+    v["properties"]["threshold_adjustment"] = json!({
+        "type": "integer",
+        "description": "On the threshold of the whole page: negative = thinner strokes, \
+            positive = thicker."
+    });
+    v["properties"]["despeckle"] = json!({
+        "enum": ["off", "cautious", "normal", "aggressive"],
+        "description": "Speck removal in the area."
+    });
+    v
 }
 
 fn fill_zone_schema() -> Value {
@@ -869,6 +1017,13 @@ fn threshold_schema() -> Value {
                 )
             },
             "adjustment": {"type": "integer", "description": "Negative = thinner strokes, positive = thicker (default 0)."},
+            "auto": {
+                "type": "boolean",
+                "description": "With otsu: each page gets the adjustment that its analysis found \
+                    for it (light_print, 0 to 60) instead of adjustment: more on a light print, \
+                    such as a faint copy, whose letters would break; none on a clear one \
+                    (default false). A page's own threshold_adjustment comes first."
+            },
             "window_size": {"type": "integer", "description": "Window of the local methods, pixels (default 200)."},
             "coef": {"type": "number", "description": "Coefficient of the local methods (default 0.3)."}
         }
@@ -1062,7 +1217,12 @@ fn options_schema() -> Value {
                     "image_compression": {"enum": ["jpeg", "flate"], "description": "Color and grayscale pages: jpeg (default) or lossless flate. A mixed page (text in black and white, pictures) goes in as its pictures in this, under its text in bilevel_compression, when that is smaller."},
                     "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Default 85."},
                     "ocr": {"type": "boolean", "description": "Read the text of the pages with Tesseract and put it in the PDF, invisible: a searchable PDF (default false)."},
-                    "ocr_languages": {"type": "string", "description": "Tesseract's names of the languages of the text, joined with + (default eng)."}
+                    "ocr_languages": {"type": "string", "description": "Tesseract's names of the languages of the text, joined with + (default eng)."},
+                    "ocr_min_confidence": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Lines of text that Tesseract is less sure of than this are left out of the PDF (default 0: none; 50 leaves out most of what it reads in drawings and stains)."},
+                    "ocr_skip_drawings": {"type": "boolean", "description": "Do not read the drawings found on the pages, nor the rules of tables and frames (default false)."},
+                    "title": {"type": ["string", "null"], "description": "The title of the book (default none)."},
+                    "author": {"type": ["string", "null"], "description": "The author of the book (default none)."},
+                    "language": {"type": ["string", "null"], "description": "The language of the book, pt-BR, en, ja (default: the first of ocr_languages, with OCR)."}
                 }
             }
         }
